@@ -250,19 +250,17 @@ describe(".js File Story Variable References", () => {
             const at = tw.positionAt(tw.getText().indexOf("hp"));
 
             const refs = getReferencesToSymbolAt(tw.uri, at, index, true);
-            const edits = generateRenames(tw.uri, at, "health", index);
+            const edits = generateRenames(
+                tw.uri,
+                at,
+                "health",
+                index,
+            ) as WorkspaceEdit;
 
             expect(refs?.map((r) => tw.getText(r.range))).to.eql(["hp", "hp"]);
-            if (edits && "changes" in edits)
-                expect(
-                    edits?.changes?.[tw.uri].map((e) => tw.getText(e.range)),
-                ).to.eql(["hp", "hp"]);
-            else
-                assert.fail(
-                    false,
-                    true,
-                    "`edits` is not of type `WorkspaceEdit`",
-                );
+            expect(
+                edits?.changes?.[tw.uri].map((e) => tw.getText(e.range)),
+            ).to.eql(["hp", "hp"]);
         });
 
         it("should find a quoted key's name, not its quotes", () => {
@@ -999,6 +997,19 @@ describe(".js File Story Variable References", () => {
                     .getParseErrors(script.uri)
                     .map((d) => [d.code, script.getText(d.range)]),
             ).to.eql([["api-not-available", "addValue"]]);
+        });
+
+        it("should report a built-in method used through SugarCube that isn't exported in a .js file", () => {
+            const { index, script } = build(
+                'SugarCube.Template.add("t", f);\n',
+                "",
+            );
+
+            expect(
+                index
+                    .getParseErrors(script.uri)
+                    .map((d) => [d.code, script.getText(d.range)]),
+            ).to.eql([["not-exported", "Template"]]);
         });
 
         it("should count a Setting.addToggle in an included script", async () => {

@@ -704,6 +704,92 @@ describe("SugarCube Script Symbols", () => {
         }
     });
 
+    describe("built-ins that aren't SugarCube exports", () => {
+        for (const formatVersion of ["2.29.0", "2.37.3"]) {
+            it(`should report SugarCube.Template.add at ${formatVersion} as not-exported on Template`, () => {
+                expect(
+                    extract('SugarCube.Template.add("t", f);', {
+                        formatVersion,
+                    }).diagnostics,
+                ).to.eql([
+                    [
+                        "not-exported",
+                        "Template",
+                        "`Template` isn't on the `SugarCube` object; use `Template` directly",
+                    ],
+                ]);
+            });
+        }
+
+        it("should report SugarCube.Template.add at 2.28.0 as not-exported only, but Template.add as api-not-available", () => {
+            expect(
+                extract(
+                    'SugarCube.Template.add("t", f); Template.add("t", f);',
+                    {
+                        formatVersion: "2.28.0",
+                    },
+                ).diagnostics.map((d) => [d[0], d[1]]),
+            ).to.eql([
+                ["not-exported", "Template"],
+                ["api-not-available", "add"],
+            ]);
+        });
+
+        for (const formatVersion of [undefined, "2.37.3"]) {
+            for (const [call, name] of [
+                ["window.SugarCube.LoadScreen.lock()", "LoadScreen"],
+                ["SugarCube.Serial.createReviver(f)", "Serial"],
+                ['SugarCube.recall("k")', "recall"],
+                ["SugarCube.either(1, 2)", "either"],
+                ["SugarCube.Template.size", "Template"],
+                ['SugarCube["Template"].add()', "Template"],
+                ["SugarCube.Template.add?.()", "Template"],
+            ]) {
+                it(`should report ${call} on ${name} with a format version of ${formatVersion}`, () => {
+                    expect(
+                        extract(`${call};`, { formatVersion }).diagnostics.map(
+                            (d) => [d[0], d[1]],
+                        ),
+                    ).to.eql([["not-exported", name]]);
+                });
+            }
+        }
+
+        for (const code of [
+            // Bare reads don't throw
+            "if (SugarCube.Template) {}",
+            "const t = SugarCube.Template;",
+            // ?. right after the undefined name guards it
+            "SugarCube.Template?.add();",
+            'SugarCube.recall?.("k");',
+            // Only static member reads count
+            "SugarCube.Template[key];",
+            // Not a story-format built-in
+            "SugarCube.foo.bar();",
+            // Local bindings shadow SugarCube and window
+            "function f(SugarCube) { SugarCube.Template.add(); }",
+            "function f(window) { window.SugarCube.Template.add(); }",
+        ]) {
+            it(`should not report ${code}`, () => {
+                expect(
+                    extract(code, { formatVersion: "2.37.3" }).diagnostics,
+                ).to.eql([]);
+            });
+        }
+
+        it("should still index state, setup and Setting uses through SugarCube", () => {
+            const result = extract(
+                'SugarCube.State.variables.x; SugarCube.setup.a; SugarCube.Setting.addToggle("m", {});',
+            );
+
+            expect(result.vars).to.eql([["$x", "x", false, true]]);
+            expect(result.props).to.eql([
+                ["setup", "a"],
+                ["settings", "m"],
+            ]);
+        });
+    });
+
     describe("global functions newer than the format version", () => {
         for (const [call, name, before, since] of [
             ['triggerEvent("x")', "triggerEvent", "2.36.1", "2.37.0"],
@@ -745,13 +831,20 @@ describe("SugarCube Script Symbols", () => {
             ).to.eql([]);
         });
 
-        it("should not report typeof reads or calls through window or SugarCube", () => {
+        it("should not report typeof reads or calls through window", () => {
             expect(
-                extract(
-                    'typeof triggerEvent; window.recall("k"); SugarCube.recall("k");',
-                    { formatVersion: "2.0.0" },
-                ).diagnostics,
+                extract('typeof triggerEvent; window.recall("k");', {
+                    formatVersion: "2.0.0",
+                }).diagnostics,
             ).to.eql([]);
+        });
+
+        it("should report a call through SugarCube as not-exported only", () => {
+            expect(
+                extract('SugarCube.recall("k");', {
+                    formatVersion: "2.0.0",
+                }).diagnostics.map((d) => d[0]),
+            ).to.eql(["not-exported"]);
         });
 
         it("should report temporary() and still index what it reaches", () => {

@@ -271,6 +271,9 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
     [DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName]: {
         message: "Widgets can't have the same name as a built-in macro",
     },
+    [DiagnosticCodes.SugarCubeNotExported]: {
+        message: "This doesn't exist on the `SugarCube` object",
+    },
     [DiagnosticCodes.SugarCubeTooManyChildMacros]: {
         message: "Parent macro can't have this many of this child macro",
     },

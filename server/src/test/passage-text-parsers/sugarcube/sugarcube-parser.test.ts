@@ -5597,6 +5597,18 @@ describe("SugarCube Parser", () => {
                 return callbacks.errors;
             };
 
+            it("should error on a built-in used through SugarCube that it doesn't export in a <<run>> macro", () => {
+                const errors = errorsFor(
+                    '<<run SugarCube.recall("k")>>\n',
+                    "2.37.3",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("not-exported");
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+                expect(errors[0].range).to.eql(Range.create(1, 16, 1, 22));
+            });
+
             it("should error on a too-new Setting call in a <<run>> macro", () => {
                 const errors = errorsFor(
                     '<<run Setting.setValue("muted", true)>>\n',

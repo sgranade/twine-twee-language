@@ -75,6 +75,7 @@ export const DiagnosticCodes = {
     SugarCubeNoMultipleMediaPassageTags: "no-multiple-media-passage-tags",
     SugarCubeNoMultipleWidgetDefinitions: "no-multiple-widget-definitions",
     SugarCubeNoWidgetWithBuiltInMacroName: "no-widget-with-built-in-macro-name",
+    SugarCubeNotExported: "not-exported",
     SugarCubeTooManyChildMacros: "too-many-child-macros",
     SugarCubeUnsupporedMediaPassageTags: "unsupported-media-passage-tags",
     SugarCubeUnsupporedSpecialPassage: "unsupported-special-passage",

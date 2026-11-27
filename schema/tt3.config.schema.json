@@ -140,6 +140,7 @@
                             "no-spaces-in-variable-names",
                             "no-widget-with-built-in-macro-name",
                             "non-numeric-engine-extension-version",
+                            "not-exported",
                             "not-passage-string-or-variable",
                             "passage-header-text-after-metadata",
                             "passage-header-text-after-tags",
