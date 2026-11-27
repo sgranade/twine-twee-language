@@ -1138,7 +1138,7 @@ describe(".js File Story Variable References", () => {
                 it("should report an engine.extend version newer than the project's format version", () => {
                     expect(
                         parseErrors("engine.extend('3.0.0', () => {});\n"),
-                    ).to.eql([["story-format-versio-mismatch", "3.0.0"]]);
+                    ).to.eql([["story-format-version-mismatch", "3.0.0"]]);
                 });
 
                 it("should report a non-numeric engine.extend version", () => {

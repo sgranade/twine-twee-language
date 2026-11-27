@@ -42,7 +42,7 @@ export const DiagnosticCodes = {
     ChapbookRevealLinkIgnorePassageProperty:
         "reveal-link-ignore-passage-property",
     ChapbookRevealLinkMissingProperty: "reveal-link-missing-property",
-    ChapbookStoryFormatVersionMismatch: "story-format-versio-mismatch",
+    ChapbookStoryFormatVersionMismatch: "story-format-version-mismatch",
     ChapbookUnknownEngineTemplateFunction: "unknown-engine-template-function",
     ChapbookUnknownInsert: "unknown-insert",
     ChapbookUnknownModifier: "unknown-modifier",
