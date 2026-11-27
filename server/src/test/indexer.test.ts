@@ -6,7 +6,6 @@ import {
     Position,
     Range,
 } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DecorationType, DiagnosticCodes } from "@tt3/shared";
 import { getDefinitionAt } from "../definition";
@@ -17,17 +16,8 @@ import { conditionalReferenceQualifier } from "../passage-text-parsers/chapbook/
 import { OChapbookSymbolKind } from "../passage-text-parsers/chapbook/types";
 import { OSugarCubeSymbolKind } from "../passage-text-parsers/sugarcube/types";
 import { Index } from "../project-index";
-import { buildPassage } from "./builders";
+import { buildDocument, buildPassage } from "./builders";
 import * as uut from "../indexer";
-
-function buildDocument({
-    uri = "fake-uri",
-    languageId = "Twine",
-    version = 1.0,
-    content = "",
-}): TextDocument {
-    return TextDocument.create(uri, languageId, version, content);
-}
 
 describe("Indexer", () => {
     describe("Index Updating", () => {

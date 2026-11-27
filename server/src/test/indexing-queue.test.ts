@@ -1,15 +1,11 @@
 import "mocha";
 import { expect } from "chai";
 import * as sinon from "sinon";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { Index } from "../project-index";
 
+import { buildDocument } from "./builders";
 import * as uut from "../indexing-queue";
-
-function doc(uri: string): TextDocument {
-    return TextDocument.create(uri, "twee3", 1, "");
-}
 
 function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
     const calls: string[] = [];
@@ -18,7 +14,7 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         index,
         getOpenDocument: () => undefined,
         getAllOpenDocuments: () => [],
-        readDocument: async (uri) => doc(uri),
+        readDocument: async (uri) => buildDocument({ uri }),
         findProjectFiles: async () => ({
             tweeFiles: ["file:///a.tw", "file:///b.tw"],
             storyScriptFiles: [],

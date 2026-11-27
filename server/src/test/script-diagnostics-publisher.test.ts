@@ -1,11 +1,11 @@
 import "mocha";
 import { expect } from "chai";
 import { Diagnostic } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes } from "@tt3/shared";
 import { Index } from "../project-index";
 
+import { buildDocument } from "./builders";
 import * as uut from "../script-diagnostics-publisher";
 
 const uri = "file:///s.js";
@@ -19,7 +19,7 @@ function harness() {
         publisher: undefined as unknown as uut.ScriptDiagnosticsPublisher,
         indexFile(content: string) {
             h.publisher.indexScriptFile(
-                TextDocument.create(uri, "javascript", 1, content),
+                buildDocument({ uri, languageId: "javascript", content }),
                 "story-script",
             );
         },
