@@ -1,6 +1,6 @@
 import { DiagnosticCodes } from "@tt3/shared";
 import { createDiagnosticFromRange } from "../../diagnostics";
-import { TokenizedJS } from "../../js-parser";
+import { ScriptOccurrenceRole, TokenizedJS } from "../../js-parser";
 import { logDiagnostic, logRawDiagnostic } from "../../parser";
 import {
     calleeFlag,
@@ -11,11 +11,19 @@ import {
 import { positionInRange } from "../../utilities";
 import { ParsingState } from "../types";
 import { builtinVars, builtInVarsAndProperties } from "./sugarcube-variables";
-import { OSugarCubeSymbolKind, SugarCubeParsingState } from "./types";
+import {
+    OSugarCubeSymbolKind,
+    scriptLocalKinds,
+    SugarCubeParsingState,
+} from "./types";
 
 function isInScriptMacro(sugarcubeState: SugarCubeParsingState): boolean {
     return sugarcubeState.unclosedMacros.some((p) => p.name === "script");
 }
+
+// Symbol kinds for script-code names that aren't story variables
+const roleKinds: Partial<Record<ScriptOccurrenceRole, number>> =
+    scriptLocalKinds;
 
 /**
  * Create symbol references for tokenized variables and properties, and log
@@ -34,6 +42,21 @@ export function createVariableAndPropertyReferences(
     isSet = false,
 ): void {
     for (const v of jsTokens.variables) {
+        if (v.role !== undefined) {
+            const kind = roleKinds[v.role];
+            // `output` is a local in a <<script>> macro
+            if (
+                kind !== undefined &&
+                !(v.contents === "output" && isInScriptMacro(sugarcubeState))
+            ) {
+                state.callbacks.onSymbolReference({
+                    contents: v.contents,
+                    location: v.location,
+                    kind,
+                });
+            }
+            continue;
+        }
         // Special case the built-in variables `$args`, `_args`, and `_contents`, which only
         // exist inside of a <<widget>> container macro. The vars can show up in child
         // macros (in which case there will be an open widget macro in the state) or

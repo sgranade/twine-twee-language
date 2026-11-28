@@ -5,6 +5,7 @@ import {
     ecmaScriptGlobals,
     memberChainProperties,
     objectLiteralProperties,
+    roleOccurrences,
     ScriptPropertyOccurrence,
     ScriptSymbolExtractor,
     ScriptVariableOccurrence,
@@ -14,6 +15,7 @@ import { shapeFlags } from "../../project-index";
 import { browserGlobals } from "../host-globals";
 import {
     createScriptAnalysis,
+    findRootDeclarations,
     isIdentifierName,
     MISSING_IDENTIFIER,
     StaticName,
@@ -227,26 +229,12 @@ export function createChapbookScriptExtractor({
         variables.push(...bareNames.values());
 
         if (recordRootDeclarations) {
-            for (const scope of scopeManager.scopes) {
-                if (scope.type !== "global" && scope.type !== "module")
-                    continue;
-                for (const variable of scope.variables) {
-                    for (const def of variable.defs) {
-                        if (
-                            def.type !== "Variable" &&
-                            def.type !== "FunctionName" &&
-                            def.type !== "ClassName"
-                        )
-                            continue;
-                        variables.push({
-                            text: def.name.name,
-                            at: (def.name as unknown as acorn.Node).start,
-                            assigned: false,
-                            role: "root-declaration",
-                        });
-                    }
-                }
-            }
+            variables.push(
+                ...roleOccurrences(
+                    findRootDeclarations(scopeManager),
+                    "root-declaration",
+                ),
+            );
         }
 
         variables.sort((a, b) => a.at - b.at);

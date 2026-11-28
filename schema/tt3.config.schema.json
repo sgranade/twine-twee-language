@@ -151,6 +151,7 @@
                             "replaces-story-title",
                             "reveal-link-ignore-passage-property",
                             "reveal-link-missing-property",
+                            "script-declaration-not-global",
                             "story-format-version-mismatch",
                             "sugarcube-variable-never-set",
                             "too-many-child-macros",

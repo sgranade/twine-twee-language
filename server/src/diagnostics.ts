@@ -72,6 +72,11 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
         message: "This replaces an existing StoryTitle; is that intentional?",
         severity: DiagnosticSeverity.Warning,
     },
+    [DiagnosticCodes.ScriptDeclarationNotGlobal]: {
+        message:
+            "This is declared in Story JavaScript, so passages can't see it; assign it to `window` or the story format's own global object instead",
+        severity: DiagnosticSeverity.Warning,
+    },
     [DiagnosticCodes.UnrecognizedDiagnosticCode]: {
         message: "Unrecognized diagnostic code",
         severity: DiagnosticSeverity.Warning,

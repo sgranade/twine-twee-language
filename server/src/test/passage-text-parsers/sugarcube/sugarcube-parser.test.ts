@@ -2,20 +2,32 @@ import "mocha";
 import { expect } from "chai";
 import { DiagnosticSeverity, Location, Range } from "vscode-languageserver";
 
-import { TwineSymbolKind } from "../../../project-index";
+import { ProjSymbol, TwineSymbolKind } from "../../../project-index";
 import { ETokenModifier, ETokenType } from "../../../semantic-tokens";
 import { tweeConfigFileToMacrosAndEnums } from "../../../passage-text-parsers/sugarcube/macros";
 import {
     MacroLocationInfo,
     OSugarCubeSymbolKind,
 } from "../../../passage-text-parsers/sugarcube/types";
-import { MockCallbacks, buildParsingState, buildPassage } from "../../builders";
+import {
+    MockCallbacks as BaseMockCallbacks,
+    buildParsingState,
+    buildPassage,
+} from "../../builders";
 import {
     buildMacroInfo,
     buildMacroInfoWithArgs,
 } from "./macros/macro-builders";
 
 import * as uut from "../../../passage-text-parsers/sugarcube";
+
+// Skip unbound script-level names
+class MockCallbacks extends BaseMockCallbacks {
+    onSymbolReference(symbol: ProjSymbol): void {
+        if (symbol.kind !== OSugarCubeSymbolKind.UnboundName)
+            super.onSymbolReference(symbol);
+    }
+}
 
 describe("SugarCube Parser", () => {
     describe("special passages", () => {

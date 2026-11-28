@@ -122,12 +122,15 @@ const bareVariableRegex = new RegExp(
  * @param textIndex Index in the document where the text begins (zero-based).
  * @param state Parsing state.
  * @param sugarcubeState SugarCube-specific parsing state.
+ * @param scriptLocal Whether to record declarations for Story JavaScript or
+ * uses for a passage's `<<script>>` for the script-local declaration check.
  */
 function parseAsJavaScript(
     text: string,
     textIndex: number,
     state: ParsingState,
     sugarcubeState: SugarCubeParsingState,
+    scriptLocal: "declarations" | "uses",
 ): void {
     // We don't have a language server for JS, so we create an embedded document
     // for it that gets passed to our completions and hover functions, but we also
@@ -142,6 +145,7 @@ function parseAsJavaScript(
             isAssignmentContext: true,
             extractScriptSymbols: createSugarCubeScriptExtractor({
                 formatVersion: sugarcubeState.formatVersion,
+                scriptLocal,
             }),
             isWholeFile: state.isWholeFile,
         },
@@ -837,7 +841,13 @@ function parseScriptMacro(
         );
     } else {
         // Tokenize as a JavaScript program
-        parseAsJavaScript(contents, contentsIndex, state, sugarcubeState);
+        parseAsJavaScript(
+            contents,
+            contentsIndex,
+            state,
+            sugarcubeState,
+            "uses",
+        );
     }
 }
 
@@ -1577,7 +1587,13 @@ export function parsePassageText(
 
     if (state.currentPassage?.isScript) {
         // If it's a script passage, parse it as a script instead of Sugarcube
-        parseAsJavaScript(passageText, textIndex, state, sugarcubeState);
+        parseAsJavaScript(
+            passageText,
+            textIndex,
+            state,
+            sugarcubeState,
+            "declarations",
+        );
     } else {
         // Check for special tags and create any needed embedded documents
         checkPassageTags(passageText, textIndex, state, sugarcubeState);

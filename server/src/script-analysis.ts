@@ -1,4 +1,5 @@
 import * as acorn from "acorn";
+import * as acornWalk from "acorn-walk";
 import type * as eslintScope from "eslint-scope";
 
 // `acorn-loose`'s marker for a missing identifier
@@ -237,4 +238,94 @@ export function createScriptAnalysis(
             return root;
         },
     };
+}
+
+/**
+ * Find the names that root-level `var`, `let`, `const`, `function` and
+ * `class` declarations bind, including names bound through destructuring.
+ *
+ * @param scopeManager eslint-scope analysis of the code.
+ * @returns Root-level declared names.
+ */
+export function findRootDeclarations(
+    scopeManager: eslintScope.ScopeManager,
+): StaticName[] {
+    const names: StaticName[] = [];
+    for (const scope of scopeManager.scopes) {
+        if (scope.type !== "global" && scope.type !== "module") continue;
+        for (const variable of scope.variables) {
+            for (const def of variable.defs) {
+                if (
+                    def.type !== "Variable" &&
+                    def.type !== "FunctionName" &&
+                    def.type !== "ClassName"
+                )
+                    continue;
+                names.push({
+                    name: def.name.name,
+                    start: (def.name as unknown as acorn.Node).start,
+                });
+            }
+        }
+    }
+    return names;
+}
+
+/**
+ * Find names that code makes global w/a static member write to `window` or
+ * `globalThis` (`window.helper = helper`).
+ *
+ * @param ast Parsed code.
+ * @param analysis Scope-aware helpers for the code.
+ * @returns The static-member-written names.
+ */
+export function findGlobalExports(
+    ast: acorn.Node,
+    { isUnbound, memberName }: ScriptAnalysis,
+): StaticName[] {
+    const names: StaticName[] = [];
+    acornWalk.full(ast, (rawNode) => {
+        const node = rawNode as acorn.AnyNode;
+        if (
+            node.type !== "AssignmentExpression" ||
+            node.left.type !== "MemberExpression"
+        )
+            return;
+        const object = node.left.object;
+        if (
+            object.type !== "Identifier" ||
+            (object.name !== "window" && object.name !== "globalThis") ||
+            !isUnbound(object)
+        )
+            return;
+        const name = memberName(node.left);
+        if (name && isIdentifierName(name.name)) names.push(name);
+    });
+    return names;
+}
+
+/**
+ * Find bare unbound names.
+ *
+ * @param text The code's source text.
+ * @param scopeManager eslint-scope analysis of the code.
+ * @returns The unbound names.
+ */
+export function findUnboundNames(
+    text: string,
+    scopeManager: eslintScope.ScopeManager,
+): StaticName[] {
+    // Keyed by position so a read-and-write like `a += 1` yields one name
+    const names = new Map<number, StaticName>();
+    for (const scope of scopeManager.scopes) {
+        for (const ref of scope.references) {
+            if (ref.resolved) continue;
+            const name = ref.identifier.name;
+            if (!name || name === MISSING_IDENTIFIER) continue;
+            const id = ref.identifier as unknown as acorn.Node;
+            if (text.slice(id.start, id.end) !== name) continue;
+            names.set(id.start, { name, start: id.start });
+        }
+    }
+    return [...names.values()].sort((a, b) => a.start - b.start);
 }

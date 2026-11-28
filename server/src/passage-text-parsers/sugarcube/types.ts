@@ -16,9 +16,21 @@ export const OSugarCubeSymbolKind = {
     VariableSet: TwineSymbolKind._end + 4,
     Property: TwineSymbolKind._end + 5,
     PropertySet: TwineSymbolKind._end + 6,
+    ScriptRootDeclaration: TwineSymbolKind._end + 7, // Recorded for the script-local declaration check
+    GlobalExport: TwineSymbolKind._end + 8, // e.g. `window.<name>` writes in JavaScript
+    UnboundName: TwineSymbolKind._end + 9, // Bare name unbound by TwineScript or `<<script>>`
 };
 export type SugarCubeSymbolKind =
     (typeof OSugarCubeSymbolKind)[keyof typeof OSugarCubeSymbolKind];
+
+/**
+ * Kinds recorded only for the script-local declaration check.
+ */
+export const scriptLocalKinds = {
+    "root-declaration": OSugarCubeSymbolKind.ScriptRootDeclaration,
+    "global-export": OSugarCubeSymbolKind.GlobalExport,
+    "unbound-name": OSugarCubeSymbolKind.UnboundName,
+} as const;
 
 /**
  * A SugarCube symbol, which corresponds to a modifier, insert, or variable.

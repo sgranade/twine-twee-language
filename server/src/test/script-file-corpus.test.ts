@@ -75,6 +75,12 @@ interface Occurrence {
     sigilOutsideRange?: boolean;
 }
 
+const scriptLocalKindNames: ReadonlySet<string> = new Set([
+    "ScriptRootDeclaration",
+    "GlobalExport",
+    "UnboundName",
+]);
+
 /**
  * Indexed occurrences in the script file as the symbol's kind's name, its
  * contents, the text its range covers, and its start as "line:char"
@@ -87,6 +93,8 @@ function occurrences(
 ): Occurrence[] {
     const result: Occurrence[] = [];
     for (const [kindName, kind] of Object.entries(formats[format].kinds)) {
+        // Skip names recorded for the script-local declaration check
+        if (scriptLocalKindNames.has(kindName)) continue;
         for (const ref of index.getReferences(uri, kind) ?? []) {
             for (const loc of ref.locations) {
                 const start = loc.range.start;

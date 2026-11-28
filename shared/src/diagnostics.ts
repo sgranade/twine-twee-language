@@ -14,6 +14,7 @@ export const DiagnosticCodes = {
     PassageTagsAfterMetadata: "passage-tags-after-metadata",
     ReplacesStoryData: "replaces-story-data",
     ReplacesStoryTitle: "replaces-story-title",
+    ScriptDeclarationNotGlobal: "script-declaration-not-global",
     UnrecognizedDiagnosticCode: "unrecognized-diagnostic-code",
     VariableNeverSet: "variable-never-set",
     // Chapbook

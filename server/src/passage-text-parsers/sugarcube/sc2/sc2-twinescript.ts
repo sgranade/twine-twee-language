@@ -3,6 +3,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import {
     isEveryIdentifierAVariable,
     JSPropertyLabel,
+    JSVariableLabel,
     parseJSStrict,
     TokenizedJS,
     tokenizeJavaScript,
@@ -369,6 +370,9 @@ export function tokenizeTwineScript(
 
     // Adjust variable and property locations and (if needed) text
     const seenUnsugaredVars: Record<string, string> = {};
+    // Unbound bare names that the author wrote, rather than desugaring
+    // (like the `State` in `State.variables`)
+    const writtenUnboundNames = new Set<JSVariableLabel>();
     for (const v of [...jsTokens.variables, ...jsTokens.properties]) {
         const desugaredOffset = desugaredDocument.offsetAt(
             v.location.range.start,
@@ -378,6 +382,23 @@ export function tokenizeTwineScript(
             desugaredOffset,
             positionMapping,
         );
+
+        if ("role" in v && v.role === "unbound-name") {
+            if (
+                twinescript.slice(
+                    sugaredPosition,
+                    sugaredPosition + v.contents.length,
+                ) === v.contents
+            ) {
+                writtenUnboundNames.add(v);
+            }
+            v.location = createLocationFor(
+                v.contents,
+                offset + sugaredPosition,
+                textDocument,
+            );
+            continue;
+        }
 
         // Variable sigils need to replace the first part of the existing string
         if (sugaredText === "$" || sugaredText === "_") {
@@ -411,8 +432,11 @@ export function tokenizeTwineScript(
     resugarShapeSources(jsTokens, desugared, positionMapping);
 
     // Other bare names are plain JavaScript, not story variables
+    // Keep 'em to check against script-local declarations
     jsTokens.variables = jsTokens.variables.filter((v) =>
-        startIsVarRegexp.test(v.contents),
+        v.role === "unbound-name"
+            ? writtenUnboundNames.has(v)
+            : startIsVarRegexp.test(v.contents),
     );
     jsTokens.properties = jsTokens.properties.filter(
         (p) =>
