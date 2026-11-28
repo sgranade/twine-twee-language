@@ -1,6 +1,11 @@
 import "mocha";
 import { expect } from "chai";
-import { DiagnosticSeverity, Location, Range } from "vscode-languageserver";
+import {
+    DiagnosticSeverity,
+    DiagnosticTag,
+    Location,
+    Range,
+} from "vscode-languageserver";
 
 import { ProjSymbol, TwineSymbolKind } from "../../../project-index";
 import { ETokenModifier, ETokenType } from "../../../semantic-tokens";
@@ -5589,6 +5594,51 @@ describe("SugarCube Parser", () => {
                 parser?.parsePassageText(passage, header.length, state);
 
                 expect(callbacks.errors).to.eql([]);
+            });
+        });
+
+        describe("deprecated API calls in TwineScript", () => {
+            // Errors from parsing a passage, after a `:: Passage` header line
+            const errorsFor = (passage: string, formatVersion?: string) => {
+                const header = ":: Passage\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                if (formatVersion !== undefined) {
+                    state.storyFormat = { format: "SugarCube", formatVersion };
+                }
+                const parser = uut.getSugarCubeParser(undefined);
+                parser?.parsePassageText(passage, header.length, state);
+                return callbacks.errors;
+            };
+
+            it("should warn on a deprecated method call in a <<run>> macro, tagged deprecated", () => {
+                const errors = errorsFor(
+                    "<<run Save.slots.save(0)>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api");
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Warning);
+                expect(errors[0].tags).to.eql([DiagnosticTag.Deprecated]);
+                expect(errors[0].message).to.equal(
+                    "`Save.slots.save` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.save` instead",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 17, 1, 21));
+            });
+
+            it("should locate a deprecated method call after desugared text in the passage text", () => {
+                const errors = errorsFor(
+                    "<<set $x to $y and Save.slots.save(0)>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api");
+                expect(errors[0].range).to.eql(Range.create(1, 30, 1, 34));
             });
         });
 

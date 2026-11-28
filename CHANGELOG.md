@@ -30,12 +30,13 @@ Four big changes:
 - Go to definition now works on properties of story variables like `{player.hp}` or `$player.hp`.
 - When building a story, duplicated passages are replaced by the final defined version of those passages and a warning raised.
 - SugarCube: Story variables and properties in script passages and `<<script>>` macros are now properly indexed, including `State.variables.var` and `state.temporary.temp` variables.
-- SugarCube: Warn if a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
+- SugarCube: Warns if a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
+- SugarCube: Warns on use of deprecated API methods.
 - SugarCube: Special story variables `_args` and `_contents` now produce warnings if used outside of `<<widget>>` macros.
 - SugarCube: Reports if you use API functions or object methods that don't yet exist in your version of SugarCube.
 - SugarCube: Macros inside link setters (such as `[[passage][<<set $var to 1>>]]`) now generate a warning about them not being evaluated.
 - Chapbook: Story variables and properties in script passages and `[JavaScript]` modifier blocks are now properly indexed, including those set in calls to `engine.state.set()`.
-- Chapbook: Warn if an insert, var section, or `[Javascript]` block uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since Chapbook doesn't expose those variables.
+- Chapbook: Warns if an insert, var section, or `[Javascript]` block uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since Chapbook doesn't expose those variables.
 
 ### Removed
 

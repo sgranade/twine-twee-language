@@ -1,10 +1,16 @@
 import "mocha";
 import { expect } from "chai";
 
-import { Range, Location } from "vscode-languageserver";
+import {
+    DiagnosticSeverity,
+    DiagnosticTag,
+    Location,
+    Range,
+} from "vscode-languageserver";
 
 import { Label } from "../types";
 
+import { buildDocument } from "./builders";
 import * as uut from "../diagnostics";
 
 describe("Diagnostics", () => {
@@ -69,6 +75,25 @@ describe("Diagnostics", () => {
                     ),
                 },
             ]);
+        });
+    });
+
+    describe("Creating", () => {
+        it("should make deprecated-api a Warning tagged deprecated", () => {
+            const doc = buildDocument({ content: "UI.jumpto()" });
+
+            const result = uut.createDiagnostic("deprecated-api", 3, 9, doc);
+
+            expect(result.severity).to.eql(DiagnosticSeverity.Warning);
+            expect(result.tags).to.eql([DiagnosticTag.Deprecated]);
+        });
+
+        it("should leave tags off diagnostics whose code has none", () => {
+            const doc = buildDocument({ content: "UI.jumpto()" });
+
+            const result = uut.createDiagnostic("api-not-available", 3, 9, doc);
+
+            expect(result).not.to.have.property("tags");
         });
     });
 });

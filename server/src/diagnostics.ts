@@ -1,6 +1,7 @@
 import {
     Diagnostic,
     DiagnosticSeverity,
+    DiagnosticTag,
     Location,
     Range,
 } from "vscode-languageserver";
@@ -28,6 +29,11 @@ interface DiagnosticMetadata {
      * Diagnostic severity. If omitted, `DiagnosticSeverity.Error` is used.
      */
     severity?: DiagnosticSeverity;
+    /**
+     * Diagnostic tags, such as `DiagnosticTag.Deprecated`. If omitted, the
+     * diagnostic has none.
+     */
+    tags?: DiagnosticTag[];
 }
 
 const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
@@ -184,6 +190,11 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
     // SugarCube
     [DiagnosticCodes.SugarCubeApiNotAvailable]: {
         message: "This isn't available until a later version of SugarCube",
+    },
+    [DiagnosticCodes.SugarCubeDeprecatedApi]: {
+        message: "This is deprecated in this version of SugarCube",
+        severity: DiagnosticSeverity.Warning,
+        tags: [DiagnosticTag.Deprecated],
     },
     [DiagnosticCodes.SugarCubeDeprecatedSpecialPassage]: {
         message:
@@ -372,18 +383,14 @@ export function createDiagnostic(
     textDocument: TextDocument,
     message?: string,
 ): TwineDiagnostic {
-    const diagnostic: TwineDiagnostic = {
-        code: code,
-        severity: DiagnosticMetadata[code].severity ?? DiagnosticSeverity.Error,
-        range: {
+    return createDiagnosticFromRange(
+        code,
+        {
             start: textDocument.positionAt(start),
             end: textDocument.positionAt(end),
         },
-        message: message ?? DiagnosticMetadata[code].message,
-        source: TwineDiagnosticSource,
-    };
-
-    return diagnostic;
+        message,
+    );
 }
 
 /**
@@ -405,6 +412,8 @@ export function createDiagnosticFromRange(
         message: message ?? DiagnosticMetadata[code].message,
         source: TwineDiagnosticSource,
     };
+    const tags = DiagnosticMetadata[code].tags;
+    if (tags) diagnostic.tags = [...tags];
 
     return diagnostic;
 }

@@ -50,6 +50,7 @@ export const DiagnosticCodes = {
     ChapbookVariableShadowedByBrowser: "chapbook-variable-shadowed-by-browser",
     // SugarCube
     SugarCubeApiNotAvailable: "api-not-available",
+    SugarCubeDeprecatedApi: "deprecated-api",
     SugarCubeDeprecatedSpecialPassage: "deprecated-special-passage",
     SugarCubeDeprecatedTag: "deprecated-tag",
     SugarCubeEitherDataPassageOrHref: "either-data-passage-or-href",

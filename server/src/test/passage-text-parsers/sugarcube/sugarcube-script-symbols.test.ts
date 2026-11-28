@@ -862,3 +862,127 @@ describe("SugarCube Script Symbols", () => {
         });
     });
 });
+
+describe("SugarCube Deprecated API Calls", () => {
+    it("should report Save.slots.save at 2.37.0 on the method name, naming the replacement", () => {
+        expect(
+            extract("Save.slots.save(1);", { formatVersion: "2.37.0" })
+                .diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "save",
+                "`Save.slots.save` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.save` instead",
+            ],
+        ]);
+    });
+
+    it("should not report Save.slots.save before 2.37.0", () => {
+        expect(
+            extract("Save.slots.save(1);", { formatVersion: "2.36.1" })
+                .diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should end the message at the version when there's no replacement", () => {
+        expect(
+            extract("UI.jumpto();", { formatVersion: "2.37.0" }).diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "jumpto",
+                "`UI.jumpto` is deprecated as of SugarCube version 2.37.0",
+            ],
+        ]);
+    });
+
+    it("should report an optional call", () => {
+        expect(
+            extract("Save.slots.save?.(1);", {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api", "save"]]);
+    });
+
+    it("should not report bare reads of a method", () => {
+        expect(
+            extract("if (Save.slots.save) {} typeof UI.jumpto;", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should report calls through SugarCube, window.SugarCube and literal computed keys", () => {
+        expect(
+            extract(
+                'SugarCube.Save.slots.save(1); window.SugarCube.Story.lookup("tags", "x"); Save["slots"].save(1);',
+                { formatVersion: "2.37.0" },
+            ).diagnostics.map((d) => [d[1], d[2]]),
+        ).to.eql([
+            [
+                "save",
+                "`Save.slots.save` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.save` instead",
+            ],
+            [
+                "lookup",
+                "`Story.lookup` is deprecated as of SugarCube version 2.37.0; use `Story.filter` instead",
+            ],
+            [
+                "save",
+                "`Save.slots.save` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.save` instead",
+            ],
+        ]);
+    });
+
+    it("should not report calls on a local binding that shadows the root", () => {
+        expect(
+            extract("const Save = { slots: {} }; Save.slots.save();", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should report JSON.reviveWrapper through JSON and window.JSON", () => {
+        expect(
+            extract(
+                'JSON.reviveWrapper("c"); window.JSON.reviveWrapper("c");',
+                {
+                    formatVersion: "2.37.0",
+                },
+            ).diagnostics.map((d) => [d[1], d[2]]),
+        ).to.eql([
+            [
+                "reviveWrapper",
+                "`JSON.reviveWrapper` is deprecated as of SugarCube version 2.37.0; use `Serial.createReviver` instead",
+            ],
+            [
+                "reviveWrapper",
+                "`JSON.reviveWrapper` is deprecated as of SugarCube version 2.37.0; use `Serial.createReviver` instead",
+            ],
+        ]);
+    });
+
+    it("should not report JSON.reviveWrapper on a local JSON binding", () => {
+        expect(
+            extract('const JSON = {}; JSON.reviveWrapper("c");', {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should not report property, Config or task-object rows yet", () => {
+        expect(
+            extract("Story.title; Config.saves.slots = 4; prerender.x = f;", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    for (const formatVersion of [undefined, "two.thirty-seven"]) {
+        it(`should not report anything with a format version of ${formatVersion}`, () => {
+            expect(
+                extract("Save.slots.save(1);", { formatVersion }).diagnostics,
+            ).to.eql([]);
+        });
+    }
+});
