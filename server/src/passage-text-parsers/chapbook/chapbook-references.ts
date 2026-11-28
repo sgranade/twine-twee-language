@@ -84,6 +84,13 @@ export function getReferencesToSymbolAt(
     index: ProjectIndex,
     includeDeclaration: boolean,
 ): Location[] | undefined {
+    // A `window` write is recorded only for the script-local declaration
+    // check, and isn't actually a story variable
+    if (
+        index.getAllReferencesAt(documentUri, position)?.kind ===
+        OChapbookSymbolKind.GlobalExport
+    )
+        return undefined;
     const qualifies = conditionalReferenceQualifier(index);
     if (isDisqualifiedConditionalAt(documentUri, position, index, qualifies)) {
         return undefined;

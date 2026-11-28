@@ -17,7 +17,7 @@ import {
     isDisqualifiedConditionalAt,
 } from "./chapbook-references";
 import { whatExcludedBareNameIs } from "./chapbook-script-symbols";
-import { OChapbookSymbolKind } from "./types";
+import { nonVariableScriptKinds, OChapbookSymbolKind } from "./types";
 
 const variableKinds: readonly number[] = [
     OChapbookSymbolKind.Variable,
@@ -74,11 +74,12 @@ export function isRenamableAt(
     position: Position,
     index: ProjectIndex,
 ): boolean {
-    // Declarations are never story variables, and a conditional reference
-    // that doesn't currently count isn't actually a reference.
+    // Declarations and `window` writes are never story variables, and a
+    // conditional reference that doesn't currently count isn't actually
+    // a reference.
+    const kind = index.getAllReferencesAt(documentUri, position)?.kind;
     return (
-        index.getAllReferencesAt(documentUri, position)?.kind !==
-            OChapbookSymbolKind.RootDeclaration &&
+        (kind === undefined || !nonVariableScriptKinds.includes(kind)) &&
         !isDisqualifiedConditionalAt(documentUri, position, index)
     );
 }

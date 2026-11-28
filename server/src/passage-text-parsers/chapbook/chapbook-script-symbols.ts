@@ -15,6 +15,7 @@ import { shapeFlags } from "../../project-index";
 import { browserGlobals } from "../host-globals";
 import {
     createScriptAnalysis,
+    findGlobalExports,
     findRootDeclarations,
     isIdentifierName,
     MISSING_IDENTIFIER,
@@ -50,15 +51,14 @@ export function whatExcludedBareNameIs(name: string): string | undefined {
  * Create an extractor for Chapbook script code.
  *
  * @param options Extractor options.
- * @param options.recordRootDeclarations True to also record root-level
- * declarations for filtering conditional references against. Only
- * code that shares the story's script scope (`script` passages and story
- * script files) should do so.
+ * @param options.isScriptPassage True for a `script` passage or script file,
+ * whose root-level declarations and `window`/`globalThis` writes are also
+ * recorded.
  */
 export function createChapbookScriptExtractor({
-    recordRootDeclarations,
+    isScriptPassage,
 }: {
-    recordRootDeclarations: boolean;
+    isScriptPassage: boolean;
 }): ScriptSymbolExtractor {
     /*
      * Story variables and properties only come from `engine.state.get`/`set`/`setDefault`
@@ -71,13 +71,14 @@ export function createChapbookScriptExtractor({
     return ({ ast, text, scopeManager, isGlobalName }) => {
         const variables: ScriptVariableOccurrence[] = [];
         const properties: ScriptPropertyOccurrence[] = [];
+        const analysis = createScriptAnalysis(text, scopeManager);
         const {
             isUnbound,
             staticKeyName,
             memberName,
             aliasRoot,
             objectAssignCall,
-        } = createScriptAnalysis(text, scopeManager);
+        } = analysis;
 
         // `engine.state`, or a never-reassigned alias of it
         const isEngineState = (node: acorn.Node): boolean => {
@@ -228,11 +229,15 @@ export function createChapbookScriptExtractor({
         }
         variables.push(...bareNames.values());
 
-        if (recordRootDeclarations) {
+        if (isScriptPassage) {
             variables.push(
                 ...roleOccurrences(
                     findRootDeclarations(scopeManager),
                     "root-declaration",
+                ),
+                ...roleOccurrences(
+                    findGlobalExports(ast, analysis),
+                    "global-export",
                 ),
             );
         }

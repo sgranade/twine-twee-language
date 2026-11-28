@@ -190,13 +190,20 @@ export const OChapbookSymbolKind = {
     VariableSet: TwineSymbolKind._end + 6,
     Property: TwineSymbolKind._end + 7,
     PropertySet: TwineSymbolKind._end + 8,
-    // A bare name in script code that might be a reference
-    ConditionalReference: TwineSymbolKind._end + 9,
-    // A root-level declaration in a story script file or `script` passage
-    RootDeclaration: TwineSymbolKind._end + 10,
+    ConditionalReference: TwineSymbolKind._end + 9, // Bare name in script code that might be a reference
+    RootDeclaration: TwineSymbolKind._end + 10, // Root-level declaration in a story sript file or `script` passage
+    GlobalExport: TwineSymbolKind._end + 11, // e.g. `window.<name>` writes in JavaScript
 };
 export type ChapbookSymbolKind =
     (typeof OChapbookSymbolKind)[keyof typeof OChapbookSymbolKind];
+
+/**
+ * Kinds for names in script code that are never story variables.
+ */
+export const nonVariableScriptKinds: readonly number[] = [
+    OChapbookSymbolKind.RootDeclaration,
+    OChapbookSymbolKind.GlobalExport,
+];
 
 /**
  * A Chapbook symbol, which corresponds to a modifier, insert, or variable.

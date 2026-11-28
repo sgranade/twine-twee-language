@@ -1,10 +1,14 @@
-import { Diagnostic } from "vscode-languageserver";
+import { Diagnostic, Location } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes } from "@tt3/shared";
 import { referencesToDiagnostics } from "../../diagnostics";
 import { ProjectIndex } from "../../project-index";
 import { generateNeverAssignedToDiagnostics } from "../assignments";
+import {
+    findScriptGlobals,
+    generateScriptLocalDeclarationDiagnostics,
+} from "../script-local-declarations";
 import {
     findEndOfPartialInsert,
     findEndOfPartialModifier,
@@ -173,6 +177,43 @@ function generateCustomModifierDiagnostics(
 }
 
 /**
+ * Generate warnings for uses of script-local declarations in passage code.
+ *
+ * @param uri URI of the document to check.
+ * @param index Project index.
+ * @returns The warnings.
+ */
+function generateScriptLocalDiagnostics(
+    uri: string,
+    index: ProjectIndex,
+): Diagnostic[] {
+    // Bare names in expression code (inserts, vars sections) and `[JavaScript]`
+    // blocks are use sites; script code in story script files and `script`
+    // passages shares the declarations' scope, so never is. A name the
+    // project sets as a story variable isn't a use site either, since Chapbook's
+    // `window` state proxy makes it visible at runtime.
+    const storyVariables = new Set([
+        ...chapbookPropertyRoots,
+        ...index
+            .getProjectReferences([OChapbookSymbolKind.VariableSet])
+            .map((ref) => ref.contents),
+    ]);
+    const isInScriptCode = (location: Location) =>
+        index.isScriptFile(location.uri) ||
+        !!index.getPassageAt(location.uri, location.range.start)?.isScript;
+    return generateScriptLocalDeclarationDiagnostics(uri, index, {
+        declarationKind: OChapbookSymbolKind.RootDeclaration,
+        globalExportKind: OChapbookSymbolKind.GlobalExport,
+        useKinds: [
+            OChapbookSymbolKind.Variable,
+            OChapbookSymbolKind.ConditionalReference,
+        ],
+        isUse: (name, location) =>
+            !storyVariables.has(name) && !isInScriptCode(location),
+        assignTo: ["window"],
+    });
+}
+/**
  * Generate Chapbook-specific diagnostics.
  *
  * @param document Document to validate and generate diagnostics against.
@@ -186,7 +227,33 @@ export function generateDiagnostics(
     const diagnostics: Diagnostic[] = [];
     const text = document.getText();
 
-    // Check for variables and properties that don't have a matching set statement in a vars section
+    // Check for passage uses of names that Story JavaScript only declares
+    // locally
+    const scriptLocal = generateScriptLocalDiagnostics(document.uri, index);
+    diagnostics.push(...scriptLocal);
+    // Names that the never-set diagnostic skips: a script-local name already
+    // has a warning that says what's wrong, and a name that's made global in
+    // script code is set, just not as a story variable
+    const neverSetExemptNames = new Set([
+        ...scriptLocal.map((d) => document.getText(d.range)),
+        ...findScriptGlobals(
+            index,
+            OChapbookSymbolKind.RootDeclaration,
+            OChapbookSymbolKind.GlobalExport,
+        ),
+    ]);
+    const neverSetExemptStarts = new Set(
+        [OChapbookSymbolKind.Variable, OChapbookSymbolKind.Property]
+            .flatMap((kind) => index.getReferences(document.uri, kind) ?? [])
+            .filter((ref) =>
+                neverSetExemptNames.has(ref.contents.split(".", 1)[0]),
+            )
+            .flatMap((ref) => ref.locations)
+            .map((loc) => document.offsetAt(loc.range.start)),
+    );
+
+    // Check for variables and properties that don't have a matching set
+    // statement in a vars section
     diagnostics.push(
         ...generateNeverAssignedToDiagnostics(document.uri, index, {
             variableKind: OChapbookSymbolKind.Variable,
@@ -197,7 +264,10 @@ export function generateDiagnostics(
             builtInProperties: chapbookProperties,
             message:
                 "This isn't set in any vars or JavaScript section; make sure it's spelled correctly",
-        }),
+        }).filter(
+            // Skip script-local names as they've already been warned about
+            (d) => !neverSetExemptStarts.has(document.offsetAt(d.range.start)),
+        ),
     );
 
     // Check for unrecognized custom inserts (if that option is set) and
