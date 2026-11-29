@@ -9,6 +9,15 @@ import { Passage, ProjSymbol, StoryData } from "../project-index";
 import { SemanticToken } from "../semantic-tokens";
 import { Label } from "../types";
 
+export function buildDocument({
+    uri = "file:///story.tw",
+    languageId = "twee3",
+    version = 1,
+    content = "",
+}): TextDocument {
+    return TextDocument.create(uri, languageId, version, content);
+}
+
 export function buildPassage({
     label = "Passage",
     location = {

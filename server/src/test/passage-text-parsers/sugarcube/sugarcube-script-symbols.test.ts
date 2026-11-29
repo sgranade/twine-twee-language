@@ -1,0 +1,1267 @@
+import "mocha";
+import { expect } from "chai";
+
+import { buildParsingState, MockCallbacks } from "../../builders";
+import { tokenizeJavaScript } from "../../../js-parser";
+import * as uut from "../../../passage-text-parsers/sugarcube/sugarcube-script-symbols";
+
+const extractWithoutVersion = uut.createSugarCubeScriptExtractor();
+
+function extract(
+    text: string,
+    { formatVersion }: { formatVersion?: string } = {},
+) {
+    const state = buildParsingState({
+        uri: "fake-uri",
+        content: text,
+        callbacks: new MockCallbacks(),
+    });
+    const result = tokenizeJavaScript(
+        true,
+        text,
+        0,
+        state.textDocument,
+        { passageTokens: {} },
+        {
+            isAssignmentContext: true,
+            extractScriptSymbols: uut.createSugarCubeScriptExtractor({
+                formatVersion,
+            }),
+        },
+    );
+    return {
+        // Diagnostics as [code, located text, message]
+        diagnostics: (result.diagnostics ?? []).map((d) => [
+            d.code,
+            text.slice(d.start, d.end),
+            d.message,
+        ]),
+        // Text each diagnostic's fix produces, or undefined if it has none
+        fixed: (result.diagnostics ?? []).map((d) =>
+            d.fix
+                ? text.slice(0, d.fix.start) +
+                  d.fix.newText +
+                  text.slice(d.fix.end)
+                : undefined,
+        ),
+        vars: result.variables.map((v) => [
+            v.contents,
+            text.slice(
+                state.textDocument.offsetAt(v.location.range.start),
+                state.textDocument.offsetAt(v.location.range.end),
+            ),
+            !!v.assigned,
+            !!v.sigilOutsideRange,
+        ]),
+        props: result.properties.map((p) => [p.prefix, p.contents]),
+        // Properties as [prefix, contents, assigned, located text]
+        located: result.properties.map((p) => [
+            p.prefix,
+            p.contents,
+            !!p.assigned,
+            text.slice(
+                state.textDocument.offsetAt(p.location.range.start),
+                state.textDocument.offsetAt(p.location.range.end),
+            ),
+        ]),
+        opaque: [
+            ...result.variables.filter((v) => v.opaque).map((v) => v.contents),
+            ...result.properties
+                .filter((p) => p.opaque)
+                .map((p) => `${p.prefix}.${p.contents}`),
+        ],
+    };
+}
+
+describe("SugarCube Script Symbols", () => {
+    for (const root of [
+        "State.variables",
+        "SugarCube.State.variables",
+        "window.SugarCube.State.variables",
+        "variables()",
+    ]) {
+        it(`should read a variable through ${root}`, () => {
+            const result = extract(`${root}.gold;`);
+
+            expect(result.vars).to.eql([["$gold", "gold", false, true]]);
+        });
+    }
+
+    it("should map State.temporary to the _ sigil and mark assignments", () => {
+        const result = extract("State.temporary.x = 1;");
+
+        expect(result.vars).to.eql([["_x", "x", true, true]]);
+    });
+
+    it("should index getVar/setVar string and template keys only", () => {
+        const result = extract(
+            "State.getVar('$gold'); State.setVar(`_hp`, 1); State.getVar('gold'); State.getVar(`$${k}`);",
+        );
+
+        expect(result.vars).to.eql([
+            ["$gold", "gold", false, true],
+            ["_hp", "hp", true, true],
+        ]);
+    });
+
+    it("should follow a single-initializer alias but not a reassigned or non-root one", () => {
+        expect(
+            extract("const v = State.variables; v.gold;").vars.map((v) => v[0]),
+        ).to.eql(["$gold"]);
+        expect(extract("let v = State.variables; v = {}; v.gold;").vars).to.eql(
+            [],
+        );
+        expect(extract("const v = State.variables.a; v.gold;").vars).to.eql([
+            ["$a", "a", false, true],
+        ]);
+        expect(extract("const v = foo(State); v.gold;").vars).to.eql([]);
+    });
+
+    it("should index destructured reads", () => {
+        const result = extract("const { gold, hp: h } = State.variables;");
+
+        expect(result.vars.map((v) => [v[0], v[1], v[2]])).to.eql([
+            ["$gold", "gold", false],
+            ["$hp", "hp", false],
+        ]);
+    });
+
+    it("should index string-keyed access (including accented symbols) but not escaped spellings or non-identifiers", () => {
+        expect(extract("State.variables['gold'];").vars).to.eql([
+            ["$gold", "gold", false, true],
+        ]);
+        expect(extract("State.variables['café'];").vars).to.eql([
+            ["$café", "café", false, true],
+        ]);
+        expect(extract("State.variables['\\x66oo'];").vars).to.eql([]);
+        expect(extract("State.variables['a b'];").vars).to.eql([]);
+    });
+
+    it("should capture properties of a state variable", () => {
+        const result = extract("State.variables.a.b.c = 1;");
+
+        expect(result.props).to.eql([
+            ["$a", "b"],
+            ["$a.b", "c"],
+        ]);
+    });
+
+    describe("Opaque Assignments", () => {
+        it("should mark a state-root write of a call's result opaque", () => {
+            expect(
+                extract("State.variables.x = fn(); State.temporary.y = fn();")
+                    .opaque,
+            ).to.eql(["$x", "_y"]);
+        });
+
+        for (const root of [
+            "variables()",
+            "SugarCube.State.variables",
+            "window.SugarCube.State.variables",
+        ]) {
+            it(`should mark a write through ${root} as opaque`, () => {
+                expect(extract(`${root}.x = fn();`).opaque).to.eql(["$x"]);
+            });
+        }
+
+        it("should mark a write through an aliased state root as opaque", () => {
+            expect(
+                extract("const v = State.variables; v.x = fn();").opaque,
+            ).to.eql(["$x"]);
+        });
+
+        it("should mark a property-path write as opaque at the property, not the variable", () => {
+            expect(extract("State.variables.a.b = fn();").opaque).to.eql([
+                "$a.b",
+            ]);
+        });
+
+        it("should judge setVar's opaqueness by its value argument", () => {
+            expect(
+                extract("State.setVar('$x', fn()); State.setVar('$y', 5);")
+                    .opaque,
+            ).to.eql(["$x"]);
+        });
+
+        it("should ignore a self-reference through any state root", () => {
+            expect(
+                extract(
+                    "variables().inv = variables().inv || {};" +
+                        "const v = State.variables; v.bag = State.variables.bag || {};" +
+                        "State.setVar('$pack', State.getVar('$pack') ?? {});",
+                ).opaque,
+            ).to.eql([]);
+        });
+
+        it("should record copies of story state through any state root as shape sources", () => {
+            const text =
+                "State.variables.p = variables().player;" +
+                "State.setVar('_q', State.getVar('$player').stats);" +
+                "State.variables.a.b = clone(State.temporary.c);";
+            const state = buildParsingState({
+                uri: "fake-uri",
+                content: text,
+                callbacks: new MockCallbacks(),
+            });
+            const result = tokenizeJavaScript(
+                true,
+                text,
+                0,
+                state.textDocument,
+                { passageTokens: {} },
+                {
+                    isAssignmentContext: true,
+                    extractScriptSymbols: extractWithoutVersion,
+                },
+            );
+
+            expect(
+                [...result.variables, ...result.properties]
+                    .filter((l) => l.shapeSources)
+                    .map((l) => [l.contents, l.shapeSources]),
+            ).to.eql([
+                ["$p", ["$player"]],
+                ["_q", ["$player.stats"]],
+                ["b", ["_c"]],
+            ]);
+        });
+    });
+
+    it("should ignore bare names, declarations, UMD names and shadowed roots", () => {
+        const result = extract(
+            "var $x = 1; $x; Config.a; module.exports = define(self, global); function State() {} State.variables.q;",
+        );
+
+        expect(result.vars).to.eql([]);
+    });
+
+    describe("setup Object Properties", () => {
+        it("should capture setup properties through setup and SugarCube.setup but not window.setup", () => {
+            expect(
+                extract(
+                    "setup.a = 1; SugarCube.setup.b; window.SugarCube.setup.c.d; window.setup.e;",
+                ).props,
+            ).to.eql([
+                ["setup", "a"],
+                ["setup", "b"],
+                ["setup", "c"],
+                ["setup.c", "d"],
+            ]);
+        });
+
+        it("should capture writes through SugarCube.setup and window.SugarCube.setup", () => {
+            const text = "SugarCube.setup.a = 1; window.SugarCube.setup.b = 1;";
+            const state = buildParsingState({
+                uri: "fake-uri",
+                content: text,
+                callbacks: new MockCallbacks(),
+            });
+            const result = tokenizeJavaScript(
+                true,
+                text,
+                0,
+                state.textDocument,
+                { passageTokens: {} },
+                {
+                    isAssignmentContext: true,
+                    extractScriptSymbols: extractWithoutVersion,
+                },
+            );
+
+            expect(
+                result.properties.map((p) => [
+                    `${p.prefix}.${p.contents}`,
+                    !!p.assigned,
+                ]),
+            ).to.eql([
+                ["setup.a", true],
+                ["setup.b", true],
+            ]);
+        });
+
+        it("should capture destructured reads of setup", () => {
+            expect(
+                extract("const { a, b: c } = setup; ({ d } = SugarCube.setup);")
+                    .props,
+            ).to.eql([
+                ["setup", "a"],
+                ["setup", "b"],
+                ["setup", "d"],
+            ]);
+        });
+
+        it("should ignore a local binding named setup", () => {
+            expect(extract("function f(setup) { setup.a = 1; }").props).to.eql(
+                [],
+            );
+        });
+
+        it("should follow a never-reassigned alias of setup but not a reassigned one", () => {
+            expect(extract("const s = setup; s.a = 1;").props).to.eql([
+                ["setup", "a"],
+            ]);
+            expect(extract("let s = setup; s = {}; s.a = 1;").props).to.eql([]);
+        });
+    });
+
+    describe("Setting Object", () => {
+        it("should capture a Setting.addToggle literal name as a write of the setting", () => {
+            const text = 'Setting.addToggle("music", { label: "Music" });';
+            const result = extract(text).located;
+
+            expect(result).to.eql([["settings", "music", true, "music"]]);
+        });
+
+        for (const method of ["addList", "addRange", "addValue"]) {
+            it(`should capture a Setting.${method} literal name as a write`, () => {
+                expect(
+                    extract(`Setting.${method}('volume', {});`).located,
+                ).to.eql([["settings", "volume", true, "volume"]]);
+            });
+        }
+
+        it("should not capture a Setting.addHeader name", () => {
+            expect(extract('Setting.addHeader("music");').located).to.eql([]);
+        });
+
+        it("should capture Setting calls through SugarCube and window.SugarCube", () => {
+            expect(
+                extract(
+                    'SugarCube.Setting.addToggle("a", {}); window.SugarCube.Setting.addToggle("b", {});',
+                ).props,
+            ).to.eql([
+                ["settings", "a"],
+                ["settings", "b"],
+            ]);
+        });
+
+        it("should ignore Setting calls on a local binding named Setting", () => {
+            expect(
+                extract('function f(Setting) { Setting.addToggle("a", {}); }')
+                    .props,
+            ).to.eql([]);
+        });
+
+        it("should ignore a Setting.addToggle with a non-literal name", () => {
+            expect(extract("Setting.addToggle(key, {});").props).to.eql([]);
+        });
+
+        it("should capture Setting.getValue as a read and Setting.setValue as a write", () => {
+            expect(
+                extract(
+                    'Setting.getValue("music"); Setting.setValue(`volume`, 3);',
+                ).located,
+            ).to.eql([
+                ["settings", "music", false, "music"],
+                ["settings", "volume", true, "volume"],
+            ]);
+        });
+
+        it("should capture settings reads and writes through settings, SugarCube.settings and window.SugarCube.settings but not window.settings", () => {
+            expect(
+                extract(
+                    "settings.a = true; SugarCube.settings.b; window.SugarCube.settings.c = 1; window.settings.d;",
+                ).located,
+            ).to.eql([
+                ["settings", "a", true, "a"],
+                ["settings", "b", false, "b"],
+                ["settings", "c", true, "c"],
+            ]);
+        });
+
+        it("should follow a never-reassigned alias of settings but not a reassigned one", () => {
+            expect(extract("const s = settings; s.music;").props).to.eql([
+                ["settings", "music"],
+            ]);
+            expect(extract("let s = settings; s = {}; s.music;").props).to.eql(
+                [],
+            );
+        });
+
+        it("should ignore a Setting call whose name isn't an identifier", () => {
+            expect(extract('Setting.addToggle("music-on", {});').props).to.eql(
+                [],
+            );
+        });
+
+        it("should capture the keys of an object literal Setting.setValue writes", () => {
+            expect(
+                extract('Setting.setValue("audio", { volume: 3 });').located,
+            ).to.eql([
+                ["settings", "audio", true, "audio"],
+                ["settings.audio", "volume", true, "volume"],
+            ]);
+        });
+    });
+
+    describe("Setting Methods Newer than the Format Version", () => {
+        it("should report Setting.addValue before 2.37.0 on the method name", () => {
+            expect(
+                extract('Setting.addValue("x", 1);', {
+                    formatVersion: "2.36.1",
+                }).diagnostics,
+            ).to.eql([
+                [
+                    "api-not-available",
+                    "addValue",
+                    "`Setting.addValue` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
+                ],
+            ]);
+        });
+
+        for (const [method, before, since] of [
+            ["getValue", "2.36.1", "2.37.0"],
+            ["setValue", "2.36.1", "2.37.0"],
+            ["addRange", "2.25.0", "2.26.0"],
+            ["addHeader", "2.7.0", "2.7.1"],
+        ]) {
+            it(`should report Setting.${method} at ${before} but not at ${since}`, () => {
+                const text = `Setting.${method}("x", 1);`;
+
+                expect(
+                    extract(text, { formatVersion: before }).diagnostics,
+                ).to.eql([
+                    [
+                        "api-not-available",
+                        method,
+                        `\`Setting.${method}\` isn't available until SugarCube version ${since} but your StoryFormat version is ${before}`,
+                    ],
+                ]);
+                expect(
+                    extract(text, { formatVersion: since }).diagnostics,
+                ).to.eql([]);
+            });
+        }
+
+        it("should never report Setting.addToggle or Setting.addList", () => {
+            expect(
+                extract(
+                    'Setting.addToggle("a", {}); Setting.addList("b", {});',
+                    {
+                        formatVersion: "2.0.0",
+                    },
+                ).diagnostics,
+            ).to.eql([]);
+        });
+
+        it("should report calls through SugarCube and window.SugarCube", () => {
+            expect(
+                extract(
+                    'SugarCube.Setting.addValue("a", 1); window.SugarCube.Setting.addValue("b", 1);',
+                    { formatVersion: "2.36.1" },
+                ).diagnostics.map((d) => d[1]),
+            ).to.eql(["addValue", "addValue"]);
+        });
+
+        it("should not report calls on a local binding named Setting", () => {
+            expect(
+                extract('function f(Setting) { Setting.addValue("a", 1); }', {
+                    formatVersion: "2.36.1",
+                }).diagnostics,
+            ).to.eql([]);
+        });
+
+        it("should not report optional calls or member reads", () => {
+            expect(
+                extract(
+                    'Setting.addValue?.("a", 1); if (Setting.addValue) {} const f = Setting.addValue;',
+                    { formatVersion: "2.36.1" },
+                ).diagnostics,
+            ).to.eql([]);
+        });
+
+        it("should report calls whatever their arguments", () => {
+            expect(
+                extract(
+                    'Setting.addValue(key, 1); Setting.addValue("music-on", 1);',
+                    { formatVersion: "2.36.1" },
+                ).diagnostics.map((d) => d[1]),
+            ).to.eql(["addValue", "addValue"]);
+        });
+
+        it("should still index a setting a too-new call defines", () => {
+            expect(
+                extract('Setting.addValue("music", 1);', {
+                    formatVersion: "2.36.1",
+                }).located,
+            ).to.eql([["settings", "music", true, "music"]]);
+        });
+
+        for (const formatVersion of [undefined, "two.thirty"]) {
+            it(`should not report anything with a format version of ${formatVersion}`, () => {
+                expect(
+                    extract('Setting.addValue("a", 1);', { formatVersion })
+                        .diagnostics,
+                ).to.eql([]);
+            });
+        }
+    });
+
+    describe("API-object methods newer than the format version", () => {
+        it("should report Save.browser.slot.save before 2.37.0 on the method name", () => {
+            expect(
+                extract("Save.browser.slot.save(1);", {
+                    formatVersion: "2.36.1",
+                }).diagnostics,
+            ).to.eql([
+                [
+                    "api-not-available",
+                    "save",
+                    "`Save.browser.slot.save` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
+                ],
+            ]);
+        });
+
+        for (const [call, path, method, before, since] of [
+            ["Story.filter(f)", "Story.filter", "filter", "2.36.1", "2.37.0"],
+            [
+                'State.metadata.get("k")',
+                "State.metadata.get",
+                "get",
+                "2.28.0",
+                "2.29.0",
+            ],
+            [
+                "Save.browser.auto.load()",
+                "Save.browser.auto.load",
+                "load",
+                "2.36.1",
+                "2.37.0",
+            ],
+            [
+                "Fullscreen.request()",
+                "Fullscreen.request",
+                "request",
+                "2.30.0",
+                "2.31.0",
+            ],
+            ['Template.add("t", f)', "Template.add", "add", "2.28.0", "2.29.0"],
+        ]) {
+            it(`should report ${path} at ${before} but not at ${since}`, () => {
+                const text = `${call};`;
+
+                expect(
+                    extract(text, { formatVersion: before }).diagnostics,
+                ).to.eql([
+                    [
+                        "api-not-available",
+                        method,
+                        `\`${path}\` isn't available until SugarCube version ${since} but your StoryFormat version is ${before}`,
+                    ],
+                ]);
+                expect(
+                    extract(text, { formatVersion: since }).diagnostics,
+                ).to.eql([]);
+            });
+        }
+
+        it("should report calls through SugarCube and window.SugarCube with the path from the global", () => {
+            expect(
+                extract(
+                    "SugarCube.Save.browser.slot.save(); window.SugarCube.Story.filter(f);",
+                    { formatVersion: "2.36.1" },
+                ).diagnostics.map((d) => [d[1], d[2]]),
+            ).to.eql([
+                [
+                    "save",
+                    "`Save.browser.slot.save` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
+                ],
+                [
+                    "filter",
+                    "`Story.filter` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
+                ],
+            ]);
+        });
+
+        it("should report a method reached through a literal computed key", () => {
+            expect(
+                extract('Save["browser"].slot["save"]();', {
+                    formatVersion: "2.36.1",
+                }).diagnostics.map((d) => d[1]),
+            ).to.eql(["save"]);
+        });
+
+        it("should not report calls on a local binding that shadows the root", () => {
+            expect(
+                extract("const Save = {}; Save.browser.slot.save();", {
+                    formatVersion: "2.36.1",
+                }).diagnostics,
+            ).to.eql([]);
+        });
+
+        it("should not report optional calls or member reads", () => {
+            expect(
+                extract(
+                    "Save.metadata.entries?.(); if (Fullscreen.request) {} const f = Story.filter;",
+                    { formatVersion: "2.35.0" },
+                ).diagnostics,
+            ).to.eql([]);
+        });
+
+        describe("optional chains", () => {
+            for (const [call, formatVersion] of [
+                ["Save.browser?.slot.save()", "2.36.1"],
+                ["SugarCube.Save.browser?.auto.load()", "2.36.1"],
+                ["State.metadata.entries?.()", "2.35.0"],
+                ["SugarCube.Fullscreen?.request()", "2.30.0"],
+                ["window.SugarCube.Fullscreen?.request()", "2.30.0"],
+            ]) {
+                it(`should not report ${call} at ${formatVersion}, where ?. follows the first missing part`, () => {
+                    expect(
+                        extract(`${call};`, { formatVersion }).diagnostics,
+                    ).to.eql([]);
+                });
+            }
+
+            for (const [call, path, method, formatVersion, since] of [
+                // State.metadata exists, so calling the missing entries throws
+                [
+                    "State.metadata?.entries()",
+                    "State.metadata.entries",
+                    "entries",
+                    "2.35.0",
+                    "2.36.0",
+                ],
+                // Save is never undefined, so reading .slot of the missing
+                // Save.browser throws
+                [
+                    "Save?.browser.slot.save()",
+                    "Save.browser.slot.save",
+                    "save",
+                    "2.36.1",
+                    "2.37.0",
+                ],
+                // Reading .slot of the missing Save.browser throws before
+                // either ?. is reached
+                [
+                    "Save.browser.slot?.save()",
+                    "Save.browser.slot.save",
+                    "save",
+                    "2.36.1",
+                    "2.37.0",
+                ],
+                [
+                    "Save.browser.slot.save?.()",
+                    "Save.browser.slot.save",
+                    "save",
+                    "2.36.1",
+                    "2.37.0",
+                ],
+                // A missing bare root throws a ReferenceError whatever ?.
+                // follows it
+                [
+                    "Fullscreen?.request()",
+                    "Fullscreen.request",
+                    "request",
+                    "2.30.0",
+                    "2.31.0",
+                ],
+                [
+                    "Fullscreen.request?.()",
+                    "Fullscreen.request",
+                    "request",
+                    "2.30.0",
+                    "2.31.0",
+                ],
+                [
+                    'Template?.add("t", f)',
+                    "Template.add",
+                    "add",
+                    "2.28.0",
+                    "2.29.0",
+                ],
+                // Reading .request of the missing SugarCube.Fullscreen throws
+                [
+                    "window.SugarCube.Fullscreen.request?.()",
+                    "Fullscreen.request",
+                    "request",
+                    "2.30.0",
+                    "2.31.0",
+                ],
+            ]) {
+                it(`should report ${call} at ${formatVersion} on the method name`, () => {
+                    expect(
+                        extract(`${call};`, { formatVersion }).diagnostics,
+                    ).to.eql([
+                        [
+                            "api-not-available",
+                            method,
+                            `\`${path}\` isn't available until SugarCube version ${since} but your StoryFormat version is ${formatVersion}`,
+                        ],
+                    ]);
+                });
+            }
+        });
+
+        it("should never report methods from 2.0.0 or names not in the table", () => {
+            expect(
+                extract(
+                    'Story.get("p"); Save.slots.save(); State.random(); Save.browser.slot.foo();',
+                    { formatVersion: "2.0.0" },
+                ).diagnostics,
+            ).to.eql([]);
+        });
+
+        for (const formatVersion of [undefined, "two.thirty"]) {
+            it(`should not report anything with a format version of ${formatVersion}`, () => {
+                expect(
+                    extract("Save.browser.slot.save();", { formatVersion })
+                        .diagnostics,
+                ).to.eql([]);
+            });
+        }
+    });
+
+    describe("built-ins that aren't SugarCube exports", () => {
+        for (const formatVersion of ["2.29.0", "2.37.3"]) {
+            it(`should report SugarCube.Template.add at ${formatVersion} as not-exported on Template`, () => {
+                expect(
+                    extract('SugarCube.Template.add("t", f);', {
+                        formatVersion,
+                    }).diagnostics,
+                ).to.eql([
+                    [
+                        "not-exported",
+                        "Template",
+                        "`Template` isn't on the `SugarCube` object; use `Template` directly",
+                    ],
+                ]);
+            });
+        }
+
+        it("should report SugarCube.Template.add at 2.28.0 as not-exported only, but Template.add as api-not-available", () => {
+            expect(
+                extract(
+                    'SugarCube.Template.add("t", f); Template.add("t", f);',
+                    {
+                        formatVersion: "2.28.0",
+                    },
+                ).diagnostics.map((d) => [d[0], d[1]]),
+            ).to.eql([
+                ["not-exported", "Template"],
+                ["api-not-available", "add"],
+            ]);
+        });
+
+        for (const formatVersion of [undefined, "2.37.3"]) {
+            for (const [call, name] of [
+                ["window.SugarCube.LoadScreen.lock()", "LoadScreen"],
+                ["SugarCube.Serial.createReviver(f)", "Serial"],
+                ['SugarCube.recall("k")', "recall"],
+                ["SugarCube.either(1, 2)", "either"],
+                ["SugarCube.Template.size", "Template"],
+                ['SugarCube["Template"].add()', "Template"],
+                ["SugarCube.Template.add?.()", "Template"],
+            ]) {
+                it(`should report ${call} on ${name} with a format version of ${formatVersion}`, () => {
+                    expect(
+                        extract(`${call};`, { formatVersion }).diagnostics.map(
+                            (d) => [d[0], d[1]],
+                        ),
+                    ).to.eql([["not-exported", name]]);
+                });
+            }
+        }
+
+        for (const code of [
+            // Bare reads don't throw
+            "if (SugarCube.Template) {}",
+            "const t = SugarCube.Template;",
+            // ?. right after the undefined name guards it
+            "SugarCube.Template?.add();",
+            'SugarCube.recall?.("k");',
+            // Only static member reads count
+            "SugarCube.Template[key];",
+            // Not a story-format built-in
+            "SugarCube.foo.bar();",
+            // Local bindings shadow SugarCube and window
+            "function f(SugarCube) { SugarCube.Template.add(); }",
+            "function f(window) { window.SugarCube.Template.add(); }",
+        ]) {
+            it(`should not report ${code}`, () => {
+                expect(
+                    extract(code, { formatVersion: "2.37.3" }).diagnostics,
+                ).to.eql([]);
+            });
+        }
+
+        it("should still index state, setup and Setting uses through SugarCube", () => {
+            const result = extract(
+                'SugarCube.State.variables.x; SugarCube.setup.a; SugarCube.Setting.addToggle("m", {});',
+            );
+
+            expect(result.vars).to.eql([["$x", "x", false, true]]);
+            expect(result.props).to.eql([
+                ["setup", "a"],
+                ["settings", "m"],
+            ]);
+        });
+    });
+
+    describe("global functions newer than the format version", () => {
+        for (const [call, name, before, since] of [
+            ['triggerEvent("x")', "triggerEvent", "2.36.1", "2.37.0"],
+            ['recall("k")', "recall", "2.28.0", "2.29.0"],
+            ['hasVisited("p")', "hasVisited", "2.6.0", "2.7.0"],
+        ]) {
+            it(`should report ${name} at ${before} but not at ${since}`, () => {
+                const text = `${call};`;
+
+                expect(
+                    extract(text, { formatVersion: before }).diagnostics,
+                ).to.eql([
+                    [
+                        "api-not-available",
+                        name,
+                        `\`${name}\` isn't available until SugarCube version ${since} but your StoryFormat version is ${before}`,
+                    ],
+                ]);
+                expect(
+                    extract(text, { formatVersion: since }).diagnostics,
+                ).to.eql([]);
+            });
+        }
+
+        // A missing global throws a ReferenceError whatever `?.` follows it
+        it("should report an optional call on the function name", () => {
+            expect(
+                extract('recall?.("k");', {
+                    formatVersion: "2.28.0",
+                }).diagnostics.map((d) => d[1]),
+            ).to.eql(["recall"]);
+        });
+
+        it("should not report a call to a local binding of the same name", () => {
+            expect(
+                extract('function recall() {} recall("k");', {
+                    formatVersion: "2.28.0",
+                }).diagnostics,
+            ).to.eql([]);
+        });
+
+        it("should not report typeof reads or calls through window", () => {
+            expect(
+                extract('typeof triggerEvent; window.recall("k");', {
+                    formatVersion: "2.0.0",
+                }).diagnostics,
+            ).to.eql([]);
+        });
+
+        it("should report a call through SugarCube as not-exported only", () => {
+            expect(
+                extract('SugarCube.recall("k");', {
+                    formatVersion: "2.0.0",
+                }).diagnostics.map((d) => d[0]),
+            ).to.eql(["not-exported"]);
+        });
+
+        it("should report temporary() and still index what it reaches", () => {
+            const result = extract("temporary().x;", {
+                formatVersion: "2.18.0",
+            });
+
+            expect(result.diagnostics.map((d) => [d[1], d[2]])).to.eql([
+                [
+                    "temporary",
+                    "`temporary` isn't available until SugarCube version 2.19.0 but your StoryFormat version is 2.18.0",
+                ],
+            ]);
+            expect(result.vars).to.eql([["_x", "x", false, true]]);
+        });
+    });
+});
+
+describe("SugarCube Deprecated API Calls", () => {
+    it("should report Save.slots.save at 2.37.0 on the method name, naming the replacement", () => {
+        expect(
+            extract("Save.slots.save(1);", { formatVersion: "2.37.0" })
+                .diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "save",
+                "`Save.slots.save` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.save` instead",
+            ],
+        ]);
+    });
+
+    it("should not report Save.slots.save before 2.37.0", () => {
+        expect(
+            extract("Save.slots.save(1);", { formatVersion: "2.36.1" })
+                .diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should end the message at the version when there's no replacement", () => {
+        expect(
+            extract("UI.jumpto();", { formatVersion: "2.37.0" }).diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "jumpto",
+                "`UI.jumpto` is deprecated as of SugarCube version 2.37.0",
+            ],
+        ]);
+    });
+
+    it("should report an optional call", () => {
+        expect(
+            extract("Save.slots.save?.(1);", {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api", "save"]]);
+    });
+
+    it("should not report bare reads of a method", () => {
+        expect(
+            extract("if (Save.slots.save) {} typeof UI.jumpto;", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should report calls through SugarCube, window.SugarCube and literal computed keys", () => {
+        expect(
+            extract(
+                'SugarCube.Save.slots.save(1); window.SugarCube.Story.lookup("tags", "x"); Save["slots"].save(1);',
+                { formatVersion: "2.37.0" },
+            ).diagnostics.map((d) => [d[1], d[2]]),
+        ).to.eql([
+            [
+                "save",
+                "`Save.slots.save` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.save` instead",
+            ],
+            [
+                "lookup",
+                "`Story.lookup` is deprecated as of SugarCube version 2.37.0; use `Story.filter` instead",
+            ],
+            [
+                "save",
+                "`Save.slots.save` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.save` instead",
+            ],
+        ]);
+    });
+
+    it("should not report calls on a local binding that shadows the root", () => {
+        expect(
+            extract("const Save = { slots: {} }; Save.slots.save();", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should report JSON.reviveWrapper through JSON and window.JSON", () => {
+        expect(
+            extract(
+                'JSON.reviveWrapper("c"); window.JSON.reviveWrapper("c");',
+                {
+                    formatVersion: "2.37.0",
+                },
+            ).diagnostics.map((d) => [d[1], d[2]]),
+        ).to.eql([
+            [
+                "reviveWrapper",
+                "`JSON.reviveWrapper` is deprecated as of SugarCube version 2.37.0; use `Serial.createReviver` instead",
+            ],
+            [
+                "reviveWrapper",
+                "`JSON.reviveWrapper` is deprecated as of SugarCube version 2.37.0; use `Serial.createReviver` instead",
+            ],
+        ]);
+    });
+
+    it("should not report JSON.reviveWrapper on a local JSON binding", () => {
+        expect(
+            extract('const JSON = {}; JSON.reviveWrapper("c");', {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    for (const formatVersion of [undefined, "two.thirty-seven"]) {
+        it(`should not report anything with a format version of ${formatVersion}`, () => {
+            expect(
+                extract("Save.slots.save(1);", { formatVersion }).diagnostics,
+            ).to.eql([]);
+        });
+    }
+});
+
+describe("SugarCube deprecated properties and task objects", () => {
+    it("should report Story.title and a feature-detection read of it on the property name, naming the replacement", () => {
+        expect(
+            extract("Story.title; if (Story.title) {}", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "title",
+                "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
+            ],
+            [
+                "deprecated-api",
+                "title",
+                "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
+            ],
+        ]);
+    });
+
+    it("should report a write to a deprecated property", () => {
+        expect(
+            extract('Story.title = "x";', {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api", "title"]]);
+    });
+
+    it("should report Story.domId, SugarCube.Story.title and Save.slots.length at 2.37.0", () => {
+        expect(
+            extract("Story.domId; SugarCube.Story.title; Save.slots.length;", {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[1], d[2]]),
+        ).to.eql([
+            [
+                "domId",
+                "`Story.domId` is deprecated as of SugarCube version 2.37.0; use `Story.id` instead",
+            ],
+            [
+                "title",
+                "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
+            ],
+            [
+                "length",
+                "`Save.slots.length` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.size` instead",
+            ],
+        ]);
+    });
+
+    it("should not report deprecated properties before 2.37.0", () => {
+        expect(
+            extract("Story.domId; SugarCube.Story.title; Save.slots.length;", {
+                formatVersion: "2.36.1",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should report task-object references at 2.31.0 on the name", () => {
+        expect(
+            extract(
+                'prerender["x"] = f; predisplay.x = f; delete postrender.x;',
+                { formatVersion: "2.31.0" },
+            ).diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "prerender",
+                "`prerender` is deprecated as of SugarCube version 2.31.0",
+            ],
+            [
+                "deprecated-api",
+                "predisplay",
+                "`predisplay` is deprecated as of SugarCube version 2.31.0",
+            ],
+            [
+                "deprecated-api",
+                "postrender",
+                "`postrender` is deprecated as of SugarCube version 2.31.0",
+            ],
+        ]);
+    });
+
+    it("should not report task-object references before 2.31.0", () => {
+        expect(
+            extract(
+                'prerender["x"] = f; predisplay.x = f; delete postrender.x;',
+                { formatVersion: "2.30.0" },
+            ).diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should not report a local task-object binding or task objects through SugarCube or window", () => {
+        expect(
+            extract(
+                "let prerender = {}; prerender.x = f; SugarCube.prerender.x = f; window.prerender.x = f;",
+                { formatVersion: "2.37.0" },
+            ).diagnostics,
+        ).to.eql([]);
+    });
+
+    for (const formatVersion of [undefined, "two.thirty-seven"]) {
+        it(`should not report properties or task objects with a format version of ${formatVersion}`, () => {
+            expect(
+                extract("Story.title; prerender.x = f;", { formatVersion })
+                    .diagnostics,
+            ).to.eql([]);
+        });
+    }
+});
+
+describe("SugarCube Deprecated Config Settings", () => {
+    it("should report an assignment to Config.saves.slots at 2.37.0 on the setting name, naming the replacement", () => {
+        expect(
+            extract("Config.saves.slots = 4;", { formatVersion: "2.37.0" })
+                .diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "slots",
+                "`Config.saves.slots` is deprecated as of SugarCube version 2.37.0; use `Config.saves.maxSlotSaves` instead",
+            ],
+        ]);
+    });
+
+    it("should report a read and a compound assignment of Config.saves.slots at 2.37.0 as removed", () => {
+        const removed = [
+            "deprecated-api-removed",
+            "slots",
+            "`Config.saves.slots` can't be read as of SugarCube version 2.37.0; use `Config.saves.maxSlotSaves` instead",
+        ];
+        expect(
+            extract("const n = Config.saves.slots; Config.saves.slots += 1;", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([removed, removed]);
+    });
+
+    it("should report deleting a throwing setting as deprecated, not removed", () => {
+        expect(
+            extract("delete Config.saves.slots;", {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api", "slots"]]);
+    });
+
+    it("should report a read of a setting that doesn't throw as deprecated, not removed", () => {
+        expect(
+            extract("const a = Config.saves.autoload;", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "autoload",
+                "`Config.saves.autoload` is deprecated as of SugarCube version 2.37.0",
+            ],
+        ]);
+    });
+
+    it("should report a feature-detection read of a throwing setting as removed", () => {
+        expect(
+            extract("if (Config.saves.onLoad) {}", {
+                formatVersion: "2.36.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api-removed", "onLoad"]]);
+    });
+
+    it("should report an assignment to Config.saves.onLoad at 2.36.0 but not 2.35.0", () => {
+        expect(
+            extract("Config.saves.onLoad = f;", { formatVersion: "2.36.0" })
+                .diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "onLoad",
+                "`Config.saves.onLoad` is deprecated as of SugarCube version 2.36.0; use the `Save.onLoad` API instead",
+            ],
+        ]);
+        expect(
+            extract("Config.saves.onLoad = f;", { formatVersion: "2.35.0" })
+                .diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should report a setting through SugarCube but not on a local Config binding", () => {
+        expect(
+            extract("SugarCube.Config.saves.slots = 4;", {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api", "slots"]]);
+        expect(
+            extract("const Config = { saves: {} }; Config.saves.slots = 4;", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    for (const formatVersion of [undefined, "two.thirty-seven"]) {
+        it(`should not report settings with a format version of ${formatVersion}`, () => {
+            expect(
+                extract("Config.saves.slots = 4; Config.saves.slots;", {
+                    formatVersion,
+                }).diagnostics,
+            ).to.eql([]);
+        });
+    }
+});
+
+describe("SugarCube Deprecated API Quick Fixes", () => {
+    const fixed = (text: string) =>
+        extract(text, { formatVersion: "2.37.0" }).fixed;
+
+    it("should fix a drop-in method call by replacing its path", () => {
+        expect(fixed("Save.slots.save(1);")).to.eql([
+            "Save.browser.slot.save(1);",
+        ]);
+    });
+
+    const fixes: [string, string][] = [
+        ["Story.title;", "Story.name;"],
+        ["UIBar.update();", "UI.update();"],
+        ["Save.slots.length;", "Save.browser.slot.size;"],
+        ["Config.saves.slots = 4;", "Config.saves.maxSlotSaves = 4;"],
+        [
+            "Config.macros.ifAssignmentError = true;",
+            "Config.enableOptionalDebugging = true;",
+        ],
+        [
+            "SugarCube.Save.slots.save(1);",
+            "SugarCube.Save.browser.slot.save(1);",
+        ],
+        [
+            "window.SugarCube.Save.slots.save(1);",
+            "window.SugarCube.Save.browser.slot.save(1);",
+        ],
+        [
+            "SugarCube?.Save.slots.save(1);",
+            "SugarCube?.Save.browser.slot.save(1);",
+        ],
+        ["Save.slots.save?.(1);", "Save.browser.slot.save?.(1);"],
+        ['JSON.reviveWrapper("c", d);', 'Serial.createReviver("c", d);'],
+        ['window.JSON.reviveWrapper("c", d);', 'Serial.createReviver("c", d);'],
+    ];
+    for (const [text, expected] of fixes) {
+        it(`should fix \`${text}\` to \`${expected}\``, () => {
+            expect(fixed(text)).to.eql([expected]);
+        });
+    }
+
+    for (const text of [
+        'Story.lookup("tags", "x");',
+        "Save.slots.load(0);",
+        "Save.autosave.has();",
+        "UI.jumpto();",
+        "prerender.x = f;",
+        "const n = Config.saves.slots;",
+        "Config.saves.slots += 1;",
+        "Config.saves.slots ??= 4;",
+        "delete Config.saves.slots;",
+        'Save["slots"].save(1);',
+        'Save.slots["save"](1);',
+        'SugarCube["Save"].slots.save(1);',
+        "Save?.slots.save(1);",
+        "SugarCube.Save?.slots.save(1);",
+        'JSON?.reviveWrapper("c", d);',
+        'window?.JSON.reviveWrapper("c", d);',
+        'window["JSON"].reviveWrapper("c", d);',
+    ]) {
+        it(`should offer no fix for \`${text}\``, () => {
+            // No arrange
+
+            const result = extract(text, { formatVersion: "2.37.0" });
+
+            expect(result.diagnostics).to.have.length(1);
+            expect(result.fixed).to.eql([undefined]);
+        });
+    }
+});

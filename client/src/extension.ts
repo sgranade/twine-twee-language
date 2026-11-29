@@ -14,9 +14,10 @@ import {
     createSC2OpenContainerMacroPattern,
     CustomMessages,
     FindFilesRequest,
-    FindTweeFilesRequest,
+    FindProjectFilesRequest,
     ReadFileRequest,
     SC2MacroInfo,
+    StatFileRequest,
     StoryFormat,
 } from "@tt3/shared";
 import { clearAnnotationOnChangeEvent } from "./annotations";
@@ -25,7 +26,6 @@ import {
     downloadLocalStoryFormatIfNeeded,
     buildProjectDirectoriesIfNeeded,
     getBuildAndStoryUris,
-    getFilesFromSources,
 } from "./build-system";
 import { DisableDiagnosticCodeActionProvider } from "./code-actions";
 import {
@@ -33,15 +33,21 @@ import {
     currentConfig,
     SupportedStoryFileTypes,
     updateConfig,
-    updateConfigFromJson,
 } from "./config";
+import {
+    ConfigFileDeps,
+    loadConfigFile,
+    watchConfigFile,
+} from "./config-lifecycle";
 import { Configuration, CustomCommands } from "./constants";
 import { signalContextEvent } from "./context";
 import { setEditorDecorationRanges, updateDecoration } from "./decorations";
+import { resolveFileSets } from "./file-sets";
 import { reloadRunningGame, viewCompiledGame } from "./game-view";
 import {
     cachedStoryFormat,
     cacheStoryFormat,
+    onlyNewStoryFormats,
     storyFormatToLanguageID,
 } from "./manage-storyformats";
 import * as notifications from "./notifications";
@@ -56,60 +62,6 @@ let currentStoryFormatLanguageConfiguration: vscode.Disposable | undefined; // A
 let projectSetupHandled = false;
 
 const workspaceProvider = new VSCodeWorkspaceProvider();
-
-/**
- * Is a source file included based on the project's configuration?
- *
- * @param uri URI to check.
- * @returns True if the file is an included source file.
- */
-function isIncludedSourceFile(uri: VSCodeURI): boolean {
-    let found = false;
-    const placeholderDocument: vscode.TextDocument = {
-        uri: uri,
-        fileName: "placeholder",
-        isUntitled: false,
-        languageId: "placeholder",
-        encoding: "utf8",
-        version: 0,
-        isDirty: false,
-        isClosed: false,
-        save: async () => true,
-        eol: vscode.EndOfLine.LF,
-        lineCount: 0,
-        getText: () => "",
-        lineAt: () => {
-            throw new Error("Not implemented");
-        },
-        offsetAt: () => 0,
-        positionAt: () => new vscode.Position(0, 0),
-        getWordRangeAtPosition: () => undefined,
-        validateRange: (range: vscode.Range) => range,
-        validatePosition: (position: vscode.Position) => position,
-    };
-
-    // Step one: does the file's URI match a story source file glob?
-    for (const glob of currentConfig.build.storySourceFiles) {
-        if (
-            vscode.languages.match({ pattern: glob }, placeholderDocument) > 0
-        ) {
-            found = true;
-            break;
-        }
-    }
-    if (!found) return false;
-
-    // Step two: does it match an ignores file glob?
-    for (const glob of currentConfig.build.ignores ?? []) {
-        if (
-            vscode.languages.match({ pattern: glob }, placeholderDocument) > 0
-        ) {
-            return false;
-        }
-    }
-
-    return true;
-}
 
 /**
  * Register the extension's custom commands.
@@ -330,45 +282,30 @@ async function updateConfigFromLegacyConfig(): Promise<boolean> {
     return configChanged;
 }
 
-/**
- * Update the project's configuration from the configuration file.
- *
- * @param uri URI to the configuration file. If undefined, the default URI will be used
- * @returns True if the config file was found; false otherwise.
- */
-async function updateConfigFromFile(uri?: VSCodeURI): Promise<boolean> {
-    if (!uri) {
-        uri = UriUtils.joinPath(
+const configFileDeps: ConfigFileDeps = {
+    readConfigFile: async (): Promise<string | undefined> => {
+        const uri = UriUtils.joinPath(
             workspaceProvider.rootWorkspaceUri() ?? VSCodeURI.file("."),
             ConfigFilename,
         );
-    }
-
-    try {
-        const configContents = new TextDecoder().decode(
-            await workspaceProvider.fs.readFile(uri),
-        );
-        const configError = updateConfigFromJson(configContents);
-        if (configError) {
-            vscode.window.showErrorMessage(
-                `There are issues with ${ConfigFilename}:\n${configError}`,
+        try {
+            return new TextDecoder().decode(
+                await workspaceProvider.fs.readFile(uri),
             );
-        } else {
-            // TODO If disabled diagnostics have changed, let the server know
+        } catch (e) {
+            if (
+                e instanceof vscode.FileSystemError &&
+                e.code === "FileNotFound"
+            ) {
+                return undefined;
+            }
+            throw e;
         }
-    } catch (e) {
-        // If we didn't find the file, let the caller know
-        if (e instanceof vscode.FileSystemError && e.code === "FileNotFound") {
-            return false;
-        } else {
-            vscode.window.showErrorMessage(
-                `There are issues with ${ConfigFilename}:\n${(e as Error).message}`,
-            );
-        }
-    }
-
-    return true; // The file exists, at least
-}
+    },
+    showError: (message: string) => {
+        vscode.window.showErrorMessage(message);
+    },
+};
 
 /**
  * Write the current configuration to a file.
@@ -421,16 +358,8 @@ async function writeConfigToFile(uri?: VSCodeURI) {
     }
 }
 
-async function onUpdatedStoryFormat(e: StoryFormat) {
-    // Let's bounce if the story format hasn't changed
-    const oldFormat = cachedStoryFormat?.format;
-    if (
-        e.format === oldFormat?.format &&
-        e.formatVersion === oldFormat?.formatVersion
-    ) {
-        return;
-    }
-
+// Only do all of this if the story format changes
+const onUpdatedStoryFormat = onlyNewStoryFormats(async (e: StoryFormat) => {
     if (await updateStoryFormatLanguage(e)) {
         // If the story format ID changed, get rid of any previous language configuration.
         if (currentStoryFormatLanguageConfiguration) {
@@ -448,7 +377,7 @@ async function onUpdatedStoryFormat(e: StoryFormat) {
     downloadLocalStoryFormatIfNeeded(e, false, workspaceProvider).then(() =>
         cacheStoryFormat(e, workspaceProvider),
     );
-}
+});
 
 async function onUpdatedSugarCube2MacroInfo(e: SC2MacroInfo[]) {
     // Create a bunch of onEnterRules to indent/outdent container macros and kids
@@ -516,7 +445,7 @@ async function onUpdatedSugarCube2MacroInfo(e: SC2MacroInfo[]) {
  */
 async function setupProjectConfiguration() {
     // Step one: load from config file
-    await updateConfigFromFile();
+    await loadConfigFile(configFileDeps);
 
     // Step two: see if there's a legacy config
     const configUpdated = await updateConfigFromLegacyConfig();
@@ -585,10 +514,14 @@ export function startClient(context: vscode.ExtensionContext) {
         documentSelector: [{ scheme: "file", pattern: "**/*.{tw,twee}" }],
         synchronize: {
             // Notify the server about file changes to SugarCube 2 macro
-            // definition files
-            fileEvents: vscode.workspace.createFileSystemWatcher(
-                "**/*.twee-config.{json,yaml,yml}",
-            ),
+            // definition files, Twee files, and JavaScript files
+            fileEvents: [
+                vscode.workspace.createFileSystemWatcher(
+                    "**/*.twee-config.{json,yaml,yml}",
+                ),
+                vscode.workspace.createFileSystemWatcher("**/*.{tw,twee}"),
+                vscode.workspace.createFileSystemWatcher("**/*.js"),
+            ],
         },
         middleware: {
             handleDiagnostics(uri, diagnostics, next) {
@@ -649,67 +582,6 @@ export function startClient(context: vscode.ExtensionContext) {
         signalContextEvent("indexingEnds"),
     );
 
-    // Let the server know about file creations, deletions, and renames
-    context.subscriptions.push(
-        vscode.workspace.onDidCreateFiles((event) => {
-            vscode.languages.match;
-            client?.sendNotification("workspace/didCreateFiles", {
-                files: event.files.filter(isIncludedSourceFile).map((uri) => ({
-                    uri: uri.toString(),
-                })),
-            });
-        }),
-
-        vscode.workspace.onDidDeleteFiles((event) => {
-            client?.sendNotification("workspace/didDeleteFiles", {
-                files: event.files.filter(isIncludedSourceFile).map((uri) => ({
-                    uri: uri.toString(),
-                })),
-            });
-        }),
-
-        vscode.workspace.onDidRenameFiles((event) => {
-            // Renames can have one of four states:
-            // - Changing an included file name to another included one: a rename
-            // - Changing an included file name to a non-included one: a delete
-            // - Changing a non-included file name to an included one: a create
-            // - Changing a non-included file name to another non-included one: ignore
-            const renamedFiles: { oldUri: string; newUri: string }[] = [];
-            const deletedFiles: { uri: string }[] = [];
-            const createdFiles: { uri: string }[] = [];
-
-            for (const file of event.files) {
-                if (isIncludedSourceFile(file.oldUri)) {
-                    if (isIncludedSourceFile(file.newUri)) {
-                        renamedFiles.push({
-                            oldUri: file.oldUri.toString(),
-                            newUri: file.newUri.toString(),
-                        });
-                    } else {
-                        deletedFiles.push({ uri: file.oldUri.toString() });
-                    }
-                } else if (isIncludedSourceFile(file.newUri)) {
-                    createdFiles.push({ uri: file.newUri.toString() });
-                }
-            }
-            if (renamedFiles.length > 0) {
-                client?.sendNotification("workspace/didRenameFiles", {
-                    files: renamedFiles,
-                });
-            }
-            if (deletedFiles.length > 0) {
-                client?.sendNotification("workspace/didDeleteFiles", {
-                    files: deletedFiles,
-                });
-            }
-            if (createdFiles.length > 0) {
-                client?.sendNotification("workspace/didCreateFiles", {
-                    files: createdFiles,
-                });
-            }
-        }),
-    );
-
     // If our configuration file changes, update configuration
     const configWatcher = vscode.workspace.createFileSystemWatcher(
         new vscode.RelativePattern(
@@ -717,13 +589,14 @@ export function startClient(context: vscode.ExtensionContext) {
             ConfigFilename,
         ),
     );
-    configWatcher.onDidChange(async (uri) => {
-        await updateConfigFromFile(uri);
+    const configReloader = watchConfigFile(configWatcher, {
+        ...configFileDeps,
         // Since the new configuration can change what files are part of the
-        // story, request a re-index
-        client?.sendNotification(CustomMessages.RequestReindex);
+        // story, request a re-index on change
+        requestReindex: () =>
+            client?.sendNotification(CustomMessages.RequestReindex),
     });
-    context.subscriptions.push(configWatcher);
+    context.subscriptions.push(configWatcher, configReloader);
 
     // Adjust document languages and decorations on editor change if needed
     context.subscriptions.push(
@@ -750,16 +623,14 @@ export function startClient(context: vscode.ExtensionContext) {
     );
 
     // Handle file requests
-    client.onRequest(FindTweeFilesRequest, async () => {
-        // Get all source files that end in ".tw" or ".twee"
-        const files = (
-            await getFilesFromSources(
-                currentConfig.build.storySourceFiles,
-                currentConfig.build.ignores,
-                workspaceProvider,
-            )
-        ).filter((f) => f.path.endsWith(".tw") || f.path.endsWith(".twee"));
-        return files.map((f) => f.toString());
+    client.onRequest(FindProjectFilesRequest, async () => {
+        const { tweeFiles, storyScriptFiles, includedScripts } =
+            await resolveFileSets(currentConfig, workspaceProvider);
+        return {
+            tweeFiles: tweeFiles.map((f) => f.toString()),
+            storyScriptFiles: storyScriptFiles.map((f) => f.toString()),
+            includedScripts: includedScripts.map((f) => f.toString()),
+        };
     });
     client.onRequest(FindFilesRequest, async (glob: string) => {
         return (
@@ -774,6 +645,12 @@ export function startClient(context: vscode.ExtensionContext) {
             );
         },
     );
+    client.onRequest(StatFileRequest, async (args: { uri: URI }) => {
+        const { size } = await workspaceProvider.fs.stat(
+            vscode.Uri.parse(args.uri),
+        );
+        return { size };
+    });
 
     // Add our code actions
     context.subscriptions.push(
@@ -782,6 +659,7 @@ export function startClient(context: vscode.ExtensionContext) {
                 { language: "twee3" },
                 { language: "twee3-chapbook-2" },
                 { language: "twee3-sugarcube-2" },
+                { language: "javascript" }, // For story script files & included scripts
             ],
             new DisableDiagnosticCodeActionProvider(),
             {

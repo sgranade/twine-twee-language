@@ -1,10 +1,18 @@
 import { Range } from "vscode-languageserver";
 
 import { DiagnosticCodes } from "@tt3/shared";
-import { capturePreSemanticTokenFor, ParsingState } from "../types";
+import {
+    capturePreSemanticTokenFor,
+    ParsingState,
+    tokenizeWithScratchState,
+} from "../types";
 import { createDiagnosticFromRange } from "../../diagnostics";
 import { EmbeddedDocument } from "../../embedded-languages";
-import { tokenizeJavaScript } from "../../js-parser";
+import {
+    markTokenAssignmentsOpaque,
+    TokenizedJS,
+    tokenizeJavaScript,
+} from "../../js-parser";
 import {
     createSymbolFor,
     findAndParseHtml,
@@ -16,8 +24,20 @@ import {
 import { ParseLevel } from "../../parser-types";
 import { ProjectIndex, ProjSymbol } from "../../project-index";
 import { ETokenModifier, ETokenType } from "../../semantic-tokens";
-import { eraseMatches, versionCompare } from "../../utilities";
+import {
+    eraseMatches,
+    isVersionAtLeast,
+    isVersionBefore,
+} from "../../utilities";
 import { allMacros, MacroInfo, MacroParent } from "./macros";
+import { createSugarCubeScriptExtractor } from "./sugarcube-script-symbols";
+import {
+    MacroLocationInfo,
+    OSugarCubeSymbolKind,
+    SugarCubeParserAPI,
+    SugarCubeParsingState,
+    SugarCubeSymbolKind,
+} from "./types";
 import { createVariableAndPropertyReferences } from "./sugarcube-utils";
 import {
     MacroParse,
@@ -29,7 +49,7 @@ import * as SC2Patterns from "./sc2/sc2-patterns";
 import {
     startIsVarRegexp,
     sugarCubeExcludedGlobals,
-    tokenizeTwineScriptExpression,
+    tokenizeTwineScript,
 } from "./sc2/sc2-twinescript";
 import {
     Arg as T3LTArg,
@@ -38,13 +58,6 @@ import {
     macroArgumentTokenToT3LTArg,
     parseMacroParameters,
 } from "./sc2/t3lt-parameters";
-import {
-    MacroLocationInfo,
-    OSugarCubeSymbolKind,
-    SugarCubeParserAPI,
-    SugarCubeParsingState,
-    SugarCubeSymbolKind,
-} from "./types";
 
 /**
  * Parse all macro arguments.
@@ -71,11 +84,7 @@ export function getSugarCubeDefinitions(
     kind: SugarCubeSymbolKind,
     index: ProjectIndex,
 ): ProjSymbol[] {
-    const symbols: ProjSymbol[] = [];
-    for (const uri of index.getIndexedUris()) {
-        symbols.push(...(index.getDefinitions(uri, kind) ?? []));
-    }
-    return symbols;
+    return index.getProjectDefinitions(kind);
 }
 
 /**
@@ -113,28 +122,35 @@ const bareVariableRegex = new RegExp(
  * @param textIndex Index in the document where the text begins (zero-based).
  * @param state Parsing state.
  * @param sugarcubeState SugarCube-specific parsing state.
+ * @param scriptLocal Whether to record declarations for Story JavaScript or
+ * uses for a passage's `<<script>>` for the script-local declaration check.
  */
 function parseAsJavaScript(
     text: string,
     textIndex: number,
     state: ParsingState,
     sugarcubeState: SugarCubeParsingState,
+    scriptLocal: "declarations" | "uses",
 ): void {
     // We don't have a language server for JS, so we create an embedded document
     // for it that gets passed to our completions and hover functions, but we also
     // separately tokenize it.
-    createVariableAndPropertyReferences(
-        tokenizeJavaScript(
-            true,
-            text,
-            textIndex,
-            state.textDocument,
-            sugarcubeState,
-            { isAssignmentContext: true },
-        ),
-        state,
+    const tokens = tokenizeJavaScript(
+        true,
+        text,
+        textIndex,
+        state.textDocument,
         sugarcubeState,
+        {
+            isAssignmentContext: true,
+            extractScriptSymbols: createSugarCubeScriptExtractor({
+                formatVersion: sugarcubeState.formatVersion,
+                scriptLocal,
+            }),
+            isWholeFile: state.isWholeFile,
+        },
     );
+    createVariableAndPropertyReferences(tokens, state, sugarcubeState);
     state.callbacks.onEmbeddedDocument(
         EmbeddedDocument.create(
             "script",
@@ -164,7 +180,7 @@ function parseBareVariables(
 ): void {
     for (const m of passageText.matchAll(bareVariableRegex)) {
         createVariableAndPropertyReferences(
-            tokenizeTwineScriptExpression(
+            tokenizeTwineScript(
                 m[0],
                 m.index + textIndex,
                 state.textDocument,
@@ -278,7 +294,7 @@ function parseAndRemoveTwineLinks(
     // Twine links in SugarCube can include TwineScript, which can have all
     // kinds of array reference shenanigans, so we can't do a simple regex
     // search. Instead, iterate over all possible link-opening sigils
-    for (const m of passageText.matchAll(/\[\[[^]/g)) {
+    for (const m of passageText.matchAll(/\[(?:[<>]?img)?\[[^]/gi)) {
         const markupData = parseSugarCubeTwineLink(
             passageText,
             m.index,
@@ -288,8 +304,8 @@ function parseAndRemoveTwineLinks(
         );
         if (
             markupData.error === undefined &&
-            markupData.isLink &&
-            markupData.link !== undefined
+            (markupData.isImage ||
+                (markupData.isLink && markupData.link !== undefined))
         ) {
             // Blank out the link so any variables in it aren't re-parsed
             passageText =
@@ -308,6 +324,48 @@ const macroInASetterRegex = new RegExp(
     `(\\[\\[[^\\]]*\\]\\[.*?)((?:(?:${SC2Patterns.fullMacro}).*?)+)\\]`,
     "gm",
 );
+
+/**
+ * Tokenize a receiver as the target of an opaque assignment.
+ *
+ * Only the path the receiver writes is marked written and opaque. Anything
+ * else inside it, like an index variable in `$a[_i]`, stays a read.
+ *
+ * @param receiver Quoted receiver text (w/o the quotes).
+ * @param at Index of the receiver in the larger document (zero-based).
+ * @param state Parsing state.
+ * @param sugarcubeState SugarCube-specific parsing state.
+ * @returns Tokenized receiver, or undefined if it can't be an assignment target.
+ */
+function tokenizeReceiverTarget(
+    receiver: string,
+    at: number,
+    state: ParsingState,
+    sugarcubeState: SugarCubeParsingState,
+): TokenizedJS | undefined {
+    // Let the parser find the written path by assigning to the receiver.
+    // The stand-in value adds no references, and its semantic tokens
+    // (like the `=` operator) are dropped as they're outside the receiver.
+    const end = at + receiver.length;
+    const tokens = tokenizeWithScratchState(
+        sugarcubeState,
+        (scratchState) =>
+            tokenizeTwineScript(
+                `${receiver}={}`,
+                at,
+                state.textDocument,
+                scratchState,
+                { isSetterContext: true, isProgram: false },
+            ),
+        (t, tokens) =>
+            tokens.error === undefined && t.at < end ? t : undefined,
+    );
+    if (tokens.error !== undefined) return undefined;
+
+    // Receivers are opaque so we don't have to model each macro's value
+    markTokenAssignmentsOpaque(tokens);
+    return tokens;
+}
 
 /**
  * Parse the arguments to a macro.
@@ -451,37 +509,33 @@ function parseMacroArgs(
                 if (t3ltArg.type === T3LTArgType.String) {
                     const varName = sc2Token.text.slice(1, -1);
                     const varAt = sc2Token.at + 1;
-                    // variable
-                    state.callbacks.onSymbolReference(
-                        createSymbolFor(
-                            varName,
-                            varAt,
-                            OSugarCubeSymbolKind.VariableSet,
-                            state.textDocument,
-                        ),
-                    );
-                    capturePreSemanticTokenFor(
+                    const tokens = tokenizeReceiverTarget(
                         varName,
                         varAt,
-                        ETokenType.variable,
-                        [],
+                        state,
                         sugarcubeState,
                     );
-                } else {
-                    let tokens;
-                    // Non-string receivers are okay, but often are a mistake
-                    // (see https://github.com/cyrusfirheir/twee3-language-tools/issues/65).
-                    // We'll suggest that they should be in back-ticks if they're not
-                    if (
-                        sc2Token.text[0] === "`" &&
-                        sc2Token.text[sc2Token.text.length - 1] === "`"
-                    ) {
-                        tokens = tokenizeTwineScriptExpression(
-                            sc2Token.text.slice(1, -1),
-                            sc2Token.at + 1,
-                            state.textDocument,
+                    // A receiver that can't be an assignment target
+                    // doesn't have anything we can track
+                    if (tokens !== undefined) {
+                        createVariableAndPropertyReferences(
+                            tokens,
+                            state,
                             sugarcubeState,
                         );
+                    }
+                } else {
+                    // Non-string receivers are okay, but often are a mistake
+                    // (see https://github.com/cyrusfirheir/twee3-language-tools/issues/65).
+                    // We'll suggest that they should be in back-ticks if they're not.
+                    let receiver = sc2Token.text;
+                    let receiverAt = sc2Token.at;
+                    if (
+                        receiver[0] === "`" &&
+                        receiver[receiver.length - 1] === "`"
+                    ) {
+                        receiver = receiver.slice(1, -1);
+                        receiverAt++;
                     } else {
                         logDiagnosticFor(
                             DiagnosticCodes.SugarCubeUnexpectedBareVariable,
@@ -491,28 +545,27 @@ function parseMacroArgs(
                             "Do you mean for this receiver value to be a bare variable? " +
                                 `If so, consider surrounding it with back-ticks: \`${sc2Token.text}\``,
                         );
-                        tokens = tokenizeTwineScriptExpression(
-                            sc2Token.text,
-                            sc2Token.at,
-                            state.textDocument,
-                            sugarcubeState,
-                        );
                     }
-                    // All references in a receiver are actually assignments
-                    for (const v of tokens.variables) {
-                        v.assigned = true;
-                    }
-                    for (const p of tokens.properties) {
-                        p.assigned = true;
-                    }
+                    // The expression's value names the receiver at runtime,
+                    // so everything in it is a read
+                    const tokens = tokenizeTwineScript(
+                        receiver,
+                        receiverAt,
+                        state.textDocument,
+                        sugarcubeState,
+                    );
                     createVariableAndPropertyReferences(
                         tokens,
                         state,
                         sugarcubeState,
                     );
                 }
-            } else if (t3ltArgFormatType === "passage") {
-                // A bareword, string (the passage name is in the string), NaN, or number (sure)
+            } else if (
+                t3ltArgFormatType === "passage" &&
+                t3ltArg.type !== T3LTArgType.Expression
+            ) {
+                // A bareword, string (the passage name is in the string), NaN, or number (sure),
+                // or a variable, setup property or setting that names the passage at runtime
                 let passageName: string | undefined;
                 let passageAt = sc2Token.at;
                 if (t3ltArg.type === T3LTArgType.Bareword) {
@@ -524,6 +577,22 @@ function parseMacroArgs(
                     passageName = String(NaN);
                 } else if (t3ltArg.type === T3LTArgType.Number) {
                     passageName = String(t3ltArg.value);
+                } else if (
+                    t3ltArg.type === T3LTArgType.Variable ||
+                    t3ltArg.type === T3LTArgType.SettingsSetupAccess
+                ) {
+                    // The passage name is only known at runtime so
+                    // there's no passage reference
+                    createVariableAndPropertyReferences(
+                        tokenizeTwineScript(
+                            sc2Token.text,
+                            sc2Token.at,
+                            state.textDocument,
+                            sugarcubeState,
+                        ),
+                        state,
+                        sugarcubeState,
+                    );
                 }
                 if (passageName !== undefined) {
                     passageName = passageName.replace(/\\/g, "");
@@ -537,7 +606,7 @@ function parseMacroArgs(
             } else if (t3ltArg.type === T3LTArgType.Expression) {
                 // We got a `backtick expression` (which we parse regardless of what kind of T3LT arg type it mapped to)
                 createVariableAndPropertyReferences(
-                    tokenizeTwineScriptExpression(
+                    tokenizeTwineScript(
                         sc2Token.text.slice(1, -1), // Remove the backticks
                         sc2Token.at + 1,
                         state.textDocument,
@@ -605,7 +674,7 @@ function parseMacroArgs(
                 arg.message,
             );
         } else if (arg.type === MacroParse.Item.Bareword) {
-            let jsTokens = tokenizeTwineScriptExpression(
+            let jsTokens = tokenizeTwineScript(
                 arg.text,
                 arg.at,
                 state.textDocument,
@@ -634,7 +703,7 @@ function parseMacroArgs(
         } else if (arg.type === MacroParse.Item.Expression) {
             // TwineScript code inside backticks
             createVariableAndPropertyReferences(
-                tokenizeTwineScriptExpression(
+                tokenizeTwineScript(
                     arg.text.slice(1, -1),
                     arg.at + 1,
                     state.textDocument,
@@ -659,11 +728,12 @@ function parseMacroArgs(
         } else if (arg.type === MacroParse.Item.Container) {
             // Array or object
             createVariableAndPropertyReferences(
-                tokenizeTwineScriptExpression(
+                tokenizeTwineScript(
                     arg.text,
                     arg.at,
                     state.textDocument,
                     sugarcubeState,
+                    { isProgram: false },
                 ),
                 state,
                 sugarcubeState,
@@ -726,18 +796,12 @@ function captureMacroRefAndTokens(
     }
 
     // Capture semantic tokens for the macro itself
-    let deprecated;
-    try {
-        deprecated =
-            state.storyFormat?.formatVersion !== undefined &&
-            macroInfo?.deprecated !== undefined &&
-            versionCompare(
-                state.storyFormat.formatVersion,
-                macroInfo.deprecated,
-            ) <= 0;
-    } catch {
-        deprecated = false;
-    }
+    const deprecated =
+        macroInfo?.deprecated !== undefined &&
+        isVersionAtLeast(
+            state.storyFormat?.formatVersion,
+            macroInfo.deprecated,
+        );
     capturePreSemanticTokenFor(
         macroNameWithEnd,
         macroIndex,
@@ -766,7 +830,7 @@ function parseScriptMacro(
 ): void {
     if (isTwinescript) {
         createVariableAndPropertyReferences(
-            tokenizeTwineScriptExpression(
+            tokenizeTwineScript(
                 contents,
                 contentsIndex,
                 state.textDocument,
@@ -777,7 +841,13 @@ function parseScriptMacro(
         );
     } else {
         // Tokenize as a JavaScript program
-        parseAsJavaScript(contents, contentsIndex, state, sugarcubeState);
+        parseAsJavaScript(
+            contents,
+            contentsIndex,
+            state,
+            sugarcubeState,
+            "uses",
+        );
     }
 }
 
@@ -795,43 +865,30 @@ function checkMacroAvailability(
     macroInfo: MacroInfo,
     state: ParsingState,
 ): void {
+    // A missing or broken story format version reports nothing
     const storyFormatVersion = state.storyFormat?.formatVersion;
-    if (storyFormatVersion !== undefined) {
-        let notYetAvailable = false,
-            wasRemoved = false;
-        if (macroInfo.since !== undefined) {
-            try {
-                notYetAvailable =
-                    versionCompare(storyFormatVersion, macroInfo.since) < 0;
-            } catch {
-                // Ignore if versionCompare() throws
-            }
-        }
-        if (macroInfo.removed !== undefined) {
-            try {
-                wasRemoved =
-                    versionCompare(storyFormatVersion, macroInfo.removed) >= 0;
-            } catch {
-                // Ignore if versionCompare() throws
-            }
-        }
-        if (notYetAvailable) {
-            logDiagnosticFor(
-                DiagnosticCodes.SugarCubeMacroNotAvailable,
-                macroText,
-                macroIndex,
-                state,
-                `\`${macroInfo.name}\` isn't available until SugarCube version ${macroInfo.since} but your StoryFormat version is ${storyFormatVersion}`,
-            );
-        } else if (wasRemoved) {
-            logDiagnosticFor(
-                DiagnosticCodes.SugarCubeMacroRemoved,
-                macroText,
-                macroIndex,
-                state,
-                `\`${macroInfo.name}\` was removed in SugarCube version ${macroInfo.removed} and your StoryFormat version is ${storyFormatVersion}`,
-            );
-        }
+    if (
+        macroInfo.since !== undefined &&
+        isVersionBefore(storyFormatVersion, macroInfo.since)
+    ) {
+        logDiagnosticFor(
+            DiagnosticCodes.SugarCubeMacroNotAvailable,
+            macroText,
+            macroIndex,
+            state,
+            `\`${macroInfo.name}\` isn't available until SugarCube version ${macroInfo.since} but your StoryFormat version is ${storyFormatVersion}`,
+        );
+    } else if (
+        macroInfo.removed !== undefined &&
+        isVersionAtLeast(storyFormatVersion, macroInfo.removed)
+    ) {
+        logDiagnosticFor(
+            DiagnosticCodes.SugarCubeMacroRemoved,
+            macroText,
+            macroIndex,
+            state,
+            `\`${macroInfo.name}\` was removed in SugarCube version ${macroInfo.removed} and your StoryFormat version is ${storyFormatVersion}`,
+        );
     }
 }
 
@@ -1249,7 +1306,7 @@ function parseHtmlAttributesAndDirectives(
                 const isDataSetter = attrName.endsWith("data-setter");
 
                 createVariableAndPropertyReferences(
-                    tokenizeTwineScriptExpression(
+                    tokenizeTwineScript(
                         attrContents,
                         textIndex + attrContentsIndex,
                         state.textDocument,
@@ -1337,50 +1394,46 @@ function checkForSpecialPassages(state: ParsingState): boolean {
         state.currentPassage !== undefined &&
         state.storyFormat?.formatVersion !== undefined
     ) {
-        try {
-            if (
-                state.currentPassage.name.contents === "StoryDisplayTitle" &&
-                versionCompare(state.storyFormat.formatVersion, "2.31.0") < 0
-            ) {
-                logRawDiagnostic(
-                    createDiagnosticFromRange(
-                        DiagnosticCodes.SugarCubeUnsupporedSpecialPassage,
-                        state.currentPassage.name.location.range,
-                        `StoryDisplayTitle isn't supported in SugarCube version ${state.storyFormat.formatVersion}`,
-                    ),
-                    state,
-                );
-            }
+        if (
+            state.currentPassage.name.contents === "StoryDisplayTitle" &&
+            isVersionBefore(state.storyFormat.formatVersion, "2.31.0")
+        ) {
+            logRawDiagnostic(
+                createDiagnosticFromRange(
+                    DiagnosticCodes.SugarCubeUnsupporedSpecialPassage,
+                    state.currentPassage.name.location.range,
+                    `StoryDisplayTitle isn't supported in SugarCube version ${state.storyFormat.formatVersion}`,
+                ),
+                state,
+            );
+        }
 
-            if (
-                state.currentPassage.name.contents === "StoryInterface" &&
-                versionCompare(state.storyFormat.formatVersion, "2.18.0") < 0
-            ) {
-                logRawDiagnostic(
-                    createDiagnosticFromRange(
-                        DiagnosticCodes.SugarCubeUnsupporedSpecialPassage,
-                        state.currentPassage.name.location.range,
-                        `StoryInterface isn't supported in SugarCube version ${state.storyFormat.formatVersion}`,
-                    ),
-                    state,
-                );
-            }
+        if (
+            state.currentPassage.name.contents === "StoryInterface" &&
+            isVersionBefore(state.storyFormat.formatVersion, "2.18.0")
+        ) {
+            logRawDiagnostic(
+                createDiagnosticFromRange(
+                    DiagnosticCodes.SugarCubeUnsupporedSpecialPassage,
+                    state.currentPassage.name.location.range,
+                    `StoryInterface isn't supported in SugarCube version ${state.storyFormat.formatVersion}`,
+                ),
+                state,
+            );
+        }
 
-            if (
-                state.currentPassage.name.contents === "StoryShare" &&
-                versionCompare(state.storyFormat.formatVersion, "2.37.0") >= 0
-            ) {
-                logRawDiagnostic(
-                    createDiagnosticFromRange(
-                        DiagnosticCodes.SugarCubeDeprecatedSpecialPassage,
-                        state.currentPassage.name.location.range,
-                        `StoryShare is deprecated as of SugarCube version 2.37.0`,
-                    ),
-                    state,
-                );
-            }
-        } catch {
-            // Ignore if versionCompare() throws
+        if (
+            state.currentPassage.name.contents === "StoryShare" &&
+            isVersionAtLeast(state.storyFormat.formatVersion, "2.37.0")
+        ) {
+            logRawDiagnostic(
+                createDiagnosticFromRange(
+                    DiagnosticCodes.SugarCubeDeprecatedSpecialPassage,
+                    state.currentPassage.name.location.range,
+                    `StoryShare is deprecated as of SugarCube version 2.37.0`,
+                ),
+                state,
+            );
         }
     }
 
@@ -1444,23 +1497,19 @@ function checkPassageTags(
         isHtmlPassage = false;
         // Of the media tags, only Twine.image was originally in 2.0.0. The others
         // were added in 2.24.0
-        try {
-            if (
-                mediaTags[0].contents !== "Twine.image" &&
-                state.storyFormat?.formatVersion !== undefined &&
-                versionCompare(state.storyFormat.formatVersion, "2.24.0") < 0
-            ) {
-                logRawDiagnostic(
-                    createDiagnosticFromRange(
-                        DiagnosticCodes.SugarCubeUnsupporedMediaPassageTags,
-                        mediaTags[0].location.range,
-                        `${mediaTags[0].contents} isn't supported in SugarCube version ${state.storyFormat.formatVersion}`,
-                    ),
-                    state,
-                );
-            }
-        } catch {
-            // Ignore if versionCompare() throws
+        if (
+            mediaTags[0].contents !== "Twine.image" &&
+            state.storyFormat?.formatVersion !== undefined &&
+            isVersionBefore(state.storyFormat.formatVersion, "2.24.0")
+        ) {
+            logRawDiagnostic(
+                createDiagnosticFromRange(
+                    DiagnosticCodes.SugarCubeUnsupporedMediaPassageTags,
+                    mediaTags[0].location.range,
+                    `${mediaTags[0].contents} isn't supported in SugarCube version ${state.storyFormat.formatVersion}`,
+                ),
+                state,
+            );
         }
     } else if (mediaTags.length > 1) {
         isHtmlPassage = false;
@@ -1475,24 +1524,19 @@ function checkPassageTags(
             );
         }
     } else {
-        try {
-            if (
-                tagNames.includes("bookmark") &&
-                state.storyFormat?.formatVersion !== undefined &&
-                versionCompare(state.storyFormat.formatVersion, "2.37.0") >= 0
-            ) {
-                const ndx = tagNames.indexOf("bookmark");
-                logRawDiagnostic(
-                    createDiagnosticFromRange(
-                        DiagnosticCodes.SugarCubeDeprecatedTag,
-                        tags[ndx].location.range,
-                        `bookmark is deprecated as of SugarCube version 2.37.0`,
-                    ),
-                    state,
-                );
-            }
-        } catch {
-            // Ignore if versionCompare() throws
+        if (
+            tagNames.includes("bookmark") &&
+            isVersionAtLeast(state.storyFormat?.formatVersion, "2.37.0")
+        ) {
+            const ndx = tagNames.indexOf("bookmark");
+            logRawDiagnostic(
+                createDiagnosticFromRange(
+                    DiagnosticCodes.SugarCubeDeprecatedTag,
+                    tags[ndx].location.range,
+                    `bookmark is deprecated as of SugarCube version 2.37.0`,
+                ),
+                state,
+            );
         }
     }
 
@@ -1535,6 +1579,7 @@ export function parsePassageText(
     const sugarcubeState: SugarCubeParsingState = {
         passageTokens: {},
         hostGlobals: sugarCubeExcludedGlobals,
+        formatVersion: state.storyFormat?.formatVersion,
         unclosedMacros: [],
         widgetMacroRanges: [],
         api: api,
@@ -1542,7 +1587,13 @@ export function parsePassageText(
 
     if (state.currentPassage?.isScript) {
         // If it's a script passage, parse it as a script instead of Sugarcube
-        parseAsJavaScript(passageText, textIndex, state, sugarcubeState);
+        parseAsJavaScript(
+            passageText,
+            textIndex,
+            state,
+            sugarcubeState,
+            "declarations",
+        );
     } else {
         // Check for special tags and create any needed embedded documents
         checkPassageTags(passageText, textIndex, state, sugarcubeState);

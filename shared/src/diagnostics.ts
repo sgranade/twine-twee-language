@@ -14,6 +14,7 @@ export const DiagnosticCodes = {
     PassageTagsAfterMetadata: "passage-tags-after-metadata",
     ReplacesStoryData: "replaces-story-data",
     ReplacesStoryTitle: "replaces-story-title",
+    ScriptDeclarationNotGlobal: "script-declaration-not-global",
     UnrecognizedDiagnosticCode: "unrecognized-diagnostic-code",
     VariableNeverSet: "variable-never-set",
     // Chapbook
@@ -42,12 +43,15 @@ export const DiagnosticCodes = {
     ChapbookRevealLinkIgnorePassageProperty:
         "reveal-link-ignore-passage-property",
     ChapbookRevealLinkMissingProperty: "reveal-link-missing-property",
-    ChapbookStoryFormatVersionMismatch: "story-format-versio-mismatch",
+    ChapbookStoryFormatVersionMismatch: "story-format-version-mismatch",
     ChapbookUnknownEngineTemplateFunction: "unknown-engine-template-function",
     ChapbookUnknownInsert: "unknown-insert",
     ChapbookUnknownModifier: "unknown-modifier",
     ChapbookVariableShadowedByBrowser: "chapbook-variable-shadowed-by-browser",
     // SugarCube
+    SugarCubeApiNotAvailable: "api-not-available",
+    SugarCubeDeprecatedApi: "deprecated-api",
+    SugarCubeDeprecatedApiRemoved: "deprecated-api-removed",
     SugarCubeDeprecatedSpecialPassage: "deprecated-special-passage",
     SugarCubeDeprecatedTag: "deprecated-tag",
     SugarCubeEitherDataPassageOrHref: "either-data-passage-or-href",
@@ -74,6 +78,7 @@ export const DiagnosticCodes = {
     SugarCubeNoMultipleMediaPassageTags: "no-multiple-media-passage-tags",
     SugarCubeNoMultipleWidgetDefinitions: "no-multiple-widget-definitions",
     SugarCubeNoWidgetWithBuiltInMacroName: "no-widget-with-built-in-macro-name",
+    SugarCubeNotExported: "not-exported",
     SugarCubeTooManyChildMacros: "too-many-child-macros",
     SugarCubeUnsupporedMediaPassageTags: "unsupported-media-passage-tags",
     SugarCubeUnsupporedSpecialPassage: "unsupported-special-passage",
@@ -90,6 +95,11 @@ export type DiagnosticMap<T> = Partial<Record<DiagnosticCode, T>>;
 
 export const DisableDiagnosticTag = "tt3-disable";
 
+/**
+ * The `source` for diagnostics from this extension.
+ */
+export const TwineDiagnosticSource = "Twine";
+
 // A set of the codes for quick lookup
 export const diagnosticCodeSet: ReadonlySet<DiagnosticCode> = new Set(
     Object.values(DiagnosticCodes),
@@ -102,4 +112,23 @@ export const diagnosticCodeSet: ReadonlySet<DiagnosticCode> = new Set(
  */
 export function isDiagnosticCode(code: string): code is DiagnosticCode {
     return diagnosticCodeSet.has(code as DiagnosticCode);
+}
+
+/**
+ * Is a diagnostic one of this extension's w/a known diagnostic code?
+ *
+ * Only these diagnostics can be disabled, either for a passage or in
+ * `tt3.disabledDiagnostics`. Other extensions (such as ESLint) publish
+ * diagnostics with codes that mean nothing to this one.
+ * @param diagnostic Diagnostic to check.
+ * @returns True if the diagnostic is this extension's and its code is known.
+ */
+export function isTwineDiagnostic<
+    T extends { source?: string; code?: unknown },
+>(diagnostic: T): diagnostic is T & { code: DiagnosticCode } {
+    return (
+        diagnostic.source === TwineDiagnosticSource &&
+        typeof diagnostic.code === "string" &&
+        isDiagnosticCode(diagnostic.code)
+    );
 }

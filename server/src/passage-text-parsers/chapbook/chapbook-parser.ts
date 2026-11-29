@@ -9,9 +9,12 @@ import type { AcornSyntaxError } from "../../acorn-errors";
 import { createDiagnosticFor } from "../../diagnostics";
 import { EmbeddedDocument } from "../../embedded-languages";
 import {
+    markTokensAsAssigned,
     parseJSStrict,
     TokenizedJS,
     tokenizeJavaScript,
+    valueTextProperties,
+    valueTextShape,
 } from "../../js-parser";
 import {
     createLocationFor,
@@ -25,17 +28,25 @@ import {
     parsePassageReference,
 } from "../../parser";
 import { ParseLevel } from "../../parser-types";
-import { calleeFlag, ProjectIndex } from "../../project-index";
+import {
+    calleeFlag,
+    ValueShape,
+    shapeFlags,
+    ProjectIndex,
+} from "../../project-index";
 import { ETokenType, ETokenModifier } from "../../semantic-tokens";
 import { Token, TwineDiagnostic } from "../../types";
 import {
     extractToMatchingDelimiter,
     hasOwnProperty,
+    isNumericVersion,
+    isVersionAtLeast,
+    isVersionBefore,
     skipSpaces,
-    versionCompare,
 } from "../../utilities";
 import { browserGlobals } from "../host-globals";
 import { ParsingState, capturePreSemanticTokenFor } from "../types";
+import { createChapbookScriptExtractor } from "./chapbook-script-symbols";
 import {
     findShadowedVariable,
     shadowedVariableMessage,
@@ -85,17 +96,35 @@ export function getChapbookDefinitions(
     kind: ChapbookSymbolKind,
     index: ProjectIndex,
 ): ChapbookSymbol[] {
-    const customSymbols: ChapbookSymbol[] = [];
-    for (const uri of index.getIndexedUris()) {
-        customSymbols.push(
-            ...(index
-                .getDefinitions(uri, kind)
-                ?.filter<ChapbookSymbol>((x): x is ChapbookSymbol =>
-                    ChapbookSymbol.is(x),
-                ) ?? []),
+    return index
+        .getProjectDefinitions(kind)
+        .filter<ChapbookSymbol>((x): x is ChapbookSymbol =>
+            ChapbookSymbol.is(x),
         );
+}
+
+/**
+ * Give the variable or property with a given path the shape of its value.
+ *
+ * Shape-giving is done in place.
+ *
+ * @param jsTokens Tokenized variables and properties to update in place.
+ * @param path Full dotted path to update.
+ * @param shape Shape of the value assigned to the path.
+ */
+function setPathShape(
+    jsTokens: TokenizedJS,
+    path: string,
+    shape: ValueShape,
+): void {
+    for (const v of jsTokens.variables) {
+        if (v.contents === path) Object.assign(v, shapeFlags(shape));
     }
-    return customSymbols;
+    for (const p of jsTokens.properties) {
+        if (`${p.prefix}.${p.contents}` === path) {
+            Object.assign(p, shapeFlags(shape));
+        }
+    }
 }
 
 /**
@@ -113,13 +142,23 @@ function createVariableAndPropertyReferences(
     isSet?: boolean,
 ): void {
     for (const v of jsTokens.variables) {
+        let kind: ChapbookSymbolKind;
+        if (v.role === "conditional-reference") {
+            kind = OChapbookSymbolKind.ConditionalReference;
+        } else if (v.role === "root-declaration") {
+            kind = OChapbookSymbolKind.RootDeclaration;
+        } else if (v.role === "global-export") {
+            kind = OChapbookSymbolKind.GlobalExport;
+        } else if (isSet || v.assigned) {
+            kind = OChapbookSymbolKind.VariableSet;
+        } else {
+            kind = OChapbookSymbolKind.Variable;
+        }
         state.callbacks.onSymbolReference({
             contents: v.contents,
             location: v.location,
-            kind:
-                isSet || v.assigned
-                    ? OChapbookSymbolKind.VariableSet
-                    : OChapbookSymbolKind.Variable,
+            kind,
+            ...shapeFlags(v),
         });
     }
     for (const p of jsTokens.properties) {
@@ -135,6 +174,7 @@ function createVariableAndPropertyReferences(
                     ? OChapbookSymbolKind.PropertySet
                     : OChapbookSymbolKind.Property,
             ...calleeFlag(p),
+            ...shapeFlags(p),
         });
     }
     if (jsTokens.error) {
@@ -800,28 +840,26 @@ function parseEngineExtension(
     if (version === undefined) return;
 
     // Make sure the story format meets the extension's required minimum version
-    if (state.storyFormat?.formatVersion !== undefined) {
-        try {
-            const v = versionCompare(version, state.storyFormat.formatVersion);
-            if (v > 0) {
-                logDiagnosticFor(
-                    DiagnosticCodes.ChapbookStoryFormatVersionMismatch,
-                    version,
-                    contentsIndex + 1,
-                    state,
-                    `The current story format version is ${state.storyFormat.formatVersion}, so this extension will be ignored`,
-                );
-                return;
-            }
-        } catch (e) {
-            if (e instanceof TypeError) {
-                logDiagnosticFor(
-                    DiagnosticCodes.ChapbookNonNumericEngineExtensionVersion,
-                    version,
-                    contentsIndex + 1,
-                    state,
-                );
-            }
+    // A broken story format version reports nothing.
+    const storyFormatVersion = state.storyFormat?.formatVersion;
+    if (storyFormatVersion !== undefined) {
+        if (!isNumericVersion(version)) {
+            logDiagnosticFor(
+                DiagnosticCodes.ChapbookNonNumericEngineExtensionVersion,
+                version,
+                contentsIndex + 1,
+                state,
+            );
+            return;
+        }
+        if (isVersionBefore(storyFormatVersion, version)) {
+            logDiagnosticFor(
+                DiagnosticCodes.ChapbookStoryFormatVersionMismatch,
+                version,
+                contentsIndex + 1,
+                state,
+                `The current story format version is ${storyFormatVersion}, so this extension will be ignored`,
+            );
             return;
         }
     }
@@ -924,12 +962,17 @@ function findAndParseEngineExtensions(
  * @param contentsIndex Index of the contents in the document (zero-based).
  * @param state Parsing state.
  * @param chapbookState Chapbook parsing state.
+ * @param options Options.
+ * @param options.captureReferences If true, capture variable/property references
+ * in the calls; otherwise, just check set variables for shadowing w/o capturing
+ * references.
  */
 function findAndParseEngineStateSets(
     contents: string,
     contentsIndex: number,
     state: ParsingState,
     chapbookState: ChapbookParsingState,
+    { captureReferences = true }: { captureReferences?: boolean } = {},
 ): void {
     for (const m of contents.matchAll(/engine.state.set\(/g)) {
         let ndx = m.index + m[0].length; // Just inside the function call's parens
@@ -954,6 +997,7 @@ function findAndParseEngineStateSets(
                         state,
                     );
                 }
+                if (!captureReferences) continue;
                 // Parse the value as a JavaScript expression, but make every var/property a definition
                 const tokens = tokenizeJavaScript(
                     false,
@@ -962,12 +1006,7 @@ function findAndParseEngineStateSets(
                     state.textDocument,
                     chapbookState,
                 );
-                for (const v of tokens.variables) {
-                    v.assigned = true;
-                }
-                for (const p of tokens.properties) {
-                    p.assigned = true;
-                }
+                markTokensAsAssigned(tokens);
                 createVariableAndPropertyReferences(tokens, state);
             }
         }
@@ -1029,38 +1068,33 @@ function validateFunctionVersion(
 ): TwineDiagnostic[] {
     const diagnostics: TwineDiagnostic[] = [];
 
-    if (storyFormatVersion !== undefined) {
-        try {
-            if (
-                funcInfo.since !== undefined &&
-                versionCompare(storyFormatVersion, funcInfo.since) <= 0
-            ) {
-                diagnostics.push(
-                    createDiagnosticFor(
-                        DiagnosticCodes.ChapbookFunctionNotAvailable,
-                        text,
-                        at,
-                        doc,
-                        `\`${funcInfo.name}\` isn't available until Chapbook version ${funcInfo.since} but your StoryFormat version is ${storyFormatVersion}`,
-                    ),
-                );
-            } else if (
-                funcInfo.removed !== undefined &&
-                versionCompare(storyFormatVersion, funcInfo.removed) >= 0
-            ) {
-                diagnostics.push(
-                    createDiagnosticFor(
-                        DiagnosticCodes.ChapbookFunctionNotAvailable,
-                        text,
-                        at,
-                        doc,
-                        `\`${funcInfo.name}\` was removed in Chapbook version ${funcInfo.removed} and your StoryFormat version is ${storyFormatVersion}`,
-                    ),
-                );
-            }
-        } catch {
-            // Ignore if the version is broken
-        }
+    // A missing or broken story format version reports nothing
+    if (
+        funcInfo.since !== undefined &&
+        isVersionBefore(storyFormatVersion, funcInfo.since)
+    ) {
+        diagnostics.push(
+            createDiagnosticFor(
+                DiagnosticCodes.ChapbookFunctionNotAvailable,
+                text,
+                at,
+                doc,
+                `\`${funcInfo.name}\` isn't available until Chapbook version ${funcInfo.since} but your StoryFormat version is ${storyFormatVersion}`,
+            ),
+        );
+    } else if (
+        funcInfo.removed !== undefined &&
+        isVersionAtLeast(storyFormatVersion, funcInfo.removed)
+    ) {
+        diagnostics.push(
+            createDiagnosticFor(
+                DiagnosticCodes.ChapbookFunctionNotAvailable,
+                text,
+                at,
+                doc,
+                `\`${funcInfo.name}\` was removed in Chapbook version ${funcInfo.removed} and your StoryFormat version is ${storyFormatVersion}`,
+            ),
+        );
     }
 
     return diagnostics;
@@ -1266,18 +1300,9 @@ function parseInsertContents(
 
     // Capture semantic tokens for the insert's info
     // We wait until here b/c the insert may be deprecated, which affects the insert name's semantic token
-    let deprecated = false;
-    try {
-        deprecated =
-            state.storyFormat?.formatVersion !== undefined &&
-            insert?.deprecated !== undefined &&
-            versionCompare(
-                state.storyFormat.formatVersion,
-                insert.deprecated,
-            ) <= 0;
-    } catch {
-        // If the formatVersion is broken, assume it's not deprecated
-    }
+    const deprecated =
+        insert?.deprecated !== undefined &&
+        isVersionAtLeast(state.storyFormat?.formatVersion, insert.deprecated);
     capturePreSemanticTokenFor(
         tokens.name.text,
         tokens.name.at,
@@ -1565,15 +1590,22 @@ function parseInsertOrVariable(
  * @param textIndex Index in the document where the text begins (zero-based).
  * @param state Parsing state.
  * @param chapbookState Chapbook-specific parsing state.
+ * @param options Options.
+ * @param options.isScriptPassage If True, we're parsing a plain script passage
+ * (or a script file that we're treating as one).
  */
 function parseScript(
     text: string,
     textIndex: number,
     state: ParsingState,
     chapbookState: ChapbookParsingState,
+    { isScriptPassage = false }: { isScriptPassage?: boolean } = {},
 ): void {
     findAndParseEngineExtensions(text, textIndex, state);
-    findAndParseEngineStateSets(text, textIndex, state, chapbookState);
+    // Since the script tokenizing below captures vars, only check shadowing
+    findAndParseEngineStateSets(text, textIndex, state, chapbookState, {
+        captureReferences: false,
+    });
     // We don't have a language server for JS, so we create an embedded document
     // for it that gets passed to our completions and hover functions, but we also
     // separately tokenize it.
@@ -1584,7 +1616,13 @@ function parseScript(
             textIndex,
             state.textDocument,
             chapbookState,
-            { isAssignmentContext: true },
+            {
+                isAssignmentContext: true,
+                extractScriptSymbols: createChapbookScriptExtractor({
+                    isScriptPassage,
+                }),
+                isWholeFile: state.isWholeFile,
+            },
         ),
         state,
     );
@@ -1812,18 +1850,12 @@ function parseModifier(
 
         // Tokenize the first token as a macro, unless the modifier is a note.
         // Also capture whether or not the modifier is deprecated.
-        let deprecated = false;
-        try {
-            deprecated =
-                state.storyFormat?.formatVersion !== undefined &&
-                modifier?.deprecated !== undefined &&
-                versionCompare(
-                    state.storyFormat.formatVersion,
-                    modifier.deprecated,
-                ) <= 0;
-        } catch {
-            // Ignore if formatVersion is broken
-        }
+        const deprecated =
+            modifier?.deprecated !== undefined &&
+            isVersionAtLeast(
+                state.storyFormat?.formatVersion,
+                modifier.deprecated,
+            );
         capturePreSemanticTokenFor(
             modifierTokens.name.text,
             modifierTokens.name.at,
@@ -2252,19 +2284,39 @@ function parseVarsSection(
 
         logShadowedVariableDiagnostic(name, sectionIndex + nameIndex, state);
 
+        const [value, valueIndex] = skipSpaces(
+            m[2].slice(colonIndex + 1),
+            m.index + m[1].length + colonIndex + 1,
+        );
+
         // Capture the variable name reference as being set by this vars section
         // and update the token for the name to show that it's being modified.
-        createVariableAndPropertyReferences(
-            tokenizeJavaScript(
-                false,
-                name,
-                sectionIndex + nameIndex,
-                state.textDocument,
-                chapbookState,
-            ),
-            state,
-            true,
+        const nameTokens = tokenizeJavaScript(
+            false,
+            name,
+            sectionIndex + nameIndex,
+            state.textDocument,
+            chapbookState,
         );
+        setPathShape(
+            nameTokens,
+            name,
+            valueTextShape(value, name, chapbookState.hostGlobals),
+        );
+        // An object literal's keys are set, too (`player: {hp: 3}` sets `player.hp`)
+        // Skip an empty name, which isn't a valid variable
+        if (name !== "") {
+            nameTokens.properties.push(
+                ...valueTextProperties(
+                    value,
+                    name,
+                    sectionIndex + valueIndex,
+                    state.textDocument,
+                    chapbookState.hostGlobals,
+                ),
+            );
+        }
+        createVariableAndPropertyReferences(nameTokens, state, true);
         // Capture tokens for variables and properties
         const varsAndProps = name.split(".");
         for (let i = 0, ndx = nameIndex; i < varsAndProps.length; ++i) {
@@ -2279,10 +2331,6 @@ function parseVarsSection(
         }
 
         // Handle the value
-        const [value, valueIndex] = skipSpaces(
-            m[2].slice(colonIndex + 1),
-            m.index + m[1].length + colonIndex + 1,
-        );
         createVariableAndPropertyReferences(
             tokenizeJavaScript(
                 false,
@@ -2381,7 +2429,9 @@ export function parsePassageText(
 
     if (state.currentPassage?.isScript) {
         // If it's a script passage, parse it as a script instead of Chapbook
-        parseScript(passageText, textIndex, state, chapbookState);
+        parseScript(passageText, textIndex, state, chapbookState, {
+            isScriptPassage: true,
+        });
     } else {
         const passageParts = divideChapbookPassage(passageText);
         if (passageParts.vars !== undefined) {

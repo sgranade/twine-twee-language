@@ -6,9 +6,6 @@ import {
     DefinitionParams,
     Definition,
     DidChangeConfigurationNotification,
-    DidCreateFilesNotification,
-    DidDeleteFilesNotification,
-    DidRenameFilesNotification,
     DocumentSymbol,
     DocumentSymbolParams,
     FileChangeType,
@@ -37,20 +34,27 @@ import {
     DecorationRangeInfo,
     DiagnosticCodes,
     FindFilesRequest,
-    FindTweeFilesRequest,
+    FindProjectFilesRequest,
     ReadFileRequest,
+    StatFileRequest,
     StoryFormat,
+    storyFormatsDiffer,
 } from "@tt3/shared";
+import { getCodeActionsAt } from "./code-actions";
 import { generateCompletions } from "./completions";
 import { getDefinitionAt } from "./definition";
 import { createDiagnosticFromRange } from "./diagnostics";
 import { generateHover } from "./hover";
 import { updateProjectIndex } from "./indexer";
+import { IndexingQueue } from "./indexing-queue";
 import { ParseLevel } from "./parser-types";
-import { Index } from "./project-index";
+import { Index, ScriptFileRole } from "./project-index";
 import { getReferencesToSymbolAt } from "./references";
 import { generateRenames, prepareRename } from "./renames";
+import { ScriptDiagnosticsPublisher } from "./script-diagnostics-publisher";
+import { ScriptFeatureRegistrar } from "./script-file-registration";
 import { semanticTokensLegend } from "./semantic-tokens";
+import { StoryFormatAnnouncer } from "./story-format-announcer";
 import {
     generateDecorationRanges,
     generateFoldingRanges,
@@ -58,12 +62,15 @@ import {
     generateSymbols,
 } from "./structure";
 import { generateDiagnostics } from "./validator";
+import {
+    WatchedFileChange,
+    WorkspaceFileTracker,
+} from "./workspace-file-tracker";
 import { getSugarCubeMacroInfo } from "./passage-text-parsers/sugarcube";
 import {
     setCustomMacrosAndEnums,
     tweeConfigFileToMacrosAndEnums,
 } from "./passage-text-parsers/sugarcube/macros";
-import { generateCodeActions } from "./code-actions";
 
 const connection: Connection = createConnection(ProposedFeatures.all);
 
@@ -76,240 +83,74 @@ let hasConfigurationCapability = false;
 let hasCompletionListItemDefaults = false;
 let hasDiagnosticRelatedInformationCapability = false;
 let hasPrepareProviderCapability = false;
+let hasDocumentChangesCapability = false;
+let scriptRegistrar: ScriptFeatureRegistrar | undefined;
 
-/**
- * Is a file a Twee file?
- *
- * @param uri URI to test.
- * @returns True if the file URI corresponds to a Twee file.
- */
-function isTweeFile(uri: string) {
-    return /.tw(ee)?/.test(uri);
-}
+const storyFormatAnnouncer = new StoryFormatAnnouncer({
+    getStoryFormat: () => projectIndex.getStoryData()?.storyFormat,
+    announce: (format) => onStoryFormatChange(format),
+    reindexWorkspace: () => indexingQueue.indexWorkspace(),
+});
 
-/**
- * Handle potentially long-running tasks that shouldn't run concurrently.
- */
-namespace Heartbeat {
-    const interval = 200; // Interval between calling the heartbeat run function, in ms
-    const minTimeBetween = 50; // Minimum time to wait between heartbeat calls, in ms
-    let lastTime = -1; // Last time the heartbeat ran, in ms since epoch
-    let heartbeatId: ReturnType<typeof setInterval> | undefined;
-    let running = false;
+const scriptDiagnostics = new ScriptDiagnosticsPublisher({
+    index: projectIndex,
+    sendDiagnostics: (uri, diagnostics) =>
+        void connection.sendDiagnostics({ uri, diagnostics }),
+});
+const indexScriptFile = (doc: TextDocument, role: ScriptFileRole) =>
+    scriptDiagnostics.indexScriptFile(doc, role);
 
-    let requestedFileIndexes: Set<string> = new Set(); // Files to index
-    let workspaceIndexRequested = false; // Whether a full project indexing has been requested
-    let sugarcubeMacroIndexRequested = false; // Whether we're to index custom SugarCube macro files
+const indexingQueue: IndexingQueue = new IndexingQueue({
+    index: projectIndex,
+    getOpenDocument: (uri) => documents.get(uri),
+    getAllOpenDocuments: () => documents.all(),
+    readDocument: (uri) => readDocument(uri),
+    findProjectFiles: () => fileTracker.fetchScannableFileSets(),
+    findFiles: (glob) => connection.sendRequest(FindFilesRequest, glob),
+    indexStoryData: (doc) =>
+        updateProjectIndex(doc, ParseLevel.StoryData, projectIndex),
+    indexScriptFile,
+    parseDocument: (doc, level, reindex) =>
+        parseTextDocument(doc, level, reindex),
+    validateDocument: (doc) => validateTextDocument(doc),
+    sendDecorationRanges: (uri) => sendDecorationRanges(uri),
+    // If re-indexing finds a changed story format, announce immediately
+    onStoryFormatChange: (format) => storyFormatAnnouncer.announceNow(format),
+    processAllOpenDocuments: () => processAllOpenDocuments(),
+    parseMacroFile: (uri) => parseT3LTMacroFile(uri),
+    onMacroChanges: () => onSCMacroChanges(),
+    fileSetsResolved: (files) => fileTracker.setFileSets(files),
+    revalidateOpenTweeDocuments: () => revalidateOpenTweeDocuments(),
+    indexingStarted: () =>
+        connection.sendNotification(CustomMessages.IndexingStarted),
+    indexingComplete: () => {
+        void connection.sendNotification(CustomMessages.IndexingComplete);
+        void scriptRegistrar?.update(projectIndex.getScriptFileUris());
+        scriptDiagnostics.clearRemovedScriptDiagnostics();
+    },
+    logError: (message) => connection.console.error(message),
+});
 
-    /**
-     * Start the heartbeat.
-     */
-    export function start() {
-        heartbeatId = setInterval(run, interval);
-    }
-
-    /**
-     * Stop the heartbeat.
-     */
-    export function stop() {
-        clearInterval(heartbeatId);
-    }
-
-    /**
-     * Add a new Twee file to index.
-     * @param uri URI of the file to index.
-     */
-    export function indexFile(uri: string): void {
-        requestedFileIndexes.add(uri);
-    }
-
-    /**
-     * Index the Twee 3 files in the workspace.
-     */
-    export function indexWorkspace(): void {
-        workspaceIndexRequested = true;
-    }
-
-    /**
-     * Index the SugarCube custom macro files in the workspace.
-     */
-    export function indexSugarCubeMacros() {
-        sugarcubeMacroIndexRequested = true;
-    }
-
-    async function run() {
-        if (running || Date.now() < lastTime + minTimeBetween) {
-            return;
-        }
-        try {
-            running = true;
-            // Only do one of the following things during a single heartbeat
-            if (workspaceIndexRequested) {
-                requestedFileIndexes.clear(); // since we're indexing everything
-                await indexAllTweeFiles();
-            } else if (requestedFileIndexes.size > 0) {
-                for (const uri of requestedFileIndexes) {
-                    const doc = await getDoc(uri);
-                    if (doc !== undefined) {
-                        await parseTextDocument(doc, ParseLevel.Full, true);
-                        await validateTextDocument(doc);
-                        sendDecorationRanges(doc.uri);
-                    }
-                }
-                requestedFileIndexes.clear();
-            } else if (sugarcubeMacroIndexRequested) {
-                await indexT3LTMacroFiles();
-            }
-        } finally {
-            lastTime = Date.now();
-            running = false;
-        }
-    }
-
-    /**
-     * Get a document, first from our document store, then (if that fails)
-     * by requesting it from the client.
-     *
-     * @param uri Uri to the document.
-     * @returns The document, or undefined if it's not available.
-     */
-    async function getDoc(uri: string): Promise<TextDocument | undefined> {
-        // If the doc is open and we're tracking it, use that verison, as otherwise
-        // we'll read an old version from disk
-        let doc = documents.get(uri);
-        if (doc === undefined) {
-            doc = await fetchFile(uri);
-        }
-        return doc;
-    }
-
-    /**
-     * Index all Twee files in an opened project, as reported by the client.
-     */
-    async function indexAllTweeFiles() {
-        await connection.sendNotification(CustomMessages.IndexingStarted);
-
-        // Remove all indexed files that aren't in our document store,
-        // as we've not opened them and aren't tracking them, and thus
-        // only fast-indexed them
-        for (const uri of projectIndex.getIndexedUris()) {
-            if (documents.get(uri) === undefined) {
-                projectIndex.removeDocument(uri);
-            }
-        }
-
-        try {
-            const tweeFileUris = new Set(
-                await connection.sendRequest(FindTweeFilesRequest),
-            );
-
-            // We'll loop through the files in stages: first to find a StoryData value,
-            // and then to validate.
-
-            // Right now we don't cache the file fetch results so as not to have to
-            // potentially hold every file in a project in memory.
-            const oldStoryFormat = projectIndex.getStoryData()?.storyFormat;
-            for (const uri of tweeFileUris) {
-                const doc = await getDoc(uri);
-                if (doc !== undefined) {
-                    updateProjectIndex(doc, ParseLevel.StoryData, projectIndex);
-                    // If we get a story format that's different than the old one,
-                    // we can stop looking
-                    const newStoryFormat =
-                        projectIndex.getStoryData()?.storyFormat;
-                    if (
-                        newStoryFormat?.format !== oldStoryFormat?.format ||
-                        newStoryFormat?.formatVersion !==
-                            oldStoryFormat?.formatVersion
-                    ) {
-                        break;
-                    }
-                }
-            }
-            const newStoryFormat = projectIndex.getStoryData()?.storyFormat;
-            if (
-                newStoryFormat !== undefined &&
-                (newStoryFormat?.format !== oldStoryFormat?.format ||
-                    newStoryFormat?.formatVersion !==
-                        oldStoryFormat?.formatVersion)
-            ) {
-                onStoryFormatChange(newStoryFormat);
-
-                // The story format change may set up other processing
-                // we need before we do a full indexing.
-                if (sugarcubeMacroIndexRequested) {
-                    await indexT3LTMacroFiles();
-                }
-            }
-
-            for (const uri of tweeFileUris) {
-                const doc = await getDoc(uri);
-                if (doc !== undefined) {
-                    await parseTextDocument(
-                        doc,
-                        ParseLevel.Full,
-                        false, // Don't re-index on story format change b/c we're in the middle of re-indexing
-                    );
-                }
-            }
-
-            for (const uri of tweeFileUris) {
-                const doc = await getDoc(uri);
-                if (doc !== undefined) {
-                    await validateTextDocument(doc);
-                }
-            }
-
-            // Re-process any open documents that we didn't handle above.
-            // This could happen if the open document doesn't have an expected extension
-            // (like a `.txt` file that the user has selected as being a Twine file).
-            const unprocessedOpenDocuments = documents
-                .all()
-                .filter((d) => !tweeFileUris.has(d.uri));
-            for (const doc of unprocessedOpenDocuments) {
-                await parseTextDocument(
-                    doc,
-                    ParseLevel.Full,
-                    false, // Don't re-index on story format change
-                );
-            }
-            for (const doc of unprocessedOpenDocuments) {
-                await validateTextDocument(doc);
-            }
-        } catch (err) {
-            connection.console.error(`Client couldn't find Twee files: ${err}`);
-        }
-
-        connection.sendNotification(CustomMessages.IndexingComplete);
-        workspaceIndexRequested = false;
-    }
-
-    /**
-     * Index all T3LT SC2 macro files in a workspace
-     */
-    async function indexT3LTMacroFiles() {
-        try {
-            const sc2MacroFileUris = await connection.sendRequest(
-                FindFilesRequest,
-                "**/*.twee-config.{json,yaml,yml}",
-            );
-            for (const uri of sc2MacroFileUris) {
-                await parseT3LTMacroFile(uri);
-            }
-
-            // Once we're done, we need to re-validate any open documents
-            await processAllOpenDocuments();
-
-            onSCMacroChanges();
-        } catch (err) {
-            connection.console.error(
-                `Client couldn't find SugarCube 2 macro files: ${err}`,
-            );
-        }
-
-        sugarcubeMacroIndexRequested = false;
-    }
-}
+const fileTracker: WorkspaceFileTracker = new WorkspaceFileTracker({
+    index: projectIndex,
+    queue: indexingQueue,
+    findProjectFiles: () => connection.sendRequest(FindProjectFilesRequest),
+    isOpen: (uri) => documents.get(uri) !== undefined,
+    parseMacroFile: (uri) => parseT3LTMacroFile(uri),
+    onMacroChanges: () => onSCMacroChanges(),
+    indexScriptFile,
+    readDocument: async (uri) => documents.get(uri) ?? (await fetchFile(uri)),
+    scriptFilesChanged: (uris) => {
+        void scriptRegistrar?.update(uris);
+        scriptDiagnostics.clearRemovedScriptDiagnostics();
+    },
+    revalidateOpenTweeDocuments: () => revalidateOpenTweeDocuments(),
+    logError: (message) => connection.console.error(message),
+    stat: (uri) => connection.sendRequest(StatFileRequest, { uri }),
+    log: (message) => connection.console.log(message),
+    showWarning: (message) =>
+        void connection.window.showWarningMessage(message),
+});
 
 connection.onInitialize((params: InitializeParams) => {
     const capabilities = params.capabilities;
@@ -322,6 +163,12 @@ connection.onInitialize((params: InitializeParams) => {
         capabilities.textDocument.publishDiagnostics &&
         capabilities.textDocument.publishDiagnostics.relatedInformation
     );
+    const canRegisterScriptFeatures = !!(
+        capabilities.textDocument?.references?.dynamicRegistration &&
+        capabilities.textDocument?.definition?.dynamicRegistration &&
+        capabilities.textDocument?.rename?.dynamicRegistration &&
+        capabilities.textDocument?.synchronization?.dynamicRegistration
+    );
     const itemDefaults =
         capabilities.textDocument?.completion?.completionList?.itemDefaults;
     if (itemDefaults) {
@@ -331,6 +178,15 @@ connection.onInitialize((params: InitializeParams) => {
     }
     hasPrepareProviderCapability =
         !!capabilities.textDocument?.rename?.prepareSupport;
+    hasDocumentChangesCapability =
+        !!capabilities.workspace?.workspaceEdit?.documentChanges;
+    if (canRegisterScriptFeatures) {
+        scriptRegistrar = new ScriptFeatureRegistrar({
+            client: connection.client,
+            prepareProvider: hasPrepareProviderCapability,
+            logError: (message) => connection.console.error(message),
+        });
+    }
 
     const result: InitializeResult = {
         capabilities: {
@@ -364,41 +220,6 @@ connection.onInitialize((params: InitializeParams) => {
                 legend: semanticTokensLegend,
                 full: true,
             },
-            // We're interested in file stuff involving Twee files
-            workspace: {
-                fileOperations: {
-                    didCreate: {
-                        filters: [
-                            {
-                                scheme: "file",
-                                pattern: {
-                                    glob: "**/*.{tw,twee}",
-                                },
-                            },
-                        ],
-                    },
-                    didDelete: {
-                        filters: [
-                            {
-                                scheme: "file",
-                                pattern: {
-                                    glob: "**/*.{tw,twee}",
-                                },
-                            },
-                        ],
-                    },
-                    didRename: {
-                        filters: [
-                            {
-                                scheme: "file",
-                                pattern: {
-                                    glob: "**/*.{tw,twee}",
-                                },
-                            },
-                        ],
-                    },
-                },
-            },
         },
     };
     if (hasPrepareProviderCapability) {
@@ -416,11 +237,11 @@ connection.onInitialized(async () => {
         );
     }
 
-    // Set up the heartbeat
-    Heartbeat.start();
+    // Set up the indexing queue
+    indexingQueue.start();
 
     // Index all Twee files in the workspace
-    Heartbeat.indexWorkspace();
+    indexingQueue.indexWorkspace();
 });
 
 // Diagnostics -- pull interface
@@ -442,17 +263,11 @@ connection.onInitialized(async () => {
 // });
 
 connection.onCodeAction((params): CodeAction[] => {
-    const passage = projectIndex.getPassageAt(
+    return getCodeActionsAt(
         params.textDocument.uri,
         params.range.start,
-    );
-    if (passage === undefined) {
-        return [];
-    }
-    return generateCodeActions(
-        params.textDocument.uri,
-        passage,
         params.context.diagnostics,
+        projectIndex,
     );
 });
 
@@ -473,15 +288,23 @@ connection.onCompletion(
     },
 );
 
-connection.onDefinition((params: DefinitionParams): Definition | undefined => {
-    const document = documents.get(params.textDocument.uri);
-    if (document === undefined) {
-        return undefined;
-    }
-    return getDefinitionAt(document, params.position, projectIndex);
-});
+connection.onDefinition(
+    withFreshScripts((params: DefinitionParams): Definition | undefined => {
+        const document = documents.get(params.textDocument.uri);
+        if (document === undefined) {
+            return undefined;
+        }
+        return getDefinitionAt(document, params.position, projectIndex);
+    }),
+);
 
 documents.onDidChangeContent(async (change) => {
+    // If it's a script file, handle that
+    if (projectIndex.isScriptFile(change.document.uri)) {
+        fileTracker.handleScriptFileChange(change.document);
+        return;
+    }
+
     // Parse w/re-indexing
     await parseTextDocument(change.document, ParseLevel.Full, true);
     // Validate
@@ -490,20 +313,40 @@ documents.onDidChangeContent(async (change) => {
     sendDecorationRanges(change.document.uri);
 });
 
-// documents.onDidClose;
-
-connection.onDidChangeWatchedFiles((_change) => {
-    for (const change of _change.changes ?? []) {
-        if (change.type === FileChangeType.Deleted && isTweeFile(change.uri)) {
-            projectIndex.removeDocument(change.uri);
-        } else if (/\.twee-config\.(json|ya?ml)$/.test(change.uri)) {
-            parseT3LTMacroFile(change.uri);
-            onSCMacroChanges();
-        }
+documents.onDidClose((change) => {
+    // Index the last contents of a script (e.g. a save-and-close inside the debounce)
+    if (projectIndex.isScriptFile(change.document.uri)) {
+        fileTracker.indexPendingScripts();
     }
+    // Drop any unsaved edits by re-reading the file from disk
+    void fileTracker.handleDocumentClosed(change.document.uri);
+});
+
+function watchedChangeKind(type: FileChangeType): WatchedFileChange["kind"] {
+    switch (type) {
+        case FileChangeType.Created:
+            return "created";
+        case FileChangeType.Deleted:
+            return "deleted";
+        default:
+            return "changed";
+    }
+}
+
+connection.onDidChangeWatchedFiles(async (change) => {
+    await fileTracker.handleWatchedFileChanges(
+        (change.changes ?? []).map((c) => ({
+            uri: c.uri,
+            kind: watchedChangeKind(c.type),
+        })),
+    );
 });
 
 documents.onDidOpen(async (change) => {
+    // onDidChangeContent, which also fires on open, re-parses script files
+    // so we don't need to do anything with them here
+    if (projectIndex.isScriptFile(change.document.uri)) return;
+
     // Parse w/re-indexing
     await parseTextDocument(change.document, ParseLevel.Full, true);
     // Validate
@@ -535,77 +378,70 @@ connection.onHover(
 );
 
 connection.onNotification(CustomMessages.RequestReindex, () => {
-    Heartbeat.indexWorkspace();
+    indexingQueue.indexWorkspace();
 });
 
 connection.onNotification(CustomMessages.RequestDecorationRanges, (uri) => {
     sendDecorationRanges(uri);
 });
 
-connection.onNotification(DidCreateFilesNotification.type, async (params) => {
-    for (const file of params.files) {
-        if (isTweeFile(file.uri)) {
-            Heartbeat.indexFile(file.uri);
-        }
-    }
-    await processAllOpenDocuments();
-});
+connection.onPrepareRename(
+    withFreshScripts((params: PrepareRenameParams): Range | undefined => {
+        return prepareRename(
+            params.textDocument.uri,
+            params.position,
+            projectIndex,
+        );
+    }),
+);
 
-connection.onNotification(DidDeleteFilesNotification.type, async (params) => {
-    for (const file of params.files) {
-        if (isTweeFile(file.uri)) {
-            projectIndex.removeDocument(file.uri);
-        }
-    }
-    await processAllOpenDocuments();
-});
+connection.onRenameRequest(
+    withFreshScripts(
+        (params: RenameParams): WorkspaceEdit | ResponseError<void> | null => {
+            return generateRenames(
+                params.textDocument.uri,
+                params.position,
+                params.newName,
+                projectIndex,
+                undefined,
+                {
+                    documentChanges: hasDocumentChangesCapability,
+                    versionOf: (uri) => documents.get(uri)?.version ?? null,
+                },
+            );
+        },
+    ),
+);
 
-connection.onNotification(DidRenameFilesNotification.type, async (params) => {
-    for (const file of params.files) {
-        if (isTweeFile(file.oldUri)) {
-            if (isTweeFile(file.newUri)) {
-                projectIndex.renameDocument(file.oldUri, file.newUri);
-            } else {
-                projectIndex.removeDocument(file.oldUri);
-            }
-        }
-    }
-    await processAllOpenDocuments();
-});
-
-connection.onPrepareRename((params: PrepareRenameParams): Range | undefined => {
-    return prepareRename(
-        params.textDocument.uri,
-        params.position,
-        projectIndex,
-    );
-});
-
-connection.onRenameRequest((params: RenameParams): WorkspaceEdit | null => {
-    return generateRenames(
-        params.textDocument.uri,
-        params.position,
-        params.newName,
-        projectIndex,
-    );
-});
-
-connection.onReferences((params: ReferenceParams): Location[] | undefined => {
-    return getReferencesToSymbolAt(
-        params.textDocument.uri,
-        params.position,
-        projectIndex,
-        params.context.includeDeclaration,
-    );
-});
+connection.onReferences(
+    withFreshScripts((params: ReferenceParams): Location[] | undefined => {
+        return getReferencesToSymbolAt(
+            params.textDocument.uri,
+            params.position,
+            projectIndex,
+            params.context.includeDeclaration,
+        );
+    }),
+);
 
 connection.onRequest("textDocument/semanticTokens/full", (params) => {
     return generateSemanticTokens(params.textDocument.uri, projectIndex);
 });
 
 connection.onShutdown(() => {
-    Heartbeat.stop();
+    indexingQueue.stop();
 });
+
+/**
+ * Get a document's contents.
+ *
+ * @param uri URI of the document.
+ * @returns The document, or undefined if it's not available.
+ */
+async function readDocument(uri: string): Promise<TextDocument | undefined> {
+    // Return the open buffer or, if it's not open, the file from the client
+    return documents.get(uri) ?? (await fetchFile(uri));
+}
 
 /**
  * Fetch a file from the client.
@@ -638,7 +474,7 @@ async function fetchFile(
  *
  * @param document Document to process.
  * @param parseLevel What level of parsing to do.
- * @param reindexOnStoryFormatChange If true and the story format changes, re-index all project files.
+ * @param reindexOnStoryFormatChange If true and the story format changes, re-index all project files after a debounce. If false, just announce a story format change.
  */
 async function parseTextDocument(
     document: TextDocument,
@@ -659,12 +495,12 @@ async function parseTextDocument(
     }
     if (
         newStoryFormat?.format &&
-        (newStoryFormat?.format !== storyFormat?.format ||
-            newStoryFormat?.formatVersion !== storyFormat?.formatVersion)
+        storyFormatsDiffer(newStoryFormat, storyFormat)
     ) {
-        onStoryFormatChange(newStoryFormat);
         if (reindexOnStoryFormatChange) {
-            Heartbeat.indexWorkspace();
+            storyFormatAnnouncer.formatEdited();
+        } else {
+            storyFormatAnnouncer.announceNow(newStoryFormat);
         }
     }
 
@@ -691,7 +527,7 @@ function onStoryFormatChange(format: StoryFormat) {
     connection.sendNotification(CustomMessages.UpdatedStoryFormat, format);
     // If the story format is SugarCube 2, we need to look for macro definition files
     if (format.format.toLowerCase() === "sugarcube") {
-        Heartbeat.indexSugarCubeMacros();
+        indexingQueue.indexSugarCubeMacros();
     }
 }
 
@@ -752,21 +588,51 @@ async function parseT3LTMacroFile(uri: string) {
 }
 
 /**
+ * Wrap a request handler so it first handles any pending `.js` script indexing.
+ * @param handler Handler to wrap.
+ * @returns Wrapped handler.
+ */
+function withFreshScripts<P, R>(handler: (params: P) => R): (params: P) => R {
+    return (params) => {
+        fileTracker.indexPendingScripts();
+        return handler(params);
+    };
+}
+
+/**
+ * Get every open Twee document.
+ */
+function openTweeDocuments(): TextDocument[] {
+    return documents.all().filter((doc) => !projectIndex.isScriptFile(doc.uri));
+}
+
+/**
  * Process all open documents that we're tracking.
  *
  * Used when there's a change (such as re-indexing or changing validation
  * options) that could affect parsing.
  */
 async function processAllOpenDocuments() {
-    // Loop through twice since validation can depend on the result of parsing all docs
-    for (const doc of documents.all()) {
+    // Parse everything before validating, since validation can depend on the result of parsing all docs
+    for (const doc of openTweeDocuments()) {
         await parseTextDocument(doc, ParseLevel.Full, true);
     }
-    for (const doc of documents.all()) {
+
+    await revalidateOpenTweeDocuments();
+
+    // Request that the client re-do diagnostics since we've re-processed
+    connection.languages.diagnostics.refresh();
+}
+
+/**
+ * Re-validate every open Twee document.
+ */
+async function revalidateOpenTweeDocuments() {
+    for (const doc of openTweeDocuments()) {
         await validateTextDocument(doc);
     }
 
-    // Request that the client re-do diagnostics since we've re-processed
+    // Ask the client to re-pull diagnostics
     connection.languages.diagnostics.refresh();
 }
 

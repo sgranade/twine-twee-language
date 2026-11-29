@@ -3,6 +3,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import {
     isEveryIdentifierAVariable,
     JSPropertyLabel,
+    JSVariableLabel,
     parseJSStrict,
     TokenizedJS,
     tokenizeJavaScript,
@@ -13,39 +14,11 @@ import {
     collisionProneBrowserGlobals,
     jQueryGlobals,
 } from "../../host-globals";
+import { StoryFormatParsingState, tokenizeWithScratchState } from "../../types";
 import {
-    capturePreSemanticTokenFor,
-    StoryFormatParsingState,
-} from "../../types";
-
-/**
- * SugarCube's story-format built-in functions, which a called identifier
- * would otherwise index as a story variable.
- */
-const sugarCubeBuiltInFunctions: ReadonlySet<string> = new Set([
-    "clone",
-    "either",
-    "forget",
-    "hasVisited",
-    "importScripts",
-    "importStyles",
-    "lastVisited",
-    "memorize",
-    "passage",
-    "previous",
-    "random",
-    "randomFloat",
-    "recall",
-    "setPageElement",
-    "tags",
-    "temporary",
-    "time",
-    "triggerEvent",
-    "turns",
-    "variables",
-    "visited",
-    "visitedTags",
-]);
+    createTwineScriptExtractor,
+    sugarCubeBuiltInFunctions,
+} from "../sugarcube-script-symbols";
 
 /**
  * Globals that are never SugarCube story variables.
@@ -78,7 +51,7 @@ const desugarMap: { [key: string]: string } = {
     // Story $variable sigil-prefix.
     $: "X",
     // Temporary _variable sigil-prefix.
-    _: "X",
+    _: "Y",
     // Assignment operator.
     to: "=",
     // Equality operators.
@@ -135,7 +108,7 @@ interface DesugarResult {
  *
  * Note that `def` and `ndef` aren't properly translated to
  * `"undefined" !== typeof` and `"undefined" === typeof`, while
- * variable sigils `$` and `_` are replaced by `X`
+ * variable sigils `$` and `_` are replaced by `X` and `Y`
  *
  * @param str TwineScript string to desugar.
  * @returns The desugared string and mapping of old to new positions.
@@ -266,12 +239,67 @@ export function isTwineScriptExpression(expression: string): boolean {
 }
 
 /**
- * Tokenize a TwineScript expression and find referenced variables and properties in it.
+ * Restore the sigils in tokenized labels' shape sources from the the
+ * desugared expression.
+ *
+ * @param jsTokens Tokenized labels to update in place.
+ * @param desugared Desugared expression.
+ * @param positionMapping Mapping from the desugared expression to the original one.
+ */
+function resugarShapeSources(
+    jsTokens: TokenizedJS,
+    desugared: string,
+    positionMapping: PositionMapping[],
+): void {
+    const sugaredNames = new Map<string, string>();
+    for (const mapping of positionMapping) {
+        const sigil = mapping.originalString;
+        if (sigil !== "$" && sigil !== "_") continue;
+        const name = /^[\w$]+/.exec(desugared.slice(mapping.newStart))?.[0];
+        if (name === undefined) continue;
+        sugaredNames.set(
+            name,
+            sigil + name.slice(mapping.newEnd - mapping.newStart),
+        );
+    }
+
+    for (const label of [...jsTokens.variables, ...jsTokens.properties]) {
+        if (label.shapeSources === undefined) continue;
+        const sources: string[] = [];
+        for (const source of label.shapeSources) {
+            const [root, ...rest] = source.split(".");
+            // A state root's path is already sigiled, since desugaring
+            // leaves no sigil at the start of a name; the setup and
+            // settings objects need no de-sugaring
+            if (
+                root.startsWith("$") ||
+                root.startsWith("_") ||
+                root === "setup" ||
+                root === "settings"
+            ) {
+                sources.push(source);
+                continue;
+            }
+            const sugaredRoot = sugaredNames.get(root);
+            // A shape source whose root had no sigil isn't story state
+            if (sugaredRoot === undefined) {
+                label.opaque = true;
+                delete label.shapeSources;
+                break;
+            }
+            sources.push([sugaredRoot, ...rest].join("."));
+        }
+        if (label.shapeSources !== undefined) label.shapeSources = sources;
+    }
+}
+
+/**
+ * Tokenize TwineScript and find referenced variables and properties in it.
  *
  * Returned properties are only those for which the parser could trace their "ownership"
  * back to a root variable.
  *
- * @param expression Expression to parse.
+ * @param twinescript TwineScript to parse.
  * @param offset Offset into the document where the expression occurs.
  * @param state Parsing state.
  * @param storyFormatState Passage state object that will collect tokens.
@@ -281,28 +309,24 @@ export function isTwineScriptExpression(expression: string): boolean {
  * @param options.isProgram True to parse as a full JS program; false to parse as an expression.
  * @returns Tokenized variables and properties, and any parsing error.
  */
-export function tokenizeTwineScriptExpression(
-    expression: string,
+export function tokenizeTwineScript(
+    twinescript: string,
     offset: number,
     textDocument: TextDocument,
     storyFormatState: StoryFormatParsingState,
     {
         isSetterContext = false,
-        isProgram = false,
+        isProgram = true,
     }: { isSetterContext?: boolean; isProgram?: boolean } = {},
 ): TokenizedJS {
-    const { desugared, positionMapping } = desugar(expression);
+    const { desugared, positionMapping } = desugar(twinescript);
 
     // Turning TwineScript into JavaScript changes positions within a string.
     // We have to translate the positions of Javascript variable and property labels,
     // as well as semantic tokens, into positions relative to the original TwineScript
     // expression. As part of that, we'll stash the JavaScript semantic tokens in
-    // a temporary story format parsing state.
-    const desugaredStoryFormatState: StoryFormatParsingState = {
-        passageTokens: {},
-        hostGlobals: storyFormatState.hostGlobals,
-    };
-    // We'll also create a fake document that contains just the expression
+    // a temporary story format parsing state and parse a fake document that contains
+    // just the expression.
     const desugaredDocument = TextDocument.create(
         "fake-uri",
         "javascript",
@@ -310,17 +334,45 @@ export function tokenizeTwineScriptExpression(
         desugared,
     );
 
-    const jsTokens = tokenizeJavaScript(
-        isProgram,
-        desugared,
-        0, // offset of 0 since the desugared expression starts at the start of the doc
-        desugaredDocument,
-        desugaredStoryFormatState,
-        { isAssignmentContext: isSetterContext },
+    // Story variables are sigiled names (`$x`, `_x`) and those reached through a
+    // SugarCube state root (`State.variables.x`). Other bare names and their properties
+    // aren't returned, and neither are properties whose "ownership" the parser couldn't
+    // trace back to a story variable or to `settings` or `setup`.
+
+    const jsTokens = tokenizeWithScratchState(
+        storyFormatState,
+        (desugaredStoryFormatState) =>
+            tokenizeJavaScript(
+                isProgram,
+                desugared,
+                0, // offset of 0 since the desugared expression starts at the start of the doc
+                desugaredDocument,
+                desugaredStoryFormatState,
+                {
+                    isAssignmentContext: isSetterContext,
+                    extractScriptSymbols: createTwineScriptExtractor({
+                        formatVersion: storyFormatState.formatVersion,
+                    }),
+                },
+            ),
+        // Adjust semantic token locations and (if needed) text
+        (t) => {
+            const { sugaredPosition, sugaredText } =
+                getSugaredPositionAndNewText(t.at, positionMapping);
+            let text = t.text;
+            // Variable sigils need to replace the first part of the existing string
+            if (sugaredText === "$" || sugaredText === "_") {
+                text = sugaredText + text.slice(1);
+            } else if (sugaredText !== undefined) text = sugaredText;
+            return { text, at: offset + sugaredPosition };
+        },
     );
 
     // Adjust variable and property locations and (if needed) text
     const seenUnsugaredVars: Record<string, string> = {};
+    // Unbound bare names that the author wrote, rather than desugaring
+    // (like the `State` in `State.variables`)
+    const writtenUnboundNames = new Set<JSVariableLabel>();
     for (const v of [...jsTokens.variables, ...jsTokens.properties]) {
         const desugaredOffset = desugaredDocument.offsetAt(
             v.location.range.start,
@@ -330,6 +382,23 @@ export function tokenizeTwineScriptExpression(
             desugaredOffset,
             positionMapping,
         );
+
+        if ("role" in v && v.role === "unbound-name") {
+            if (
+                twinescript.slice(
+                    sugaredPosition,
+                    sugaredPosition + v.contents.length,
+                ) === v.contents
+            ) {
+                writtenUnboundNames.add(v);
+            }
+            v.location = createLocationFor(
+                v.contents,
+                offset + sugaredPosition,
+                textDocument,
+            );
+            continue;
+        }
 
         // Variable sigils need to replace the first part of the existing string
         if (sugaredText === "$" || sugaredText === "_") {
@@ -352,11 +421,28 @@ export function tokenizeTwineScriptExpression(
         }
 
         v.location = createLocationFor(
-            v.contents,
+            "sigilOutsideRange" in v && v.sigilOutsideRange
+                ? v.contents.slice(1)
+                : v.contents,
             offset + sugaredPosition,
             textDocument,
         );
     }
+
+    resugarShapeSources(jsTokens, desugared, positionMapping);
+
+    // Other bare names are plain JavaScript, not story variables
+    // Keep 'em to check against script-local declarations
+    jsTokens.variables = jsTokens.variables.filter((v) =>
+        v.role === "unbound-name"
+            ? writtenUnboundNames.has(v)
+            : startIsVarRegexp.test(v.contents),
+    );
+    jsTokens.properties = jsTokens.properties.filter(
+        (p) =>
+            p.prefix !== undefined &&
+            startIsVarRegexp.test(`${p.prefix}.${p.contents}`),
+    );
 
     // Adjust diagnostic location
     if (jsTokens.error) {
@@ -373,25 +459,20 @@ export function tokenizeTwineScriptExpression(
         jsTokens.error.start = offset + sugaredStart;
         jsTokens.error.end = offset + sugaredEnd;
     }
-    // Adjust semantic token locations and (if needed) text
-    for (const t of Object.values(desugaredStoryFormatState.passageTokens)) {
-        const { sugaredPosition, sugaredText } = getSugaredPositionAndNewText(
-            t.at,
-            positionMapping,
-        );
-
-        // Variable sigils need to replace the first part of the existing string
-        if (sugaredText === "$" || sugaredText === "_") {
-            t.text = sugaredText + t.text.slice(1);
-        } else if (sugaredText !== undefined) t.text = sugaredText;
-
-        capturePreSemanticTokenFor(
-            t.text,
-            offset + sugaredPosition,
-            t.type,
-            t.modifiers,
-            storyFormatState,
-        );
+    const sugared = (position: number) =>
+        offset +
+        getSugaredPositionAndNewText(position, positionMapping).sugaredPosition;
+    // Diagnostics cover names that desugaring doesn't change, so only their
+    // start needs mapping; fixes, however, can cover a whole member path, so
+    // have to have both endpoints massaged
+    for (const diagnostic of jsTokens.diagnostics ?? []) {
+        const start = sugared(diagnostic.start);
+        diagnostic.end = start + diagnostic.end - diagnostic.start;
+        diagnostic.start = start;
+        if (diagnostic.fix) {
+            diagnostic.fix.start = sugared(diagnostic.fix.start);
+            diagnostic.fix.end = sugared(diagnostic.fix.end);
+        }
     }
 
     return jsTokens;

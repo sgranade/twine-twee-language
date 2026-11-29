@@ -1,0 +1,4 @@
+# Skip test fixtures since we depend on their exact layout (minified vendor files, line:char positions)
+server/src/test/fixtures/
+# Skip the config file that build generates
+schema/tt3.config.schema.json

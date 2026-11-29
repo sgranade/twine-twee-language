@@ -5,6 +5,7 @@ import {
     DiagnosticCode,
     DiagnosticMap,
     DisableDiagnosticTag,
+    ProjectFiles,
     StoryFormat,
 } from "@tt3/shared";
 import { EmbeddedDocument } from "./embedded-languages";
@@ -20,30 +21,99 @@ export interface Kind {
 }
 
 /**
- * Tracks whether it's functioning as a callee or not.
+ * Tracks whether a symbol or reference is functioning as a callee or not.
  */
 export interface Callable {
     /**
-     * For properties, whether the property is the callee of a call or `new`.
-     * On `References`, true only if every location is such a callee. The
-     * indexer keeps callee and non-callee occurrences of a name in separate
-     * `References`, so a document can have two entries with the same contents.
+     * For properties, whether they're the callee of a call or `new`.
+     * On `References`, true only if every location is such a callee.
      */
     isCallee?: boolean;
 }
 
 /**
- * Spread-ready `isCallee` flag that's absent unless true, keeping indexed
- * shapes sparse.
+ * Spread-ready `isCallee` flag that's absent unless true.
  */
 export function calleeFlag(source: Callable): Callable {
     return source.isCallee ? { isCallee: true } : {};
 }
 
 /**
- * A label with a number that identifies the kind of label it is.
+ * Tracks whether a symbol has a sigil (e.g. `$` or `_` for SugarCube)
+ * that sits outside its range.
  */
-export interface ProjSymbol extends Label, Kind, Callable {}
+export interface Sigiled {
+    /**
+     * True if the occurence's range doesn't inclulde its var's sigil;
+     * false if it includes it (or the var has no sigil).
+     */
+    sigilOutsideRange?: boolean;
+}
+
+/**
+ * Spread-ready `sigilOutsideRange` flag that's absent unless true.
+ */
+export function sigilFlag(source: Sigiled): Sigiled {
+    return source.sigilOutsideRange ? { sigilOutsideRange: true } : {};
+}
+
+/**
+ * Tracks whether a story variable is a shorthand destructuring key, such as
+ * `gold` in `const { gold } = State.variables`, where the key is also the
+ * local binding's name.
+ */
+export interface Shorthand {
+    /**
+     * True if the occurrence is a shorthand destructuring key.
+     */
+    shorthand?: boolean;
+}
+
+/**
+ * Spread-ready `shorthand` flag that's absent unless true.
+ */
+export function shorthandFlag(source: Shorthand): Shorthand {
+    return source.shorthand ? { shorthand: true } : {};
+}
+
+/**
+ * What's known about the shape of an assigned value: if it's opaque (its
+ * value could be an object of an unknown shape, roughly equivalent to
+ * Typescript's `Any` type), and where it gets its known shape from
+ * (story paths whose shape it copies).
+ */
+export interface ValueShape {
+    /**
+     * True if the occurrence is an opaque assignment, so story properties
+     * beneath its path are never reported as never set.
+     */
+    opaque?: boolean;
+    /**
+     * Story paths whose shape the assigned value copies (`$player` in
+     * `_p = $player`). This lets us handle common assignment cases that
+     * we'd otherwise naively mark as opaque.
+     */
+    shapeSources?: string[];
+}
+
+/**
+ * Spread-ready `opaque` flag and shape sources that are absent unless set.
+ */
+export function shapeFlags(source: ValueShape): ValueShape {
+    // We'll sort and short shape sources for de-duping
+    return {
+        ...(source.opaque ? { opaque: true } : {}),
+        ...(source.shapeSources?.length
+            ? { shapeSources: [...new Set(source.shapeSources)].sort() }
+            : {}),
+    };
+}
+
+/**
+ * A label with additional symbol information (kind, callable, sigiled, shorthand, opaque).
+ */
+export interface ProjSymbol
+    extends Label, Kind, Callable, Sigiled, Shorthand, ValueShape {}
 
 /**
  * Kind of a Twine symbol.
@@ -55,11 +125,36 @@ export enum TwineSymbolKind {
 }
 
 /**
- * References, which have contents, locations, and an identifier for its kind.
+ * References, which have contents, locations, and information about its contents.
  */
-export interface References extends Kind, Callable {
+export interface References
+    extends Kind, Callable, Sigiled, Shorthand, ValueShape {
     contents: string;
     locations: Location[];
+}
+
+/**
+ * The role a local `.js` file plays in the project.
+ *
+ * Story script files are concatenated into the Story JavaScript and so share
+ * scope with `script` passages. Included scripts are copied beside the
+ * built story and have their own scope.
+ */
+export type ScriptFileRole = "story-script" | "included-script";
+
+/**
+ * Map each resolved `.js` file to its role.
+ */
+export function projectFilesToScriptFileRoles(
+    files: ProjectFiles,
+): Map<string, ScriptFileRole> {
+    const roles = new Map<string, ScriptFileRole>();
+    for (const uri of files.storyScriptFiles) roles.set(uri, "story-script");
+    for (const uri of files.includedScripts) {
+        // If the file is in both sets, treat it as a story script file and not included
+        if (!roles.has(uri)) roles.set(uri, "included-script");
+    }
+    return roles;
 }
 
 /**
@@ -168,6 +263,12 @@ export interface ProjectIndex {
         uri: string,
         disabledRanges: DiagnosticMap<Range[]>,
     ): void;
+    /**
+     * Set a `.js` file's project role.
+     * @param uri URI of the script file.
+     * @param role Role of the script file.
+     */
+    setScriptFileRole(uri: string, role: ScriptFileRole): void;
 
     /**
      * Get the project's story title, if known.
@@ -203,6 +304,22 @@ export interface ProjectIndex {
      */
     getReferences(uri: string, kind: number): References[] | undefined;
     /**
+     * Get every definition of a kind across all indexed documents.
+     * @param kind Kind of symbol definitions to get.
+     */
+    getProjectDefinitions(kind: number): ProjSymbol[];
+    /**
+     * Get every reference of the given kinds across all indexed documents,
+     * grouped by document and then by kind.
+     * @param kinds Kinds of symbol references to get.
+     * @param inDocument Predicate to filter indexed documents by prior to
+     * finding references.
+     */
+    getProjectReferences(
+        kinds: readonly number[],
+        inDocument?: (uri: string) => boolean,
+    ): References[];
+    /**
      * Get a document's list of embedded documents.
      * @param uri Document URI.
      */
@@ -228,6 +345,12 @@ export interface ProjectIndex {
      * @returns All non-disabled diagnostics that were found during parsing.
      */
     getParseErrors(uri: string): readonly Diagnostic[];
+    /**
+     * Get a `.js` file's project role, if indexed.
+     * @param uri URI of the script file.
+     * @returns Role of the script file.
+     */
+    getScriptFileRole(uri: string): ScriptFileRole | undefined;
 
     /**
      * Find the definition of an indexed symbol by that symbol's name and kind.
@@ -334,6 +457,22 @@ export interface ProjectIndex {
     getIndexedUris(): readonly string[];
 
     /**
+     * Whether the index holds any info from a document.
+     * @param uri URI of the document.
+     */
+    hasDocument(uri: string): boolean;
+
+    /**
+     * Get all script file URIs in the index.
+     */
+    getScriptFileUris(): string[];
+
+    /**
+     * Is the URI an indexed script file?
+     */
+    isScriptFile(uri: string): boolean;
+
+    /**
      * Remove a document from the project index.
      * @param uri URI of document to remove.
      */
@@ -372,6 +511,7 @@ export class Index implements ProjectIndex {
     private _parseErrors: Record<string, Diagnostic[]> = {};
     private _disabledDiagnosticRanges: Record<string, DiagnosticMap<Range[]>> =
         {};
+    private _scriptFileRoles: Record<string, ScriptFileRole> = {};
 
     // Cache of passage names, since they take time to generate
     private _cachedPassageNames: Record<string, string[]> = {};
@@ -433,6 +573,9 @@ export class Index implements ProjectIndex {
     ): void {
         this._disabledDiagnosticRanges[uri] = disabledRanges;
     }
+    setScriptFileRole(uri: string, role: ScriptFileRole): void {
+        this._scriptFileRoles[uri] = role;
+    }
     getStoryTitle(): string | undefined {
         return this._storyTitle;
     }
@@ -462,6 +605,21 @@ export class Index implements ProjectIndex {
         }
         return undefined;
     }
+    getProjectDefinitions(kind: number): ProjSymbol[] {
+        return this.getIndexedUris().flatMap(
+            (uri) => this.getDefinitions(uri, kind) ?? [],
+        );
+    }
+    getProjectReferences(
+        kinds: readonly number[],
+        inDocument?: (uri: string) => boolean,
+    ): References[] {
+        return this.getIndexedUris()
+            .filter((uri) => inDocument?.(uri) ?? true)
+            .flatMap((uri) =>
+                kinds.flatMap((kind) => this.getReferences(uri, kind) ?? []),
+            );
+    }
     getEmbeddedDocuments(uri: string): EmbeddedDocument[] {
         return this._embeddedDocuments[uri] ?? [];
     }
@@ -476,6 +634,9 @@ export class Index implements ProjectIndex {
     }
     getParseErrors(uri: string): readonly Diagnostic[] {
         return this._parseErrors[uri] ?? [];
+    }
+    getScriptFileRole(uri: string): ScriptFileRole | undefined {
+        return this._scriptFileRoles[uri];
     }
 
     getSymbolDefinitionByName(
@@ -541,6 +702,8 @@ export class Index implements ProjectIndex {
                         contents: ref.contents,
                         kind: ref.kind,
                         location: match,
+                        ...sigilFlag(ref),
+                        ...shorthandFlag(ref),
                     };
                 }
             }
@@ -704,6 +867,18 @@ export class Index implements ProjectIndex {
         return [...s];
     }
 
+    hasDocument(uri: string): boolean {
+        return this.isScriptFile(uri) || this.getIndexedUris().includes(uri);
+    }
+
+    getScriptFileUris(): string[] {
+        return Object.keys(this._scriptFileRoles);
+    }
+
+    isScriptFile(uri: string): boolean {
+        return this.getScriptFileRole(uri) !== undefined;
+    }
+
     removeDocument(uri: string): void {
         delete this._passages[uri];
         delete this._definitions[uri];
@@ -716,6 +891,7 @@ export class Index implements ProjectIndex {
         delete this._disabledDiagnosticRanges[uri];
         delete this._cachedPassageNames[uri];
         delete this._cachedPassageTags[uri];
+        delete this._scriptFileRoles[uri];
         if (uri === this._storyTitleUri) {
             this._storyTitle = undefined;
         }
@@ -758,6 +934,9 @@ export class Index implements ProjectIndex {
         }
         if (oldUri in this._cachedPassageTags) {
             this._cachedPassageTags[newUri] = this._cachedPassageTags[oldUri];
+        }
+        if (oldUri in this._scriptFileRoles) {
+            this._scriptFileRoles[newUri] = this._scriptFileRoles[oldUri];
         }
         if (oldUri === this._storyTitleUri) {
             this._storyTitleUri = newUri;

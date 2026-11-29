@@ -6,9 +6,10 @@ import {
     TextEdit,
 } from "vscode-languageserver";
 
-import { DisableDiagnosticTag, isDiagnosticCode } from "@tt3/shared";
-import { Passage } from "./project-index";
-import { Label, TwineDiagnostic } from "./types";
+import { DisableDiagnosticTag, isTwineDiagnostic } from "@tt3/shared";
+import { diagnosticFix } from "./diagnostics";
+import { Passage, ProjectIndex } from "./project-index";
+import { Label } from "./types";
 
 /**
  * Generate a position at the end of a label.
@@ -21,13 +22,14 @@ function positionAfterLabel(label: Label): Position {
 }
 
 /**
- * Generate code actions for the extension.
+ * Generate diagnostic-disabling actions for a passage
+ * .
  * @param uri Document URI.
  * @param passage Passage that contains the diagnostics.
  * @param diagnostics Diagnostics from that passage.
- * @returns
+ * @returns Code actions.
  */
-export function generateCodeActions(
+function generateCodeActions(
     uri: string,
     passage: Passage,
     diagnostics: Diagnostic[],
@@ -59,12 +61,7 @@ export function generateCodeActions(
         }
     }
 
-    for (const d of diagnostics.filter(
-        (d) =>
-            d.source === "Twine" &&
-            typeof d.code === "string" &&
-            isDiagnosticCode(d.code),
-    ) as TwineDiagnostic[]) {
+    for (const d of diagnostics.filter(isTwineDiagnostic)) {
         let editText: string;
         if (tagAction === "create") {
             editText = ` [${DisableDiagnosticTag} ${d.code}]`;
@@ -88,5 +85,54 @@ export function generateCodeActions(
         actions.push(action);
     }
 
+    return actions;
+}
+
+/**
+ * Generate actions that apply fixes from diagnostics.
+ * @param uri Document URI.
+ * @param diagnostics Diagnostics.
+ * @returns Code actions.
+ */
+function generateFixActions(
+    uri: string,
+    diagnostics: Diagnostic[],
+): CodeAction[] {
+    const actions: CodeAction[] = [];
+    for (const d of diagnostics) {
+        if (!isTwineDiagnostic(d)) continue;
+        const fix = diagnosticFix(d);
+        if (fix === undefined) continue;
+        const action = CodeAction.create(
+            `Replace with \`${fix.newText}\``,
+            { changes: { [uri]: [fix] } },
+            CodeActionKind.QuickFix,
+        );
+        action.diagnostics = [d];
+        actions.push(action);
+    }
+    return actions;
+}
+
+/**
+ * Generate code actions for diagnostics at a position in a document.
+ *
+ * @param uri Document URI.
+ * @param position Position the actions were requested at.
+ * @param diagnostics Diagnostics at that position.
+ * @param projectIndex Project index.
+ * @returns Code actions.
+ */
+export function getCodeActionsAt(
+    uri: string,
+    position: Position,
+    diagnostics: Diagnostic[],
+    projectIndex: ProjectIndex,
+): CodeAction[] {
+    const actions = generateFixActions(uri, diagnostics);
+    const passage = projectIndex.getPassageAt(uri, position);
+    if (passage !== undefined) {
+        actions.push(...generateCodeActions(uri, passage, diagnostics));
+    }
     return actions;
 }

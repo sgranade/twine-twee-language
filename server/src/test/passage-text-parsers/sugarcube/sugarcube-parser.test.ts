@@ -1,20 +1,38 @@
 import "mocha";
 import { expect } from "chai";
-import { DiagnosticSeverity, Location, Range } from "vscode-languageserver";
+import {
+    DiagnosticSeverity,
+    DiagnosticTag,
+    Location,
+    Range,
+} from "vscode-languageserver";
 
-import { TwineSymbolKind } from "../../../project-index";
+import { ProjSymbol, TwineSymbolKind } from "../../../project-index";
 import { ETokenModifier, ETokenType } from "../../../semantic-tokens";
+import { tweeConfigFileToMacrosAndEnums } from "../../../passage-text-parsers/sugarcube/macros";
 import {
     MacroLocationInfo,
     OSugarCubeSymbolKind,
 } from "../../../passage-text-parsers/sugarcube/types";
-import { MockCallbacks, buildParsingState, buildPassage } from "../../builders";
+import {
+    MockCallbacks as BaseMockCallbacks,
+    buildParsingState,
+    buildPassage,
+} from "../../builders";
 import {
     buildMacroInfo,
     buildMacroInfoWithArgs,
 } from "./macros/macro-builders";
 
 import * as uut from "../../../passage-text-parsers/sugarcube";
+
+// Skip unbound script-level names
+class MockCallbacks extends BaseMockCallbacks {
+    onSymbolReference(symbol: ProjSymbol): void {
+        if (symbol.kind !== OSugarCubeSymbolKind.UnboundName)
+            super.onSymbolReference(symbol);
+    }
+}
 
 describe("SugarCube Parser", () => {
     describe("special passages", () => {
@@ -198,7 +216,7 @@ describe("SugarCube Parser", () => {
 
         it("should parse variables in a script passage", () => {
             const header = ":: Passage [script]\n";
-            const passage = "\n var1['prop'] = { other: 1}\n";
+            const passage = "\n State.variables.var1.prop = { other: 1}\n";
             const callbacks = new MockCallbacks();
             const state = buildParsingState({
                 content: header + passage,
@@ -213,31 +231,36 @@ describe("SugarCube Parser", () => {
             parser?.parsePassageText(passage, header.length, state);
             const result = callbacks.references;
 
-            expect(result.length).to.eql(3);
-            expect(result[0]).to.eql({
-                contents: "var1",
-                location: Location.create("fake-uri", Range.create(2, 1, 2, 5)),
-                kind: OSugarCubeSymbolKind.Variable,
-            });
-            expect(result[1]).to.eql({
-                contents: "var1.prop",
-                location: Location.create(
-                    "fake-uri",
-                    Range.create(2, 7, 2, 11),
-                ),
-                kind: OSugarCubeSymbolKind.PropertySet,
-            });
-            expect(result[2]).to.eql({
-                contents: "var1.prop.other",
-                location: Location.create(
-                    "fake-uri",
-                    Range.create(2, 18, 2, 23),
-                ),
-                kind: OSugarCubeSymbolKind.PropertySet,
-            });
+            expect(result).to.eql([
+                {
+                    contents: "$var1",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 17, 2, 21),
+                    ),
+                    kind: OSugarCubeSymbolKind.Variable,
+                    sigilOutsideRange: true,
+                },
+                {
+                    contents: "$var1.prop",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 22, 2, 26),
+                    ),
+                    kind: OSugarCubeSymbolKind.PropertySet,
+                },
+                {
+                    contents: "$var1.prop.other",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 31, 2, 36),
+                    ),
+                    kind: OSugarCubeSymbolKind.PropertySet,
+                },
+            ]);
         });
 
-        it("should not treat browser or jQuery globals as variables in a script passage", () => {
+        it("should not treat browser, jQuery globals, or bare names as variables in a script passage", () => {
             const header = ":: Passage [script]\n";
             const passage =
                 "\nlocation.reload(); $('#x').hide(); jQuery.fx.off = v;\n";
@@ -255,7 +278,7 @@ describe("SugarCube Parser", () => {
             parser?.parsePassageText(passage, header.length, state);
             const result = callbacks.references.map((r) => r.contents);
 
-            expect(result).to.eql(["v"]);
+            expect(result).to.eql([]);
         });
 
         it("should not treat SugarCube's built-in functions as variables in a script passage", () => {
@@ -302,13 +325,13 @@ describe("SugarCube Parser", () => {
             parser?.parsePassageText(passage, header.length, state);
             const result = callbacks.references.map((r) => r.contents);
 
-            expect(result).to.eql(["v"]);
+            expect(result).to.eql([]);
         });
 
         it("should parse variables that include line continuations in a script passage", () => {
             const header = ":: Passage [script]\n";
             const passage =
-                "\n var1 = { first: 'Example string\\\nwith line continuation and break', second: 1}\n";
+                "\n State.variables.var1 = 'Example string\\\nwith line continuation and break'; State.variables.var2 = 1\n";
             const callbacks = new MockCallbacks();
             const state = buildParsingState({
                 content: header + passage,
@@ -323,28 +346,26 @@ describe("SugarCube Parser", () => {
             parser?.parsePassageText(passage, header.length, state);
             const result = callbacks.references;
 
-            expect(result.length).to.eql(3);
-            expect(result[0]).to.eql({
-                contents: "var1",
-                location: Location.create("fake-uri", Range.create(2, 1, 2, 5)),
-                kind: OSugarCubeSymbolKind.VariableSet,
-            });
-            expect(result[1]).to.eql({
-                contents: "var1.first",
-                location: Location.create(
-                    "fake-uri",
-                    Range.create(2, 10, 2, 15),
-                ),
-                kind: OSugarCubeSymbolKind.PropertySet,
-            });
-            expect(result[2]).to.eql({
-                contents: "var1.second",
-                location: Location.create(
-                    "fake-uri",
-                    Range.create(3, 35, 3, 41),
-                ),
-                kind: OSugarCubeSymbolKind.PropertySet,
-            });
+            expect(result).to.eql([
+                {
+                    contents: "$var1",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 17, 2, 21),
+                    ),
+                    kind: OSugarCubeSymbolKind.VariableSet,
+                    sigilOutsideRange: true,
+                },
+                {
+                    contents: "$var2",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(3, 51, 3, 55),
+                    ),
+                    kind: OSugarCubeSymbolKind.VariableSet,
+                    sigilOutsideRange: true,
+                },
+            ]);
         });
 
         it("should capture semantic tokens that include line continuations in a script passage", () => {
@@ -406,7 +427,8 @@ describe("SugarCube Parser", () => {
 
         it("should capture bare and property assignments as writes in a script passage", () => {
             const header = ":: Passage [script]\n";
-            const passage = "\n a = 1; b.c = 2\n";
+            const passage =
+                "\n State.variables.a = 1; State.variables.b.c = 2\n";
             const callbacks = new MockCallbacks();
             const state = buildParsingState({
                 content: header + passage,
@@ -425,9 +447,9 @@ describe("SugarCube Parser", () => {
             ]);
 
             expect(result).to.eql([
-                ["a", OSugarCubeSymbolKind.VariableSet],
-                ["b", OSugarCubeSymbolKind.Variable],
-                ["b.c", OSugarCubeSymbolKind.PropertySet],
+                ["$a", OSugarCubeSymbolKind.VariableSet],
+                ["$b", OSugarCubeSymbolKind.Variable],
+                ["$b.c", OSugarCubeSymbolKind.PropertySet],
             ]);
         });
 
@@ -452,6 +474,127 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
+        describe("State Roots in TwineScript", () => {
+            const referencesFor = (passage: string) => {
+                const header = ":: Passage\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                uut.getSugarCubeParser(undefined)?.parsePassageText(
+                    passage,
+                    header.length,
+                    state,
+                );
+                return callbacks.references.filter(
+                    (r) => r.contents !== "run" && r.contents !== "set",
+                );
+            };
+
+            it("should capture State.setVar with a literal key as a variable set", () => {
+                // No arrange
+
+                const result = referencesFor(
+                    "<<run State.setVar('$x', 5)>>",
+                ).map((r) => [r.contents, r.kind]);
+
+                expect(result).to.eql([
+                    ["$x", OSugarCubeSymbolKind.VariableSet],
+                ]);
+            });
+
+            it("should record a spread of a state root as a shape source", () => {
+                // No arrange
+
+                const result = referencesFor(
+                    "<<run State.variables.o = {...State.variables.base, a: 1}>>",
+                ).find((r) => r.contents === "$o");
+
+                expect(result?.shapeSources).to.eql(["$base"]);
+                expect(result?.opaque).to.not.be.true;
+            });
+
+            it("should record a copy through a state root as a shape source", () => {
+                // No arrange
+
+                const result = referencesFor(
+                    "<<set _p to State.variables.player>>",
+                ).find((r) => r.contents === "_p");
+
+                expect(result?.shapeSources).to.eql(["$player"]);
+                expect(result?.opaque).to.not.be.true;
+            });
+
+            it("should record a sigiled variable assigned through a state root as a shape source", () => {
+                // No arrange
+
+                const result = referencesFor(
+                    "<<run State.variables.r = $a>>",
+                ).find((r) => r.contents === "$r");
+
+                expect(result?.shapeSources).to.eql(["$a"]);
+            });
+
+            it("should not capture a bare identifier as a story variable", () => {
+                // No arrange
+
+                const result = referencesFor(
+                    "<<run State.variables.r = fn()>>",
+                ).map((r) => r.contents);
+
+                expect(result).to.eql(["$r"]);
+            });
+
+            it("should locate a variable reached through a state root without its sigil", () => {
+                const result = referencesFor(
+                    "<<set _p to State.variables.player>>",
+                ).find((r) => r.contents === "$player");
+
+                // `player` is at 28-34 in `<<set _p to State.variables.player>>`
+                expect(result?.location.range).to.eql(
+                    Range.create(1, 28, 1, 34),
+                );
+            });
+
+            it("should locate a State.setVar key without its sigil", () => {
+                const result = referencesFor(
+                    "<<run State.setVar('$x', 5)>>",
+                ).find((r) => r.contents === "$x");
+
+                expect(result?.location.range).to.eql(
+                    Range.create(1, 21, 1, 22),
+                );
+            });
+
+            it("should record a copy through variables() as a shape source", () => {
+                const result = referencesFor(
+                    "<<set $x to variables().y>>",
+                ).find((r) => r.contents === "$x");
+
+                expect(result?.shapeSources).to.eql(["$y"]);
+                expect(result?.opaque).to.not.be.true;
+            });
+
+            it("should record a copy through State.getVar as a shape source", () => {
+                const result = referencesFor(
+                    "<<set $x to State.getVar('_y')>>",
+                ).find((r) => r.contents === "$x");
+
+                expect(result?.shapeSources).to.eql(["_y"]);
+                expect(result?.opaque).to.not.be.true;
+            });
+
+            it("should record a copy through SugarCube.State as a shape source", () => {
+                const result = referencesFor(
+                    "<<set $x to SugarCube.State.variables.y>>",
+                ).find((r) => r.contents === "$x");
+
+                expect(result?.shapeSources).to.eql(["$y"]);
+                expect(result?.opaque).to.not.be.true;
+            });
+        });
+
         it("should capture an assignment in a <<print>> macro as a property read", () => {
             const header = ":: Passage\n";
             const passage = "<<print $a.b = 1>>";
@@ -471,6 +614,42 @@ describe("SugarCube Parser", () => {
                 ["$a", OSugarCubeSymbolKind.Variable],
                 ["$a.b", OSugarCubeSymbolKind.Property],
             ]);
+        });
+
+        it("should capture a <<set>> of a call's result as an opaque assignment", () => {
+            const header = ":: Passage\n";
+            const passage = "<<set _r to fn()>>";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            const parser = uut.getSugarCubeParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+            const result = callbacks.references
+                .filter((r) => r.contents === "_r")
+                .map((r) => [r.kind, r.opaque]);
+
+            expect(result).to.eql([[OSugarCubeSymbolKind.VariableSet, true]]);
+        });
+
+        it("should not capture an assignment in a <<print>> macro as opaque", () => {
+            const header = ":: Passage\n";
+            const passage = "<<print $x = fn()>>";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            const parser = uut.getSugarCubeParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+            const result = callbacks.references
+                .filter((r) => r.contents === "$x")
+                .map((r) => [r.kind, r.opaque]);
+
+            expect(result).to.eql([[OSugarCubeSymbolKind.Variable, undefined]]);
         });
 
         it("should capture State.temporary variables in a script passage", () => {
@@ -498,6 +677,7 @@ describe("SugarCube Parser", () => {
                     Range.create(2, 17, 2, 20),
                 ),
                 kind: OSugarCubeSymbolKind.Variable,
+                sigilOutsideRange: true,
             });
             expect(result[1]).to.eql({
                 contents: "_var.prop",
@@ -534,6 +714,7 @@ describe("SugarCube Parser", () => {
                     Range.create(2, 17, 2, 20),
                 ),
                 kind: OSugarCubeSymbolKind.Variable,
+                sigilOutsideRange: true,
             });
             expect(result[1]).to.eql({
                 contents: "$var.prop",
@@ -2085,6 +2266,77 @@ describe("SugarCube Parser", () => {
             });
         });
 
+        for (const [version, isDeprecated] of [
+            ["2.0", false],
+            ["2.2", true],
+            ["abc", false],
+        ] as const) {
+            it(`should ${isDeprecated ? "" : "not "}indicate deprecation in the semantic token of a macro deprecated in 2.1 when the story format version is ${version}`, () => {
+                const header = ":: Passage\n";
+                const passage = "A macro: <<testy>>.\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.storyFormat = {
+                    format: "SugarCube",
+                    formatVersion: version,
+                };
+                const macro = buildMacroInfo({ name: "testy" });
+                macro.deprecated = "2.1";
+                const parser = uut.getSugarCubeParser(version, {
+                    allMacros: () => {
+                        return { testy: macro };
+                    },
+                    allMacroEnums: () => {
+                        return {};
+                    },
+                });
+
+                parser?.parsePassageText(passage, header.length, state);
+                const [macroToken] = callbacks.tokens;
+
+                expect(macroToken.tokenModifiers).to.eql(
+                    isDeprecated ? [ETokenModifier.deprecated] : [],
+                );
+            });
+        }
+
+        it("should indicate deprecation in the semantic token of a custom macro that a T3LT definition marks as deprecated", () => {
+            const header = ":: Passage\n";
+            const passage = "A macro: <<testy>>.\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            state.storyFormat = {
+                format: "SugarCube",
+                formatVersion: "2.37.3",
+            };
+            const yaml =
+                "sugarcube-2:\n    macros:\n        testy:\n            deprecated: true\n";
+            const [macro] =
+                tweeConfigFileToMacrosAndEnums(yaml, true).macrosAndEnums
+                    ?.macros ?? [];
+            const parser = uut.getSugarCubeParser("2.37.3", {
+                allMacros: () => {
+                    return { testy: macro };
+                },
+                allMacroEnums: () => {
+                    return {};
+                },
+            });
+
+            parser?.parsePassageText(passage, header.length, state);
+            const [macroToken] = callbacks.tokens;
+
+            expect(macroToken.tokenModifiers).to.eql([
+                ETokenModifier.deprecated,
+            ]);
+        });
+
         it("should capture a reference for a known macro", () => {
             const header = ":: Passage\n";
             const passage = "Macro: <<testy>>";
@@ -2442,14 +2694,6 @@ describe("SugarCube Parser", () => {
                         ),
                         kind: OSugarCubeSymbolKind.KnownMacro,
                     },
-                    {
-                        contents: "silently", // The parser thinks this is a variable in a binary expression
-                        location: Location.create(
-                            "fake-uri",
-                            Range.create(1, 19, 1, 27),
-                        ),
-                        kind: OSugarCubeSymbolKind.Variable,
-                    },
                 ]);
             });
 
@@ -2513,8 +2757,8 @@ describe("SugarCube Parser", () => {
                 const header = ":: Passage\n";
                 const passage =
                     "Macro: <<script>>\n" +
-                    "if ($items.includes('bloody knife')) {\n" +
-                    "  _hit += 1;\n" +
+                    "if (State.variables.items.includes('bloody knife')) {\n" +
+                    "  State.temporary.hit += 1;\n" +
                     "}\n" +
                     "<</script>>";
                 const callbacks = new MockCallbacks();
@@ -2541,23 +2785,25 @@ describe("SugarCube Parser", () => {
                         contents: "$items",
                         location: Location.create(
                             "fake-uri",
-                            Range.create(2, 4, 2, 10),
+                            Range.create(2, 20, 2, 25),
                         ),
                         kind: OSugarCubeSymbolKind.Variable,
+                        sigilOutsideRange: true,
                     },
                     {
                         contents: "_hit",
                         location: Location.create(
                             "fake-uri",
-                            Range.create(3, 2, 3, 6),
+                            Range.create(3, 18, 3, 21),
                         ),
                         kind: OSugarCubeSymbolKind.VariableSet,
+                        sigilOutsideRange: true,
                     },
                     {
                         contents: "$items.includes",
                         location: Location.create(
                             "fake-uri",
-                            Range.create(2, 11, 2, 19),
+                            Range.create(2, 26, 2, 34),
                         ),
                         kind: OSugarCubeSymbolKind.Property,
                         isCallee: true,
@@ -3373,11 +3619,44 @@ describe("SugarCube Parser", () => {
                             Range.create(1, 20, 1, 26),
                         ),
                         kind: OSugarCubeSymbolKind.VariableSet,
+                        opaque: true,
                     },
                 ]);
             });
 
-            it("should capture set variables for receiver values in backticks", () => {
+            it("should capture a quoted receiver's property path as a variable read and an opaque property write", () => {
+                const header = ":: Passage\n";
+                const passage = "Let's go: <<a bare '$p.stats'>>\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                const macro = buildMacroInfoWithArgs({
+                    name: "a",
+                    args: ["bareword &+ receiver"],
+                });
+                const parser = uut.getSugarCubeParser(undefined, {
+                    allMacros: () => {
+                        return { a: macro };
+                    },
+                    allMacroEnums: () => {
+                        return {};
+                    },
+                });
+
+                parser?.parsePassageText(passage, header.length, state);
+                const results = callbacks.references
+                    .slice(1)
+                    .map((r) => [r.contents, r.kind, r.opaque]);
+
+                expect(results).to.eql([
+                    ["$p", OSugarCubeSymbolKind.Variable, undefined],
+                    ["$p.stats", OSugarCubeSymbolKind.PropertySet, true],
+                ]);
+            });
+
+            it("should capture variable reads for receiver values in backticks", () => {
                 const header = ":: Passage\n";
                 const passage = "Let's go: <<a bare `$testy`>>\n";
                 const callbacks = new MockCallbacks();
@@ -3408,11 +3687,680 @@ describe("SugarCube Parser", () => {
                             "fake-uri",
                             Range.create(1, 20, 1, 26),
                         ),
-                        kind: OSugarCubeSymbolKind.VariableSet,
+                        kind: OSugarCubeSymbolKind.Variable,
+                    },
+                ]);
+            });
+
+            it("should capture only variable reads for a computed receiver in backticks", () => {
+                const header = ":: Passage\n";
+                const passage = "Let's go: <<a bare `$a[_i]`>>\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                const macro = buildMacroInfoWithArgs({
+                    name: "a",
+                    args: ["bareword &+ receiver"],
+                });
+                const parser = uut.getSugarCubeParser(undefined, {
+                    allMacros: () => {
+                        return { a: macro };
+                    },
+                    allMacroEnums: () => {
+                        return {};
+                    },
+                });
+
+                parser?.parsePassageText(passage, header.length, state);
+                const results = callbacks.references
+                    .slice(1)
+                    .map((r) => [r.contents, r.kind, r.opaque]);
+
+                expect(results).to.eql([
+                    ["$a", OSugarCubeSymbolKind.Variable, undefined],
+                    ["_i", OSugarCubeSymbolKind.Variable, undefined],
+                ]);
+            });
+
+            it("should capture nothing for a quoted receiver that isn't an assignment target", () => {
+                const header = ":: Passage\n";
+                const passage = "Let's go: <<a bare '$junk + 1'>>\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                const macro = buildMacroInfoWithArgs({
+                    name: "a",
+                    args: ["bareword &+ receiver"],
+                });
+                const parser = uut.getSugarCubeParser(undefined, {
+                    allMacros: () => {
+                        return { a: macro };
+                    },
+                    allMacroEnums: () => {
+                        return {};
+                    },
+                });
+
+                parser?.parsePassageText(passage, header.length, state);
+                const references = callbacks.references.slice(1);
+                const receiverTokens = callbacks.tokens.filter(
+                    (t) => t.char >= 19,
+                );
+
+                expect(references).to.be.empty;
+                expect(receiverTokens).to.be.empty;
+                expect(callbacks.errors).to.be.empty;
+            });
+        });
+
+        describe("passage-typed macro arguments", () => {
+            // References from parsing a passage with the built-in macros,
+            // after a `:: Passage` header line, without the macro's own reference
+            const referencesFor = (passage: string) => {
+                const header = ":: Passage\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    uri: "fake-uri",
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                const parser = uut.getSugarCubeParser(undefined);
+                parser?.parsePassageText(passage, header.length, state);
+                return callbacks.references.filter(
+                    (r) =>
+                        r.kind !== OSugarCubeSymbolKind.KnownMacro &&
+                        r.kind !== OSugarCubeSymbolKind.UnknownMacro,
+                );
+            };
+
+            it("should capture a variable reference and no passage reference for a story variable", () => {
+                const references = referencesFor("<<goto $q>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "$q",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 7, 1, 9),
+                        ),
+                        kind: OSugarCubeSymbolKind.Variable,
+                    },
+                ]);
+            });
+
+            it("should capture a variable reference and no passage reference for a temporary variable", () => {
+                const references = referencesFor("<<goto _q>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "_q",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 7, 1, 9),
+                        ),
+                        kind: OSugarCubeSymbolKind.Variable,
+                    },
+                ]);
+            });
+
+            it("should capture variable and property references for a variable's property", () => {
+                const references = referencesFor("<<goto $q.next>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "$q",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 7, 1, 9),
+                        ),
+                        kind: OSugarCubeSymbolKind.Variable,
+                    },
+                    {
+                        contents: "$q.next",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 10, 1, 14),
+                        ),
+                        kind: OSugarCubeSymbolKind.Property,
+                    },
+                ]);
+            });
+
+            it("should capture a setup property reference and no passage reference for a setup access", () => {
+                const references = referencesFor("<<goto setup.next>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "setup.next",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 13, 1, 17),
+                        ),
+                        kind: OSugarCubeSymbolKind.Property,
+                    },
+                ]);
+            });
+
+            it("should capture a setting reference and no passage reference for a settings access", () => {
+                const references = referencesFor("<<goto settings.next>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "settings.next",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 16, 1, 20),
+                        ),
+                        kind: OSugarCubeSymbolKind.Property,
+                    },
+                ]);
+            });
+
+            it("should produce variable and property semantic tokens for a variable's property", () => {
+                const header = ":: Passage\n";
+                const passage = "<<goto $q.next>>";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+                const result = callbacks.tokens;
+
+                // Slice to get rid of the token for the macro name
+                expect(result.slice(1)).to.eql([
+                    {
+                        line: 1,
+                        char: 7,
+                        length: 2,
+                        tokenType: ETokenType.variable,
+                        tokenModifiers: [],
+                    },
+                    {
+                        line: 1,
+                        char: 10,
+                        length: 4,
+                        tokenType: ETokenType.property,
+                        tokenModifiers: [],
+                    },
+                ]);
+            });
+
+            for (const passage of [
+                '<<link "x" $q>><</link>>',
+                '<<button "x" $q>><</button>>',
+            ]) {
+                it(`should capture a variable reference and no passage reference for a variable in ${passage}`, () => {
+                    const start = passage.indexOf("$q");
+
+                    const references = referencesFor(passage);
+
+                    expect(references).to.eql([
+                        {
+                            contents: "$q",
+                            location: Location.create(
+                                "fake-uri",
+                                Range.create(1, start, 1, start + 2),
+                            ),
+                            kind: OSugarCubeSymbolKind.Variable,
+                        },
+                    ]);
+                });
+            }
+
+            for (const macro of ["goto", "include"]) {
+                it(`should capture a variable reference inside the back-ticks and no passage reference for a back-ticked expression in <<${macro}>>`, () => {
+                    const references = referencesFor(`<<${macro} \`$q\`>>`);
+                    const start = macro.length + 4; // "<<", macro, " `"
+
+                    expect(references).to.eql([
+                        {
+                            contents: "$q",
+                            location: Location.create(
+                                "fake-uri",
+                                Range.create(1, start, 1, start + 2),
+                            ),
+                            kind: OSugarCubeSymbolKind.Variable,
+                        },
+                    ]);
+                });
+            }
+
+            for (const passage of [
+                '<<link "x" `$q`>><</link>>',
+                '<<button "x" `$q`>><</button>>',
+                "<<actions `$q`>>",
+            ]) {
+                it(`should capture a variable reference for a back-ticked passage expression in ${passage}`, () => {
+                    const start = passage.indexOf("$q");
+
+                    const references = referencesFor(passage);
+
+                    expect(references).to.eql([
+                        {
+                            contents: "$q",
+                            location: Location.create(
+                                "fake-uri",
+                                Range.create(1, start, 1, start + 2),
+                            ),
+                            kind: OSugarCubeSymbolKind.Variable,
+                        },
+                    ]);
+                });
+            }
+
+            it("should capture a setup property reference for a back-ticked setup access", () => {
+                const references = referencesFor("<<goto `setup.next`>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "setup.next",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 14, 1, 18),
+                        ),
+                        kind: OSugarCubeSymbolKind.Property,
+                    },
+                ]);
+            });
+
+            it("should error on a too-new Setting call in a back-ticked passage expression", () => {
+                const header = ":: Passage\n";
+                const passage = '<<goto `Setting.getValue("p")`>>';
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.storyFormat = {
+                    format: "SugarCube",
+                    formatVersion: "2.36.1",
+                };
+                const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+                const errors = callbacks.errors;
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].range).to.eql(Range.create(1, 16, 1, 24));
+            });
+
+            it("should capture a passage reference for a string passage name", () => {
+                const references = referencesFor('<<goto "Next">>');
+
+                expect(references).to.eql([
+                    {
+                        contents: "Next",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 8, 1, 12),
+                        ),
+                        kind: TwineSymbolKind.Passage,
+                    },
+                ]);
+            });
+
+            it("should capture a passage reference for a bareword passage name", () => {
+                const references = referencesFor("<<goto Next>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "Next",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 7, 1, 11),
+                        ),
+                        kind: TwineSymbolKind.Passage,
+                    },
+                ]);
+            });
+
+            it("should capture a variable reference for every variable argument to <<actions>>", () => {
+                const references = referencesFor("<<actions $q $r>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "$q",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 10, 1, 12),
+                        ),
+                        kind: OSugarCubeSymbolKind.Variable,
+                    },
+                    {
+                        contents: "$r",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 13, 1, 15),
+                        ),
+                        kind: OSugarCubeSymbolKind.Variable,
+                    },
+                ]);
+            });
+
+            for (const passage of ['<<actions "a" "b">>', "<<actions a b>>"]) {
+                it(`should capture a passage reference for every passage argument in ${passage}`, () => {
+                    const aStart = passage.lastIndexOf("a");
+                    const bStart = passage.lastIndexOf("b");
+
+                    const references = referencesFor(passage);
+
+                    expect(references).to.eql([
+                        {
+                            contents: "a",
+                            location: Location.create(
+                                "fake-uri",
+                                Range.create(1, aStart, 1, aStart + 1),
+                            ),
+                            kind: TwineSymbolKind.Passage,
+                        },
+                        {
+                            contents: "b",
+                            location: Location.create(
+                                "fake-uri",
+                                Range.create(1, bStart, 1, bStart + 1),
+                            ),
+                            kind: TwineSymbolKind.Passage,
+                        },
+                    ]);
+                });
+            }
+
+            it("should capture a variable reference and no passage reference for a variable argument to <<choice>>", () => {
+                const references = referencesFor("<<choice $q>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "$q",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 9, 1, 11),
+                        ),
+                        kind: OSugarCubeSymbolKind.Variable,
+                    },
+                ]);
+            });
+
+            for (const passage of [
+                '<<choice "Next">>',
+                '<<choice "Next" "text">>',
+            ]) {
+                it(`should capture a passage reference only for the passage name in ${passage}`, () => {
+                    const references = referencesFor(passage);
+
+                    expect(references).to.eql([
+                        {
+                            contents: "Next",
+                            location: Location.create(
+                                "fake-uri",
+                                Range.create(1, 10, 1, 14),
+                            ),
+                            kind: TwineSymbolKind.Passage,
+                        },
+                    ]);
+                });
+            }
+
+            it("should capture only a variable reference for a variable link target", () => {
+                const references = referencesFor("<<link [[x|$q]]>><</link>>");
+
+                expect(references).to.eql([
+                    {
+                        contents: "$q",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 11, 1, 13),
+                        ),
+                        kind: OSugarCubeSymbolKind.Variable,
                     },
                 ]);
             });
         });
+    });
+
+    describe("TwineScript statements", () => {
+        // References (without macro references) and errors from parsing a
+        // passage after a `:: Passage` header line
+        const parse = (passage: string, formatVersion?: string) => {
+            const header = ":: Passage\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                uri: "fake-uri",
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            if (formatVersion !== undefined) {
+                state.storyFormat = { format: "SugarCube", formatVersion };
+            }
+            const parser = uut.getSugarCubeParser(undefined);
+            parser?.parsePassageText(passage, header.length, state);
+            return {
+                references: callbacks.references.filter(
+                    (r) =>
+                        r.kind !== OSugarCubeSymbolKind.KnownMacro &&
+                        r.kind !== OSugarCubeSymbolKind.UnknownMacro,
+                ),
+                errors: callbacks.errors,
+                tokens: callbacks.tokens,
+            };
+        };
+
+        it("should index and diagnose every statement in a <<set>> macro", () => {
+            const { references, errors } = parse(
+                '<<set $a to "x"; $b to Setting.getValue("v")>>',
+                "2.36.1",
+            );
+
+            expect(
+                references
+                    .filter((r) => r.kind === OSugarCubeSymbolKind.VariableSet)
+                    .map((r) => r.contents),
+            ).to.eql(["$a", "$b"]);
+            expect(errors.length).to.equal(1);
+            expect(errors[0].code).to.equal("api-not-available");
+            expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+            expect(errors[0].range).to.eql(Range.create(1, 31, 1, 39));
+        });
+
+        it("should index every statement in a <<run>> macro", () => {
+            const { references } = parse("<<run $a.push(1); $b.push(2)>>");
+
+            expect(references.map((r) => r.contents)).to.have.members([
+                "$a",
+                "$a.push",
+                "$b",
+                "$b.push",
+            ]);
+        });
+
+        for (const passage of [
+            "<<if $a; $b>>x<</if>>",
+            "<<if 0>><<elseif $a; $b>>x<</if>>",
+            "<<print $a; $b>>",
+            "<<= $a; $b>>",
+            "<<- $a; $b>>",
+            "<<switch $a; $b>><</switch>>",
+        ]) {
+            it(`should read every statement in ${passage}`, () => {
+                const { references, errors } = parse(passage);
+
+                expect(references.map((r) => [r.contents, r.kind])).to.eql([
+                    ["$a", OSugarCubeSymbolKind.Variable],
+                    ["$b", OSugarCubeSymbolKind.Variable],
+                ]);
+                expect(errors).to.be.empty;
+            });
+        }
+
+        for (const passage of [
+            "[[go|P][$a to 1; $b to 2]]",
+            "[img[pic.png][P][$a to 1; $b to 2]]",
+            '<a data-setter="$a to 1; $b to 2">x</a>',
+        ]) {
+            it(`should assign every statement in ${passage}`, () => {
+                const { references, errors } = parse(passage);
+
+                expect(
+                    references
+                        .filter(
+                            (r) => r.kind === OSugarCubeSymbolKind.VariableSet,
+                        )
+                        .map((r) => r.contents),
+                ).to.eql(["$a", "$b"]);
+                expect(errors).to.be.empty;
+            });
+        }
+
+        it("should index a variable image source", () => {
+            const { references } = parse("[img[$src][P][$a to 1]]");
+
+            expect(
+                references.map((r) => [r.contents, r.location.range]),
+            ).to.have.deep.members([
+                ["$src", Range.create(1, 5, 1, 9)],
+                ["P", Range.create(1, 11, 1, 12)],
+                ["$a", Range.create(1, 14, 1, 16)],
+            ]);
+        });
+
+        for (const passage of [
+            "<<link `$a; $b`>><</link>>",
+            '<<textbox `$a; $b` "">>',
+            "<<cycle '_c'>><<option `$a; $b`>><</cycle>>",
+            "<<unknownmacro `$a; $b`>>",
+        ]) {
+            it(`should index every statement in a back-ticked argument in ${passage}`, () => {
+                const { references } = parse(passage);
+
+                expect(references.map((r) => r.contents)).to.include("$b");
+            });
+        }
+
+        it("should report a syntax error that starts at text after a complete statement", () => {
+            const { errors } = parse("<<set $a to 1 $b>>");
+
+            expect(errors.length).to.equal(1);
+            expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+            expect(errors[0].range.start).to.eql({ line: 1, character: 14 });
+        });
+
+        it("should not report an error for a trailing semicolon", () => {
+            const { errors } = parse("<<set $a to 1;>>");
+
+            expect(errors).to.be.empty;
+        });
+
+        it("should report a syntax error for code that starts with an object literal", () => {
+            const { errors } = parse("<<print {a: 1, b: 2}>>");
+
+            expect(errors.length).to.equal(1);
+            expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+        });
+
+        it("should not report an error for an object literal <<for>> range collection", () => {
+            const { errors } = parse(
+                "<<for _k, _v range {a: 1, b: 2}>><</for>>",
+            );
+
+            expect(errors).to.be.empty;
+        });
+
+        it("should index every statement in a <<for>> range collection", () => {
+            const { references, errors } = parse(
+                "<<for _v range $a; $b>><</for>>",
+            );
+
+            expect(references.map((r) => r.contents)).to.eql([
+                "_v",
+                "$a",
+                "$b",
+            ]);
+            expect(errors).to.be.empty;
+        });
+
+        it("should report text after the expression in an expression-only site as a syntax error", () => {
+            const { errors } = parse("<<for _v range {a: 1} $b + 1 >><</for>>");
+
+            expect(errors.length).to.equal(1);
+            expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+            expect(errors[0].range).to.eql(Range.create(1, 22, 1, 28));
+        });
+
+        it("should locate references, semantic tokens and diagnostics on both sides of a semicolon", () => {
+            const { references, errors, tokens } = parse(
+                '<<set $x to $y and $z; $w to Setting.getValue("v")>>',
+                "2.36.1",
+            );
+
+            expect(
+                references.map((r) => [r.contents, r.location.range]),
+            ).to.eql([
+                ["$x", Range.create(1, 6, 1, 8)],
+                ["$y", Range.create(1, 12, 1, 14)],
+                ["$z", Range.create(1, 19, 1, 21)],
+                ["$w", Range.create(1, 23, 1, 25)],
+            ]);
+            expect(
+                tokens
+                    .filter((t) => t.line === 1 && t.char >= 15)
+                    .map((t) => [t.char, t.length, t.tokenType]),
+            ).to.include.deep.members([
+                [15, 3, ETokenType.operator], // and
+                [19, 2, ETokenType.variable], // $z
+                [23, 2, ETokenType.variable], // $w
+                [26, 2, ETokenType.operator], // to
+            ]);
+            expect(errors.length).to.equal(1);
+            expect(errors[0].code).to.equal("api-not-available");
+            expect(errors[0].range).to.eql(Range.create(1, 37, 1, 45));
+        });
+
+        it("should keep an assignment in a <<print>> macro a read", () => {
+            const { references } = parse("<<print $x = 1>>");
+
+            expect(references.map((r) => [r.contents, r.kind])).to.eql([
+                ["$x", OSugarCubeSymbolKind.Variable],
+            ]);
+        });
+
+        it("should parse a TwineScript <<script>> body as statements", () => {
+            const { references, errors } = parse(
+                "<<script TwineScript>>$a.push(1); $b.push(2)<</script>>",
+            );
+
+            expect(references.map((r) => r.contents)).to.have.members([
+                "$a",
+                "$a.push",
+                "$b",
+                "$b.push",
+            ]);
+            expect(errors).to.be.empty;
+        });
+
+        for (const passage of [
+            "<<unset $a $b>>",
+            "<<unset $a; $b>>",
+            "<<unset $a, $b>>",
+            "<<unset $a ,; _b>>",
+        ]) {
+            it(`should index every variable in ${passage}`, () => {
+                const { references, errors } = parse(passage);
+                const b = passage.endsWith("_b>>") ? "_b" : "$b";
+
+                expect(references.map((r) => r.contents)).to.eql(["$a", b]);
+                expect(references[1].location.range.start.character).to.equal(
+                    passage.indexOf(b),
+                );
+                expect(errors).to.be.empty;
+            });
+        }
     });
 
     describe("block comments", () => {
@@ -4573,6 +5521,447 @@ describe("SugarCube Parser", () => {
                 const result = callbacks.errors;
 
                 expect(result).to.be.empty;
+            });
+        });
+
+        describe("Setting methods newer than the format version in JavaScript", () => {
+            it("should error on a too-new Setting call in a script passage", () => {
+                const header = ":: Passage [script]\n";
+                const passage = 'Setting.addValue("x", 1);\n';
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.storyFormat = {
+                    format: "SugarCube",
+                    formatVersion: "2.36.1",
+                };
+                state.currentPassage = buildPassage({
+                    label: "Passage",
+                    isScript: true,
+                });
+                const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+                const [result] = callbacks.errors;
+
+                expect(callbacks.errors.length).to.equal(1);
+                expect(result.code).to.equal("api-not-available");
+                expect(result.severity).to.eql(DiagnosticSeverity.Error);
+                expect(result.message).to.equal(
+                    "`Setting.addValue` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
+                );
+                expect(result.range).to.eql(Range.create(1, 8, 1, 16));
+            });
+
+            it("should error on a too-new Setting call in a <<script>> block", () => {
+                const header = ":: Passage\n";
+                const passage = '<<script>>Setting.getValue("x");<</script>>\n';
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.storyFormat = {
+                    format: "SugarCube",
+                    formatVersion: "2.36.1",
+                };
+                const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+                const [result] = callbacks.errors;
+
+                expect(callbacks.errors.length).to.equal(1);
+                expect(result.code).to.equal("api-not-available");
+                expect(result.range).to.eql(Range.create(1, 18, 1, 26));
+            });
+
+            it("should not error on a Setting call without a format version", () => {
+                const header = ":: Passage [script]\n";
+                const passage = 'Setting.addValue("x", 1);\n';
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.currentPassage = buildPassage({
+                    label: "Passage",
+                    isScript: true,
+                });
+                const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+
+                expect(callbacks.errors).to.eql([]);
+            });
+        });
+
+        describe("deprecated API calls in TwineScript", () => {
+            // Errors from parsing a passage, after a `:: Passage` header line
+            const errorsFor = (passage: string, formatVersion?: string) => {
+                const header = ":: Passage\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                if (formatVersion !== undefined) {
+                    state.storyFormat = { format: "SugarCube", formatVersion };
+                }
+                const parser = uut.getSugarCubeParser(undefined);
+                parser?.parsePassageText(passage, header.length, state);
+                return callbacks.errors;
+            };
+
+            it("should warn on a deprecated method call in a <<run>> macro, tagged deprecated", () => {
+                const errors = errorsFor(
+                    "<<run Save.slots.save(0)>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api");
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Warning);
+                expect(errors[0].tags).to.eql([DiagnosticTag.Deprecated]);
+                expect(errors[0].message).to.equal(
+                    "`Save.slots.save` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.save` instead",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 17, 1, 21));
+            });
+
+            it("should locate a deprecated method call after desugared text in the passage text", () => {
+                const errors = errorsFor(
+                    "<<set $x to $y and Save.slots.save(0)>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api");
+                expect(errors[0].range).to.eql(Range.create(1, 30, 1, 34));
+            });
+
+            it("should warn on a deprecated property read in a <<print>> macro", () => {
+                const errors = errorsFor("<<print Story.title>>\n", "2.37.0");
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api");
+                expect(errors[0].tags).to.eql([DiagnosticTag.Deprecated]);
+                expect(errors[0].message).to.equal(
+                    "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 14, 1, 19));
+            });
+
+            it("should warn on an assignment to a deprecated Config setting in a <<set>> macro, on the setting name", () => {
+                const errors = errorsFor(
+                    "<<set Config.saves.slots to 4>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api");
+                expect(errors[0].tags).to.eql([DiagnosticTag.Deprecated]);
+                expect(errors[0].range).to.eql(Range.create(1, 19, 1, 24));
+            });
+
+            it("should warn on an assignment to a deprecated Config setting in a <<run>> macro", () => {
+                const errors = errorsFor(
+                    "<<run Config.saves.slots = 4>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.map((e) => e.code)).to.eql(["deprecated-api"]);
+                expect(errors[0].range).to.eql(Range.create(1, 19, 1, 24));
+            });
+
+            it("should error on a read of a throwing Config setting in a <<print>> macro, untagged", () => {
+                const errors = errorsFor(
+                    "<<print Config.saves.slots>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api-removed");
+                expect(errors[0].severity).to.equal(DiagnosticSeverity.Error);
+                expect(errors[0].tags).to.be.undefined;
+                expect(errors[0].message).to.equal(
+                    "`Config.saves.slots` can't be read as of SugarCube version 2.37.0; use `Config.saves.maxSlotSaves` instead",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 21, 1, 26));
+            });
+        });
+
+        describe("Setting methods newer than the format version in TwineScript", () => {
+            // Errors from parsing a passage, after a `:: Passage` header line
+            const errorsFor = (passage: string, formatVersion?: string) => {
+                const header = ":: Passage\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                if (formatVersion !== undefined) {
+                    state.storyFormat = { format: "SugarCube", formatVersion };
+                }
+                const parser = uut.getSugarCubeParser(undefined);
+                parser?.parsePassageText(passage, header.length, state);
+                return callbacks.errors;
+            };
+
+            it("should error on a built-in used through SugarCube that it doesn't export in a <<run>> macro", () => {
+                const errors = errorsFor(
+                    '<<run SugarCube.recall("k")>>\n',
+                    "2.37.3",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("not-exported");
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+                expect(errors[0].range).to.eql(Range.create(1, 16, 1, 22));
+            });
+
+            it("should error on a too-new Setting call in a <<run>> macro", () => {
+                const errors = errorsFor(
+                    '<<run Setting.setValue("muted", true)>>\n',
+                    "2.36.1",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+                expect(errors[0].message).to.equal(
+                    "`Setting.setValue` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 14, 1, 22));
+            });
+
+            it("should locate a too-new Setting call after desugared text in the passage text", () => {
+                const errors = errorsFor(
+                    '<<set $x to $y and Setting.getValue("volume")>>\n',
+                    "2.36.1",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].range).to.eql(Range.create(1, 27, 1, 35));
+            });
+
+            it("should error on a too-new window.SugarCube.Setting call", () => {
+                const errors = errorsFor(
+                    '<<run window.SugarCube.Setting.setValue("muted", true)>>\n',
+                    "2.36.1",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].range).to.eql(Range.create(1, 31, 1, 39));
+            });
+
+            it("should not error on a too-new call through a local binding that shadows Setting", () => {
+                const errors = errorsFor(
+                    '<<run ((Setting) => Setting.setValue("muted", true))(_s)>>\n',
+                    "2.36.1",
+                );
+
+                expect(errors).to.eql([]);
+            });
+
+            it("should error on a too-new Setting call in a <<set>> to a temporary variable", () => {
+                const errors = errorsFor(
+                    '<<set _v to Setting.getValue("volume")>>\n',
+                    "2.36.1",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].range).to.eql(Range.create(1, 20, 1, 28));
+            });
+
+            it("should error on a too-new SugarCube.Setting call", () => {
+                const errors = errorsFor(
+                    '<<set _v to SugarCube.Setting.getValue("volume")>>\n',
+                    "2.36.1",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].range).to.eql(Range.create(1, 30, 1, 38));
+            });
+
+            it("should not error on a bare read of a too-new Setting method", () => {
+                const errors = errorsFor(
+                    "<<if Setting.addValue>>yes<</if>>\n",
+                    "2.36.1",
+                );
+
+                expect(errors).to.eql([]);
+            });
+
+            it("should not error on an optional call of a too-new Setting method", () => {
+                const errors = errorsFor(
+                    '<<run Setting.addValue?.("x", 1)>>\n',
+                    "2.36.1",
+                );
+
+                expect(errors).to.eql([]);
+            });
+
+            it("should not error on a Setting call at the version it was added in", () => {
+                const errors = errorsFor(
+                    '<<run Setting.setValue("muted", true)>>\n',
+                    "2.37.0",
+                );
+
+                expect(errors).to.eql([]);
+            });
+
+            it("should not error on a Setting call without a format version", () => {
+                const errors = errorsFor(
+                    '<<run Setting.setValue("muted", true)>>\n',
+                );
+
+                expect(errors).to.eql([]);
+            });
+
+            it("should not error on a Setting call with an unparseable format version", () => {
+                const errors = errorsFor(
+                    '<<run Setting.setValue("muted", true)>>\n',
+                    "not-a-version",
+                );
+
+                expect(errors).to.eql([]);
+            });
+        });
+
+        describe("API-object methods newer than the format version", () => {
+            // Errors from parsing a passage, after a `:: Passage` header line
+            const errorsFor = (
+                passage: string,
+                formatVersion?: string,
+                isScript = false,
+            ) => {
+                const header = isScript
+                    ? ":: Passage [script]\n"
+                    : ":: Passage\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                if (formatVersion !== undefined) {
+                    state.storyFormat = { format: "SugarCube", formatVersion };
+                }
+                if (isScript) {
+                    state.currentPassage = buildPassage({
+                        label: "Passage",
+                        isScript: true,
+                    });
+                }
+                const parser = uut.getSugarCubeParser(undefined);
+                parser?.parsePassageText(passage, header.length, state);
+                return callbacks.errors;
+            };
+
+            it("should error on a too-new method in Story JavaScript", () => {
+                const errors = errorsFor(
+                    "Save.browser.slot.save(1);\n",
+                    "2.36.1",
+                    true,
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+                expect(errors[0].message).to.equal(
+                    "`Save.browser.slot.save` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 18, 1, 22));
+            });
+
+            it("should error on a too-new method in a <<run>> macro", () => {
+                const errors = errorsFor(
+                    "<<run Save.browser.slot.save(0)>>\n",
+                    "2.36.1",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].message).to.equal(
+                    "`Save.browser.slot.save` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 24, 1, 28));
+            });
+
+            it("should locate a too-new method after desugared text in the passage text", () => {
+                const errors = errorsFor(
+                    "<<set $x to $y and Story.filter(f)>>\n",
+                    "2.36.1",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].range).to.eql(Range.create(1, 25, 1, 31));
+            });
+
+            it("should not error on a too-new method that an optional chain guards in a <<run>> macro", () => {
+                const errors = errorsFor(
+                    "<<run Save.browser?.slot.save(0)>>\n",
+                    "2.36.1",
+                );
+
+                expect(errors).to.eql([]);
+            });
+
+            it("should error on a too-new method that an optional chain doesn't guard in a <<run>> macro", () => {
+                const errors = errorsFor(
+                    "<<run State.metadata?.entries()>>\n",
+                    "2.35.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].message).to.equal(
+                    "`State.metadata.entries` isn't available until SugarCube version 2.36.0 but your StoryFormat version is 2.35.0",
+                );
+                // `entries` is at 22-29
+                expect(errors[0].range).to.eql(Range.create(1, 22, 1, 29));
+            });
+
+            it("should not error on a too-new method without a format version", () => {
+                const errors = errorsFor("<<run Save.browser.slot.save(0)>>\n");
+
+                expect(errors).to.eql([]);
+            });
+
+            it("should error on a too-new global function in Story JavaScript", () => {
+                const errors = errorsFor(
+                    'let a = triggerEvent("x");\n',
+                    "2.36.1",
+                    true,
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+                expect(errors[0].message).to.equal(
+                    "`triggerEvent` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 8, 1, 20));
+            });
+
+            it("should error on a too-new global function in an <<if>> macro", () => {
+                const errors = errorsFor(
+                    '<<if $x is 1 and hasVisited("p")>><</if>>\n',
+                    "2.6.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("api-not-available");
+                expect(errors[0].message).to.equal(
+                    "`hasVisited` isn't available until SugarCube version 2.7.0 but your StoryFormat version is 2.6.0",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 17, 1, 27));
             });
         });
 

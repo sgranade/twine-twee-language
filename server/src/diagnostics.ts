@@ -1,8 +1,10 @@
 import {
     Diagnostic,
     DiagnosticSeverity,
+    DiagnosticTag,
     Location,
     Range,
+    TextEdit,
 } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
@@ -11,9 +13,18 @@ import {
     DiagnosticCodes,
     DisableDiagnosticTag,
     isDiagnosticCode,
+    TwineDiagnosticSource,
 } from "@tt3/shared";
 import type { ProjectIndex, References } from "./project-index";
-import { Label, TwineDiagnostic } from "./types";
+import { Label, DiagnosticFix, TwineDiagnostic } from "./types";
+
+/**
+ * What a diagnostic carries in its `data` field.
+ */
+export interface DiagnosticData {
+    /** Edit that fixes the diagnostic. */
+    fix: TextEdit;
+}
 
 /**
  * Metadata for diagnostic.
@@ -27,6 +38,11 @@ interface DiagnosticMetadata {
      * Diagnostic severity. If omitted, `DiagnosticSeverity.Error` is used.
      */
     severity?: DiagnosticSeverity;
+    /**
+     * Diagnostic tags, such as `DiagnosticTag.Deprecated`. If omitted, the
+     * diagnostic has none.
+     */
+    tags?: DiagnosticTag[];
 }
 
 const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
@@ -69,6 +85,11 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
     },
     [DiagnosticCodes.ReplacesStoryTitle]: {
         message: "This replaces an existing StoryTitle; is that intentional?",
+        severity: DiagnosticSeverity.Warning,
+    },
+    [DiagnosticCodes.ScriptDeclarationNotGlobal]: {
+        message:
+            "This is declared in Story JavaScript, so passages can't see it; assign it to `window` or the story format's own global object instead",
         severity: DiagnosticSeverity.Warning,
     },
     [DiagnosticCodes.UnrecognizedDiagnosticCode]: {
@@ -176,6 +197,17 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
         severity: DiagnosticSeverity.Warning,
     },
     // SugarCube
+    [DiagnosticCodes.SugarCubeApiNotAvailable]: {
+        message: "This isn't available until a later version of SugarCube",
+    },
+    [DiagnosticCodes.SugarCubeDeprecatedApi]: {
+        message: "This is deprecated in this version of SugarCube",
+        severity: DiagnosticSeverity.Warning,
+        tags: [DiagnosticTag.Deprecated],
+    },
+    [DiagnosticCodes.SugarCubeDeprecatedApiRemoved]: {
+        message: "This can't be read in this version of SugarCube",
+    },
     [DiagnosticCodes.SugarCubeDeprecatedSpecialPassage]: {
         message:
             "This special passage is deprecated in this version of SugarCube",
@@ -267,6 +299,9 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
     [DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName]: {
         message: "Widgets can't have the same name as a built-in macro",
     },
+    [DiagnosticCodes.SugarCubeNotExported]: {
+        message: "This doesn't exist on the `SugarCube` object",
+    },
     [DiagnosticCodes.SugarCubeTooManyChildMacros]: {
         message: "Parent macro can't have this many of this child macro",
     },
@@ -352,6 +387,7 @@ export function disabledDiagnosticsFromPassageTagLabels(
  * @param end End location in the text of the diagnostic message.
  * @param textDocument Document to which the diagnostic applies.
  * @param message Diagnostic message to override the default message associated with the code.
+ * @param fix Quick fix for the diagnostic, if it has one.
  */
 export function createDiagnostic(
     code: DiagnosticCode,
@@ -359,18 +395,28 @@ export function createDiagnostic(
     end: number,
     textDocument: TextDocument,
     message?: string,
+    fix?: DiagnosticFix,
 ): TwineDiagnostic {
-    const diagnostic: TwineDiagnostic = {
-        code: code,
-        severity: DiagnosticMetadata[code].severity ?? DiagnosticSeverity.Error,
-        range: {
+    const diagnostic = createDiagnosticFromRange(
+        code,
+        {
             start: textDocument.positionAt(start),
             end: textDocument.positionAt(end),
         },
-        message: message ?? DiagnosticMetadata[code].message,
-        source: "Twine",
-    };
-
+        message,
+    );
+    if (fix) {
+        const data: DiagnosticData = {
+            fix: TextEdit.replace(
+                Range.create(
+                    textDocument.positionAt(fix.start),
+                    textDocument.positionAt(fix.end),
+                ),
+                fix.newText,
+            ),
+        };
+        diagnostic.data = data;
+    }
     return diagnostic;
 }
 
@@ -391,10 +437,23 @@ export function createDiagnosticFromRange(
         severity: DiagnosticMetadata[code].severity ?? DiagnosticSeverity.Error,
         range: range,
         message: message ?? DiagnosticMetadata[code].message,
-        source: "Twine",
+        source: TwineDiagnosticSource,
     };
+    const tags = DiagnosticMetadata[code].tags;
+    if (tags) diagnostic.tags = [...tags];
 
     return diagnostic;
+}
+
+/**
+ * Get the edit that fixes a diagnostic.
+ *
+ * @param diagnostic Diagnostic.
+ * @returns The edit, or undefined if there's none.
+ */
+export function diagnosticFix(diagnostic: Diagnostic): TextEdit | undefined {
+    const fix = (diagnostic.data as Partial<DiagnosticData> | undefined)?.fix;
+    return TextEdit.is(fix) ? fix : undefined;
 }
 
 /**

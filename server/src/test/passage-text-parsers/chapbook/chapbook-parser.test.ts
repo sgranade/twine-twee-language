@@ -168,7 +168,7 @@ describe("Chapbook Parser", () => {
 
         it("should parse engine state set calls in script passages", () => {
             const header = ":: Passage [script]\n";
-            const passage = "engine.state.set('v[\"p1\"].p2', 'value');\n";
+            const passage = "engine.state.set('v.p1.p2', 'value');\n";
             const callbacks = new MockCallbacks();
             const state = buildParsingState({
                 uri: "fake-uri",
@@ -198,7 +198,7 @@ describe("Chapbook Parser", () => {
                     contents: "v.p1",
                     location: Location.create(
                         "fake-uri",
-                        Range.create(1, 21, 1, 23),
+                        Range.create(1, 20, 1, 22),
                     ),
                     kind: OChapbookSymbolKind.PropertySet,
                 },
@@ -206,36 +206,56 @@ describe("Chapbook Parser", () => {
                     contents: "v.p1.p2",
                     location: Location.create(
                         "fake-uri",
-                        Range.create(1, 26, 1, 28),
+                        Range.create(1, 23, 1, 25),
                     ),
                     kind: OChapbookSymbolKind.PropertySet,
                 },
-                {
-                    contents: "engine",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 0, 1, 6),
-                    ),
-                    kind: OChapbookSymbolKind.Variable,
-                },
-                {
-                    contents: "engine.state",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 7, 1, 12),
-                    ),
-                    kind: OChapbookSymbolKind.Property,
-                },
-                {
-                    contents: "engine.state.set",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 13, 1, 16),
-                    ),
-                    kind: OChapbookSymbolKind.Property,
-                    isCallee: true,
-                },
             ]);
+        });
+
+        describe("Opaque Assignments", () => {
+            function opaquePaths(passage: string) {
+                const header = ":: Passage [script]\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.currentPassage = buildPassage({ isScript: true });
+                const parser = uut.getChapbookParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+                return callbacks.references
+                    .filter((r) => r.opaque)
+                    .map((r) => r.contents);
+            }
+
+            it("should judge engine.state.set and setDefault by their value argument", () => {
+                expect(
+                    opaquePaths(
+                        "engine.state.set('r', fn()); engine.state.set('x', 5);" +
+                            "const s = engine.state; s.setDefault('p', player);",
+                    ),
+                ).to.eql(["r", "p"]);
+            });
+
+            it("should mark a property-path set opaque at the property, not the variable", () => {
+                expect(opaquePaths("engine.state.set('a.b', fn());")).to.eql([
+                    "a.b",
+                ]);
+            });
+
+            it("should ignore a self-reference through engine.state.get", () => {
+                expect(
+                    opaquePaths(
+                        "engine.state.set('inv', engine.state.get('inv') || {});",
+                    ),
+                ).to.eql([]);
+            });
+
+            it("should never mark a conditional reference opaque", () => {
+                expect(opaquePaths("a = fn(); b.c = fn();")).to.eql([]);
+            });
         });
 
         it("should not parse vars in script passages that are formatted like Chapbook var section", () => {
@@ -256,9 +276,91 @@ describe("Chapbook Parser", () => {
             expect(result).to.be.empty;
         });
 
+        it("should read engine state get calls and ignore non-literal or escaped keys", () => {
+            const header = ":: Passage [script]\n";
+            const passage =
+                "engine.state.get('a.b'); engine.state.get(k); engine.state.get('\\x66oo'); engine.state.get('a b');\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                uri: "fake-uri",
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            state.currentPassage = buildPassage({ isScript: true });
+            const parser = uut.getChapbookParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+            const result = callbacks.references.map((r) => [
+                r.contents,
+                r.kind,
+            ]);
+
+            expect(result).to.eql([
+                ["a", OChapbookSymbolKind.Variable],
+                ["k", OChapbookSymbolKind.ConditionalReference],
+                ["a.b", OChapbookSymbolKind.Property],
+            ]);
+        });
+
+        it("should continue a get's path through chained static members, stopping at an index or call", () => {
+            const header = ":: Passage [script]\n";
+            const passage =
+                "engine.state.get('p.stats').str = 1; engine.state.get('list')[0].x; engine.state.get('inv').push(y).z;\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                uri: "fake-uri",
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            state.currentPassage = buildPassage({ isScript: true });
+            const parser = uut.getChapbookParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+            const result = callbacks.references.map((r) => [
+                r.contents,
+                r.kind,
+            ]);
+
+            expect(result).to.eql([
+                ["p", OChapbookSymbolKind.Variable],
+                ["list", OChapbookSymbolKind.Variable],
+                ["inv", OChapbookSymbolKind.Variable],
+                ["y", OChapbookSymbolKind.ConditionalReference],
+                ["p.stats", OChapbookSymbolKind.Property],
+                ["p.stats.str", OChapbookSymbolKind.PropertySet],
+                ["inv.push", OChapbookSymbolKind.Property],
+            ]);
+        });
+
+        it("should treat setDefault as an assignment and follow an engine.state alias", () => {
+            const header = ":: Passage [script]\n";
+            const passage =
+                "const s = engine.state; s.setDefault('a', 1); s.get('b');\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                uri: "fake-uri",
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            state.currentPassage = buildPassage({ isScript: true });
+            const parser = uut.getChapbookParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+            const result = callbacks.references.map((r) => [
+                r.contents,
+                r.kind,
+            ]);
+
+            expect(result).to.eql([
+                ["s", OChapbookSymbolKind.RootDeclaration],
+                ["a", OChapbookSymbolKind.VariableSet],
+                ["b", OChapbookSymbolKind.Variable],
+            ]);
+        });
+
         it("should parse variables in script passages", () => {
             const header = ":: Passage [script]\n";
-            const passage = "\n var1['prop'] = { other: 1}\n--\n";
+            const passage = "\n engine.state.get('var1.prop');\n--\n";
             const callbacks = new MockCallbacks();
             const state = buildParsingState({
                 uri: "fake-uri",
@@ -271,31 +373,27 @@ describe("Chapbook Parser", () => {
             parser?.parsePassageText(passage, header.length, state);
             const result = callbacks.references;
 
-            expect(result.length).to.eql(3);
-            expect(result[0]).to.eql({
-                contents: "var1",
-                location: Location.create("fake-uri", Range.create(2, 1, 2, 5)),
-                kind: OChapbookSymbolKind.Variable,
-            });
-            expect(result[1]).to.eql({
-                contents: "var1.prop",
-                location: Location.create(
-                    "fake-uri",
-                    Range.create(2, 7, 2, 11),
-                ),
-                kind: OChapbookSymbolKind.PropertySet,
-            });
-            expect(result[2]).to.eql({
-                contents: "var1.prop.other",
-                location: Location.create(
-                    "fake-uri",
-                    Range.create(2, 18, 2, 23),
-                ),
-                kind: OChapbookSymbolKind.PropertySet,
-            });
+            expect(result).to.eql([
+                {
+                    contents: "var1",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 19, 2, 23),
+                    ),
+                    kind: OChapbookSymbolKind.Variable,
+                },
+                {
+                    contents: "var1.prop",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 24, 2, 28),
+                    ),
+                    kind: OChapbookSymbolKind.Property,
+                },
+            ]);
         });
 
-        it("should capture bare and property assignments as writes in script passages", () => {
+        it("should capture bare names in script passages as conditional references", () => {
             const header = ":: Passage [script]\n";
             const passage = "\n a = 1; b.c = 2\n";
             const callbacks = new MockCallbacks();
@@ -313,9 +411,60 @@ describe("Chapbook Parser", () => {
             ]);
 
             expect(result).to.eql([
-                ["a", OChapbookSymbolKind.VariableSet],
-                ["b", OChapbookSymbolKind.Variable],
-                ["b.c", OChapbookSymbolKind.PropertySet],
+                ["a", OChapbookSymbolKind.ConditionalReference],
+                ["b", OChapbookSymbolKind.ConditionalReference],
+            ]);
+        });
+
+        it("should record root-level declarations in script passages and no story variables for them", () => {
+            const header = ":: Passage [script]\n";
+            const passage =
+                "var gold = 1; function f(x) { let y; } class C {} gold; engine; go(); config;\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            state.currentPassage = buildPassage({ isScript: true });
+            const parser = uut.getChapbookParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+            const result = callbacks.references.map((r) => [
+                r.contents,
+                r.kind,
+            ]);
+
+            expect(result).to.eql([
+                ["gold", OChapbookSymbolKind.RootDeclaration],
+                ["f", OChapbookSymbolKind.RootDeclaration],
+                ["C", OChapbookSymbolKind.RootDeclaration],
+                ["config", OChapbookSymbolKind.Variable],
+            ]);
+        });
+
+        it("should not index escaped spellings of bare names", () => {
+            const header = ":: Passage [script]\n";
+            const passage = "g\\u006Fld; gold;\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                uri: "fake-uri",
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            state.currentPassage = buildPassage({ isScript: true });
+            const parser = uut.getChapbookParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+
+            expect(callbacks.references).to.eql([
+                {
+                    contents: "gold",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(1, 11, 1, 15),
+                    ),
+                    kind: OChapbookSymbolKind.ConditionalReference,
+                },
             ]);
         });
     });
@@ -666,6 +815,7 @@ describe("Chapbook Parser", () => {
                 contents: "var1",
                 location: Location.create("fake-uri", Range.create(2, 1, 2, 5)),
                 kind: OChapbookSymbolKind.VariableSet,
+                opaque: true,
             });
         });
 
@@ -688,6 +838,68 @@ describe("Chapbook Parser", () => {
                 length: 1,
                 tokenType: ETokenType.operator,
                 tokenModifiers: [],
+            });
+        });
+
+        describe("Opaque Assignments", () => {
+            function opaquePaths(vars: string) {
+                const header = ":: Passage\n";
+                const passage = `${vars}\n--\n`;
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                const parser = uut.getChapbookParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+                return callbacks.references
+                    .filter((r) => r.opaque)
+                    .map((r) => r.contents);
+            }
+
+            it("should mark an entry with an opaque value opaque", () => {
+                expect(
+                    opaquePaths("r: fn()\np: list[i]\nm: Math.PI\nx: 5"),
+                ).to.eql(["r", "p", "m"]);
+            });
+
+            it("should record an entry's copies of story state as shape sources", () => {
+                const header = ":: Passage\n";
+                const passage =
+                    "p: player\ns: clone(player.stats)\no: {...base, a: 1}\n--\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                const parser = uut.getChapbookParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+
+                expect(
+                    callbacks.references
+                        .filter((r) => r.shapeSources)
+                        .map((r) => [r.contents, r.shapeSources]),
+                ).to.eql([
+                    ["p", ["player"]],
+                    ["s", ["player.stats"]],
+                    ["o", ["base"]],
+                ]);
+            });
+
+            it("should mark a property entry opaque at the property, not the variable", () => {
+                expect(opaquePaths("a.b: fn()")).to.eql(["a.b"]);
+            });
+
+            it("should mark a conditional entry by its value, not its condition", () => {
+                expect(opaquePaths("r (flag): fn()\ns (fn()): 5")).to.eql([
+                    "r",
+                ]);
+            });
+
+            it("should ignore an entry's self-reference", () => {
+                expect(opaquePaths("inv: inv || {}")).to.eql([]);
             });
         });
     });
@@ -823,6 +1035,41 @@ describe("Chapbook Parser", () => {
                         tokenModifiers: [ETokenModifier.deprecated],
                     });
                 });
+
+                for (const [version, isDeprecated] of [
+                    ["2.0", false],
+                    ["2.2", true],
+                    ["abc", false],
+                ] as const) {
+                    it(`should ${isDeprecated ? "" : "not "}indicate deprecation in the semantic token of a modifier deprecated in 2.1 when the story format version is ${version}`, () => {
+                        const header = ":: Passage\n";
+                        const passage = "[mod1]\nContent\n";
+                        const callbacks = new MockCallbacks();
+                        const state = buildParsingState({
+                            content: header + passage,
+                            callbacks: callbacks,
+                        });
+                        state.storyFormat = {
+                            format: "Chapbook",
+                            formatVersion: version,
+                        };
+                        const modifier = buildModifierInfo({
+                            match: /^mod1/,
+                        });
+                        modifier.deprecated = "2.1";
+                        const parser = uut.getChapbookParser(version, {
+                            allModifiers: () => [modifier],
+                            allInserts: () => [],
+                        });
+
+                        parser?.parsePassageText(passage, header.length, state);
+                        const [mod1Token] = callbacks.tokens;
+
+                        expect(mod1Token.tokenModifiers).to.eql(
+                            isDeprecated ? [ETokenModifier.deprecated] : [],
+                        );
+                    });
+                }
 
                 it("should set semantic tokens for modifiers that take quote marks into account", () => {
                     const header = ":: Passage\n";
@@ -1422,7 +1669,8 @@ describe("Chapbook Parser", () => {
 
                 it("should capture variables in a javascript modifier", () => {
                     const header = ":: Passage\n";
-                    const passage = "Stuff\n\n[javascript]\n  newVar = 1;\n";
+                    const passage =
+                        "Stuff\n\n[javascript]\n  engine.state.set('newVar', 1);\n";
                     const callbacks = new MockCallbacks();
                     const state = buildParsingState({
                         content: header + passage,
@@ -1446,14 +1694,14 @@ describe("Chapbook Parser", () => {
                             contents: "newVar",
                             location: Location.create(
                                 "fake-uri",
-                                Range.create(4, 2, 4, 8),
+                                Range.create(4, 20, 4, 26),
                             ),
                             kind: OChapbookSymbolKind.VariableSet,
                         },
                     ]);
                 });
 
-                it("should capture bare and property assignments as writes in a javascript modifier", () => {
+                it("should capture bare names in a javascript modifier as conditional references", () => {
                     const header = ":: Passage\n";
                     const passage =
                         "Stuff\n\n[javascript]\n  a = 1; b.c = 2;\n";
@@ -1470,9 +1718,8 @@ describe("Chapbook Parser", () => {
                         .map((r) => [r.contents, r.kind]);
 
                     expect(result).to.eql([
-                        ["a", OChapbookSymbolKind.VariableSet],
-                        ["b", OChapbookSymbolKind.Variable],
-                        ["b.c", OChapbookSymbolKind.PropertySet],
+                        ["a", OChapbookSymbolKind.ConditionalReference],
+                        ["b", OChapbookSymbolKind.ConditionalReference],
                     ]);
                 });
 
@@ -1972,6 +2219,41 @@ describe("Chapbook Parser", () => {
                         tokenModifiers: [ETokenModifier.deprecated],
                     });
                 });
+
+                for (const [version, isDeprecated] of [
+                    ["2.0", false],
+                    ["2.2", true],
+                    ["abc", false],
+                ] as const) {
+                    it(`should ${isDeprecated ? "" : "not "}indicate deprecation in the semantic token of an insert deprecated in 2.1 when the story format version is ${version}`, () => {
+                        const header = ":: Passage\n";
+                        const passage = "A function insert: {back soon}.\n";
+                        const callbacks = new MockCallbacks();
+                        const state = buildParsingState({
+                            content: header + passage,
+                            callbacks: callbacks,
+                        });
+                        state.storyFormat = {
+                            format: "Chapbook",
+                            formatVersion: version,
+                        };
+                        const insert = buildInsertInfo({
+                            match: /^back soon/,
+                        });
+                        insert.deprecated = "2.1";
+                        const parser = uut.getChapbookParser(version, {
+                            allModifiers: () => [],
+                            allInserts: () => [insert],
+                        });
+
+                        parser?.parsePassageText(passage, header.length, state);
+                        const [insertToken] = callbacks.tokens;
+
+                        expect(insertToken.tokenModifiers).to.eql(
+                            isDeprecated ? [ETokenModifier.deprecated] : [],
+                        );
+                    });
+                }
 
                 it("should produce semantic tokens for an insert with an empty argument", () => {
                     const header = ":: Passage\n";
@@ -4144,6 +4426,54 @@ describe("Chapbook Parser", () => {
     });
 
     describe("errors", () => {
+        describe("text after an expression", () => {
+            // Errors from parsing a passage after a `:: Passage` header line
+            const errorsFor = (passage: string) => {
+                const header = ":: Passage\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                const parser = uut.getChapbookParser(undefined);
+                parser?.parsePassageText(passage, header.length, state);
+                return callbacks.errors;
+            };
+
+            it("should report text after a vars section value as a syntax error", () => {
+                const errors = errorsFor("x: 1 2\n--\nhi");
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+                expect(errors[0].range).to.eql(Range.create(1, 5, 1, 6));
+            });
+
+            it("should report text after a vars section condition as a syntax error", () => {
+                const errors = errorsFor("x (a b): 1\n--\nhi");
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+                expect(errors[0].range).to.eql(Range.create(1, 5, 1, 6));
+            });
+
+            it("should report text after an insert property value as a syntax error", () => {
+                const errors = errorsFor("{embed passage: 'x' 2}");
+
+                // `2` is at 20-21
+                expect(errors.map((e) => e.range)).to.deep.include(
+                    Range.create(1, 20, 1, 21),
+                );
+            });
+
+            it("should report text after an [if] condition as a syntax error", () => {
+                const errors = errorsFor("[if a b + 1]\nhi");
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Error);
+                expect(errors[0].range).to.eql(Range.create(1, 6, 1, 11));
+            });
+        });
+
         describe("vars section", () => {
             it("should warn on a missing colon", () => {
                 const header = ":: Passage\n";
@@ -4279,6 +4609,35 @@ describe("Chapbook Parser", () => {
                     );
                     expect(result.range).to.eql(Range.create(3, 1, 3, 4));
                 });
+
+                for (const version of ["2.1", "2.2", "abc"]) {
+                    it(`should not error on a modifier added to Chapbook in 2.1 when the story format version is ${version}`, () => {
+                        const header = ":: Passage\n";
+                        const passage = "[mod]\nOther text\n";
+                        const callbacks = new MockCallbacks();
+                        const state = buildParsingState({
+                            content: header + passage,
+                            callbacks: callbacks,
+                        });
+                        state.storyFormat = {
+                            format: "Chapbook",
+                            formatVersion: version,
+                        };
+                        const modifier = buildModifierInfo({
+                            name: "modMe",
+                            match: /^mod/,
+                        });
+                        modifier.since = "2.1";
+                        const parser = uut.getChapbookParser(version, {
+                            allModifiers: () => [modifier],
+                            allInserts: () => [],
+                        });
+
+                        parser?.parsePassageText(passage, header.length, state);
+
+                        expect(callbacks.errors).to.be.empty;
+                    });
+                }
 
                 it("should error on a modifier when the story format's version is later than when the modifier was removed from Chapbook", () => {
                     const header = ":: Passage\n";
@@ -4422,6 +4781,35 @@ describe("Chapbook Parser", () => {
                     );
                     expect(result.range).to.eql(Range.create(3, 11, 3, 20));
                 });
+
+                for (const version of ["2.1", "2.2", "abc"]) {
+                    it(`should not error on an insert added to Chapbook in 2.1 when the story format version is ${version}`, () => {
+                        const header = ":: Passage\n";
+                        const passage = "Let's go: {fn insert}\n";
+                        const callbacks = new MockCallbacks();
+                        const state = buildParsingState({
+                            content: header + passage,
+                            callbacks: callbacks,
+                        });
+                        state.storyFormat = {
+                            format: "Chapbook",
+                            formatVersion: version,
+                        };
+                        const insert = buildInsertInfo({
+                            name: "fn insert",
+                            match: /^fn\s+insert/i,
+                        });
+                        insert.since = "2.1";
+                        const parser = uut.getChapbookParser(version, {
+                            allModifiers: () => [],
+                            allInserts: () => [insert],
+                        });
+
+                        parser?.parsePassageText(passage, header.length, state);
+
+                        expect(callbacks.errors).to.be.empty;
+                    });
+                }
 
                 it("should error on an insert when the story format's version is later than when the insert was removed from Chapbook", () => {
                     const header = ":: Passage\n";
@@ -4795,6 +5183,26 @@ describe("Chapbook Parser", () => {
                         "The current story format version is 2.0, so this extension will be ignored",
                     );
                     expect(result.range).to.eql(Range.create(2, 15, 2, 20));
+                });
+
+                it("should not error on engine extensions if the story format's version isn't a number", () => {
+                    const header = ":: Passage\n";
+                    const passage =
+                        "[javascript]\nengine.extend('2.0.0', true);\n";
+                    const callbacks = new MockCallbacks();
+                    const state = buildParsingState({
+                        content: header + passage,
+                        callbacks: callbacks,
+                    });
+                    state.storyFormat = {
+                        format: "Chapbook",
+                        formatVersion: "abc",
+                    };
+                    const parser = uut.getChapbookParser(undefined);
+
+                    parser?.parsePassageText(passage, header.length, state);
+
+                    expect(callbacks.errors.length).to.equal(0);
                 });
 
                 it("should not warn on engine extensions whose version is greater than and shorter than the story format's version", () => {

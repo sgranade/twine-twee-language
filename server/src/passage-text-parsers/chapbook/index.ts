@@ -5,6 +5,7 @@ import { getDefinitionAt } from "./chapbook-definitions";
 import { generateDiagnostics } from "./chapbook-diagnostics";
 import { generateHover } from "./chapbook-hover";
 import { getReferencesToSymbolAt } from "./chapbook-references";
+import { generateRenames, isRenamableAt } from "./chapbook-renames";
 import { all as allInserts } from "./inserts";
 import { all as allModifiers } from "./modifiers";
 import { ChapbookParserAPI } from "./types";
@@ -35,6 +36,7 @@ export function getChapbookParser(
             generateHover(document, position, deferred, index, api),
         getDefinitionAt: getDefinitionAt,
         getReferencesToSymbolAt: getReferencesToSymbolAt,
-        generateRenamesAt: () => null, // Unneeded -- the default logic works for us
+        isRenamableAt: isRenamableAt,
+        generateRenamesAt: generateRenames,
     };
 }

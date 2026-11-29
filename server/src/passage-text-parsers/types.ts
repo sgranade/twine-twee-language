@@ -5,7 +5,9 @@ import {
     DocumentUri,
     Hover,
     Location,
+    LSPErrorCodes,
     Position,
+    ResponseError,
     TextEdit,
 } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
@@ -14,6 +16,7 @@ import { DiagnosticCode, StoryFormat } from "@tt3/shared";
 import { EmbeddedDocument } from "../embedded-languages";
 import { ParseLevel, ParserCallbacks } from "../parser-types";
 import { Passage, ProjectIndex } from "../project-index";
+import { isIdentifierName } from "../script-analysis";
 import { TokenModifier, TokenType } from "../semantic-tokens";
 
 /**
@@ -28,6 +31,11 @@ export interface ParsingState {
      * Are we to parse passage contents?
      */
     parseLevel: ParseLevel;
+    /**
+     * Is the text being parsed is an entire local `.js` file rather than
+     * a passage?
+     */
+    isWholeFile?: boolean;
     /**
      * What passage are we currently parsing the contents of?
      */
@@ -156,6 +164,23 @@ export interface StoryFormatParser {
         includeDeclaration: boolean,
     ): Location[] | undefined | null;
     /**
+     * Can the symbol at a position be renamed?
+     *
+     * Story formats can define this to rule out symbols they index that
+     * aren't renamable, so another rename provider can handle the position.
+     * If it's not defined, every indexed symbol can be renamed.
+     *
+     * @param documentUri URI to the document with the symbol.
+     * @param position Symbol's position in the document.
+     * @param index Twine project index.
+     * @returns False if the symbol can't be renamed.
+     */
+    isRenamableAt?(
+        documentUri: string,
+        position: Position,
+        index: ProjectIndex,
+    ): boolean;
+    /**
      * Generate renames for a symbol as referenced by its position in a document.
      *
      * Story formats can define this if they need to handle how renames occur, such as
@@ -167,14 +192,47 @@ export interface StoryFormatParser {
      * @param position Reference's position in the document.
      * @param newName Reference's new name.
      * @param index Twine project index.
-     * @returns Edits to perform the rename, or undefined if the rename isn't possible.
+     * @returns Edits to perform the rename, undefined if there's nothing to rename, or an error if the rename would produce a wrong result.
      */
     generateRenamesAt(
         documentUri: string,
         position: Position,
         newName: string,
         index: ProjectIndex,
-    ): { [uri: DocumentUri]: TextEdit[] } | undefined | null;
+    ): { [uri: DocumentUri]: TextEdit[] } | RenameRefusal | undefined | null;
+}
+
+/**
+ * A rename that's refused because there's no correct result.
+ */
+export type RenameRefusal = ResponseError<void>;
+
+/**
+ * Refuse a rename.
+ *
+ * @param message Why the rename was refused (to be shown to the author).
+ */
+export function refuseRename(message: string): RenameRefusal {
+    return new ResponseError(LSPErrorCodes.RequestFailed, message);
+}
+
+/**
+ * Refuse renaming a story property to a name that isn't a JavaScript
+ * identifier.
+ *
+ * @param contents The property's full dotted path.
+ * @param newName New name for the property's last segment.
+ * @returns The refusal, or undefined if the new name is fine.
+ */
+export function refuseInvalidPropertyName(
+    contents: string,
+    newName: string,
+): RenameRefusal | undefined {
+    if (isIdentifierName(newName)) return undefined;
+    const oldName = contents.slice(contents.lastIndexOf(".") + 1);
+    return refuseRename(
+        `Can't rename \`${oldName}\` to \`${newName}\`: \`${newName}\` isn't a valid JavaScript identifier.`,
+    );
 }
 
 /**
@@ -213,6 +271,11 @@ export interface StoryFormatParsingState {
      * story-format built-ins the format wants excluded.
      */
     hostGlobals?: ReadonlySet<string>;
+    /**
+     * The project's story format version, if known, for checks of APIs
+     * that version doesn't have.
+     */
+    formatVersion?: string;
 }
 
 /**
@@ -238,4 +301,42 @@ export function capturePreSemanticTokenFor(
             type,
             modifiers,
         };
+}
+
+/**
+ * Tokenize against a scratch story format state, then capture its semantic tokens in the real one.
+ *
+ * @param storyFormatState Story format parsing state to capture the semantic tokens in.
+ * @param tokenize Tokenizer that captures semantic tokens in the scratch state it's given.
+ * @param relocate Predicate to give each scratch semantic token's text and location in the real state,
+ * or undefined to drop it.
+ * @returns The tokenizer's result.
+ */
+export function tokenizeWithScratchState<T>(
+    storyFormatState: StoryFormatParsingState,
+    tokenize: (scratchState: StoryFormatParsingState) => T,
+    relocate: (
+        token: Readonly<PreSemanticToken>,
+        result: T,
+    ) => { text: string; at: number } | undefined,
+): T {
+    const scratchState: StoryFormatParsingState = {
+        passageTokens: {},
+        hostGlobals: storyFormatState.hostGlobals,
+        formatVersion: storyFormatState.formatVersion,
+    };
+    const result = tokenize(scratchState);
+    for (const t of Object.values(scratchState.passageTokens)) {
+        const relocated = relocate(t, result);
+        if (relocated !== undefined) {
+            capturePreSemanticTokenFor(
+                relocated.text,
+                relocated.at,
+                t.type,
+                t.modifiers,
+                storyFormatState,
+            );
+        }
+    }
+    return result;
 }

@@ -4,32 +4,39 @@ Changes to the extension.
 
 ## Unreleased
 
-Three big changes:
+Four big changes:
 
 - Story build configuration is now handled by a `tt3.config.json` file instead of in extension settings.
+- Story variables in `.js` files are now indexed and renamable.
 - Diagnostics have been extensively re-worked.
-    - The extension now reports JavaScript errors.
-    - It flags variables that (it thinks) have never been defined.
+    - The extension now reports JavaScript errors in Twee files.
+    - It flags story variables that (it thinks) have never been defined.
     - Every diagnostic has a Quick Action to let you disable it for a single passage or globally (through the config file).
 - Passage tag handling has been greatly improved.
     - Tag auto-complete? Yes, please!
-    - Find every reference to a tag or rename a tag the same way you can a passage or variable.
+    - Find every reference to a tag or rename a tag the same way you can a passage or story variable.
 
 ### Added
 
 - `tt3.config.json` to set story build configuration.
-- JavaScript diagnostics (warnings and errors) are now reported.
+- JavaScript files are now parsed and story variables within them indexed so you can find and rename them.
+- JavaScript diagnostics (warnings and errors) in Twee files are now reported.
 - Diagnostics can now be disabled in a passage by adding `tt3-disable` followed by comma-separated list of diagnostics to the passage's tags: `[tt3-disable <diagnostic-code-1>,<diagnostic-code-2>]`.
 - Added Quick Fix actions for disabling diagnostics for a passage or globally.
-- You can now search for and rename passage tags the same way you can passages and variables.
+- You can now search for and rename passage tags the same way you can passages and story variables.
 - Passage tags now auto-complete.
-- Variables and properties that haven't been defined now create a warning across both story format code (Chapbook/SugarCube) and JavaScript sections.
+- Story variables and properties that haven't been defined now create a warning across both story format code (Chapbook/SugarCube) and JavaScript sections.
 - Now auto-completes object properties from expressions like `var['prop'] = { prop1: 2 }`.
+- Go to definition now works on properties of story variables like `{player.hp}` or `$player.hp`.
 - When building a story, duplicated passages are replaced by the final defined version of those passages and a warning raised.
-- SugarCube: Variables and properties in script passages and `<<script>>` macros are now properly indexed, including `State.variables.var` and `state.temporary.temp` variables.
-- SugarCube: Special variables `_args` and `_contents` now produce warnings if used outside of `<<widget>>` macros.
+- SugarCube: Story variables and properties in script passages and `<<script>>` macros are now properly indexed, including `State.variables.var` and `state.temporary.temp` variables.
+- SugarCube: Warns if a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
+- SugarCube: Warns on use of deprecated API methods, property reads, task objects (like `prerender`), and `Config` settings.
+- SugarCube: Special story variables `_args` and `_contents` now produce warnings if used outside of `<<widget>>` macros.
+- SugarCube: Reports if you use API functions or object methods that don't yet exist in your version of SugarCube.
 - SugarCube: Macros inside link setters (such as `[[passage][<<set $var to 1>>]]`) now generate a warning about them not being evaluated.
-- Chapbook: Added parsing variables and properties in script passages and `[JavaScript]` modifier blocks, including variables set in calls to `engine.state.set()`.
+- Chapbook: Story variables and properties in script passages and `[JavaScript]` modifier blocks are now properly indexed, including those set in calls to `engine.state.set()`.
+- Chapbook: Warns if an insert, var section, or `[Javascript]` block uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since Chapbook doesn't expose those variables.
 
 ### Removed
 
@@ -45,11 +52,20 @@ Three big changes:
 - When running a game in VS Code, error modals are now shown in VS Code instead of being silently swallowed.
 - Deconflicted language scope names with T3LT. (issue #10)
 - Renaming or deleting files now properly updates all diagnostics.
+- Typing a new story format or version in `StoryData` no longer triggers a download prompt and reindex for every intermediate value.
+- Changing only the capitalization of a story format's name (e.g. `Sugarcube` to `SugarCube`) no longer re-downloads or reindexes.
+- Extraneous text after an expression now raises an error.
+- Checks for deprecated and not-yet-available functions/macros/inserts now works properly.
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.
-- SugarCube: Now includes variables and properties only assigned to in e.g. `<<set>>` macros in completions.
-- SugarCube: No longer incorrectly indexes apparent variables in non-data HTML attributes.
+- SugarCube: Now includes story variables and properties only assigned to in e.g. `<<set>>` macros in completions.
+- SugarCube: No longer incorrectly indexes apparent story variables in non-data HTML attributes.
 - SugarCube: Now correctly places the end of diagnostic squiggles on TwineScript expressions.
+- SugarCube: Now indexes variables and expressions used in passage parameters (e.g. `<<goto $q>>`).
+- SugarCube: Now properly handles `;`-separated expressions in TwineScript where legal.
+- SugarCube: Now properly indexes image links.
+- SugarCube: Now properly handles comma-separated lists in `<<unset>>`.
+- SugarCube: The `<<choice>>` macro is now named "choice" and not "actions", whoops.
 
 ## [1.1.5] - 2026 04 12
 

@@ -1,5 +1,5 @@
 import { ProjSymbol, TwineSymbolKind } from "../../project-index";
-import { versionCompare } from "../../utilities";
+import { isVersionAtLeast, isVersionBefore } from "../../utilities";
 import type { StoryFormatParsingState, ParsingState } from "../types";
 import { Token } from "../../types";
 
@@ -147,17 +147,15 @@ export namespace ChapbookFunctionInfo {
         info: ChapbookFunctionInfo,
         version: string,
     ): boolean {
-        try {
-            if (info.since === undefined) return true;
-            if (info.removed === undefined)
-                return versionCompare(version, info.since) >= 0;
-            return (
-                versionCompare(version, info.since) >= 0 &&
-                versionCompare(version, info.removed) < 0
-            );
-        } catch {
-            return true; // If the version is broken, just assume it's available
-        }
+        // If the version's broken, just assume it's available
+        if (info.since === undefined) return true;
+        return (
+            !isVersionBefore(version, info.since) &&
+            !(
+                info.removed !== undefined &&
+                isVersionAtLeast(version, info.removed)
+            )
+        );
     }
     /**
      * Is a function deprecated in a given Chapbook version?
@@ -170,12 +168,11 @@ export namespace ChapbookFunctionInfo {
         info: ChapbookFunctionInfo,
         version: string,
     ): boolean {
-        if (info.deprecated === undefined) return false;
-        try {
-            return versionCompare(version, info.deprecated) >= 0;
-        } catch {
-            return false; // If the version is broken, just assume it's not deprecated
-        }
+        // If the version is broken, just assume it's not deprecated
+        return (
+            info.deprecated !== undefined &&
+            isVersionAtLeast(version, info.deprecated)
+        );
     }
 }
 
@@ -193,9 +190,20 @@ export const OChapbookSymbolKind = {
     VariableSet: TwineSymbolKind._end + 6,
     Property: TwineSymbolKind._end + 7,
     PropertySet: TwineSymbolKind._end + 8,
+    ConditionalReference: TwineSymbolKind._end + 9, // Bare name in script code that might be a reference
+    RootDeclaration: TwineSymbolKind._end + 10, // Root-level declaration in a story sript file or `script` passage
+    GlobalExport: TwineSymbolKind._end + 11, // e.g. `window.<name>` writes in JavaScript
 };
 export type ChapbookSymbolKind =
     (typeof OChapbookSymbolKind)[keyof typeof OChapbookSymbolKind];
+
+/**
+ * Kinds for names in script code that are never story variables.
+ */
+export const nonVariableScriptKinds: readonly number[] = [
+    OChapbookSymbolKind.RootDeclaration,
+    OChapbookSymbolKind.GlobalExport,
+];
 
 /**
  * A Chapbook symbol, which corresponds to a modifier, insert, or variable.
