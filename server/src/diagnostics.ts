@@ -196,6 +196,9 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
         severity: DiagnosticSeverity.Warning,
         tags: [DiagnosticTag.Deprecated],
     },
+    [DiagnosticCodes.SugarCubeDeprecatedApiRemoved]: {
+        message: "This can't be read in this version of SugarCube",
+    },
     [DiagnosticCodes.SugarCubeDeprecatedSpecialPassage]: {
         message:
             "This special passage is deprecated in this version of SugarCube",

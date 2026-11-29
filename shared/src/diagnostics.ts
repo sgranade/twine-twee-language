@@ -51,6 +51,7 @@ export const DiagnosticCodes = {
     // SugarCube
     SugarCubeApiNotAvailable: "api-not-available",
     SugarCubeDeprecatedApi: "deprecated-api",
+    SugarCubeDeprecatedApiRemoved: "deprecated-api-removed",
     SugarCubeDeprecatedSpecialPassage: "deprecated-special-passage",
     SugarCubeDeprecatedTag: "deprecated-tag",
     SugarCubeEitherDataPassageOrHref: "either-data-passage-or-href",

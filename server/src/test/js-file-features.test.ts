@@ -1025,6 +1025,18 @@ describe(".js File Story Variable References", () => {
             ).to.eql([["deprecated-api", "title", [DiagnosticTag.Deprecated]]]);
         });
 
+        it("should report an assignment to a deprecated Config setting in a .js file", () => {
+            const { index, script } = build("Config.saves.slots = 4;\n", "", {
+                formatVersion: "2.37.0",
+            });
+
+            expect(
+                index
+                    .getParseErrors(script.uri)
+                    .map((d) => [d.code, script.getText(d.range), d.tags]),
+            ).to.eql([["deprecated-api", "slots", [DiagnosticTag.Deprecated]]]);
+        });
+
         it("should report a built-in method used through SugarCube that isn't exported in a .js file", () => {
             const { index, script } = build(
                 'SugarCube.Template.add("t", f);\n',

@@ -970,14 +970,6 @@ describe("SugarCube Deprecated API Calls", () => {
         ).to.eql([]);
     });
 
-    it("should not report Config rows yet", () => {
-        expect(
-            extract("Config.saves.slots = 4;", {
-                formatVersion: "2.37.0",
-            }).diagnostics,
-        ).to.eql([]);
-    });
-
     for (const formatVersion of [undefined, "two.thirty-seven"]) {
         it(`should not report anything with a format version of ${formatVersion}`, () => {
             expect(
@@ -1092,6 +1084,104 @@ describe("SugarCube deprecated properties and task objects", () => {
             expect(
                 extract("Story.title; prerender.x = f;", { formatVersion })
                     .diagnostics,
+            ).to.eql([]);
+        });
+    }
+});
+
+describe("SugarCube Deprecated Config Settings", () => {
+    it("should report an assignment to Config.saves.slots at 2.37.0 on the setting name, naming the replacement", () => {
+        expect(
+            extract("Config.saves.slots = 4;", { formatVersion: "2.37.0" })
+                .diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "slots",
+                "`Config.saves.slots` is deprecated as of SugarCube version 2.37.0; use `Config.saves.maxSlotSaves` instead",
+            ],
+        ]);
+    });
+
+    it("should report a read and a compound assignment of Config.saves.slots at 2.37.0 as removed", () => {
+        const removed = [
+            "deprecated-api-removed",
+            "slots",
+            "`Config.saves.slots` can't be read as of SugarCube version 2.37.0; use `Config.saves.maxSlotSaves` instead",
+        ];
+        expect(
+            extract("const n = Config.saves.slots; Config.saves.slots += 1;", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([removed, removed]);
+    });
+
+    it("should report deleting a throwing setting as deprecated, not removed", () => {
+        expect(
+            extract("delete Config.saves.slots;", {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api", "slots"]]);
+    });
+
+    it("should report a read of a setting that doesn't throw as deprecated, not removed", () => {
+        expect(
+            extract("const a = Config.saves.autoload;", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "autoload",
+                "`Config.saves.autoload` is deprecated as of SugarCube version 2.37.0",
+            ],
+        ]);
+    });
+
+    it("should report a feature-detection read of a throwing setting as removed", () => {
+        expect(
+            extract("if (Config.saves.onLoad) {}", {
+                formatVersion: "2.36.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api-removed", "onLoad"]]);
+    });
+
+    it("should report an assignment to Config.saves.onLoad at 2.36.0 but not 2.35.0", () => {
+        expect(
+            extract("Config.saves.onLoad = f;", { formatVersion: "2.36.0" })
+                .diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "onLoad",
+                "`Config.saves.onLoad` is deprecated as of SugarCube version 2.36.0; use the `Save.onLoad` API instead",
+            ],
+        ]);
+        expect(
+            extract("Config.saves.onLoad = f;", { formatVersion: "2.35.0" })
+                .diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should report a setting through SugarCube but not on a local Config binding", () => {
+        expect(
+            extract("SugarCube.Config.saves.slots = 4;", {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api", "slots"]]);
+        expect(
+            extract("const Config = { saves: {} }; Config.saves.slots = 4;", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    for (const formatVersion of [undefined, "two.thirty-seven"]) {
+        it(`should not report settings with a format version of ${formatVersion}`, () => {
+            expect(
+                extract("Config.saves.slots = 4; Config.saves.slots;", {
+                    formatVersion,
+                }).diagnostics,
             ).to.eql([]);
         });
     }

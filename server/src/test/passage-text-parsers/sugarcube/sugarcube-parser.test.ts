@@ -5652,6 +5652,44 @@ describe("SugarCube Parser", () => {
                 );
                 expect(errors[0].range).to.eql(Range.create(1, 14, 1, 19));
             });
+
+            it("should warn on an assignment to a deprecated Config setting in a <<set>> macro, on the setting name", () => {
+                const errors = errorsFor(
+                    "<<set Config.saves.slots to 4>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api");
+                expect(errors[0].tags).to.eql([DiagnosticTag.Deprecated]);
+                expect(errors[0].range).to.eql(Range.create(1, 19, 1, 24));
+            });
+
+            it("should warn on an assignment to a deprecated Config setting in a <<run>> macro", () => {
+                const errors = errorsFor(
+                    "<<run Config.saves.slots = 4>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.map((e) => e.code)).to.eql(["deprecated-api"]);
+                expect(errors[0].range).to.eql(Range.create(1, 19, 1, 24));
+            });
+
+            it("should error on a read of a throwing Config setting in a <<print>> macro, untagged", () => {
+                const errors = errorsFor(
+                    "<<print Config.saves.slots>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api-removed");
+                expect(errors[0].severity).to.equal(DiagnosticSeverity.Error);
+                expect(errors[0].tags).to.be.undefined;
+                expect(errors[0].message).to.equal(
+                    "`Config.saves.slots` can't be read as of SugarCube version 2.37.0; use `Config.saves.maxSlotSaves` instead",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 21, 1, 26));
+            });
         });
 
         describe("Setting methods newer than the format version in TwineScript", () => {

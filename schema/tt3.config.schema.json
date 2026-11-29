@@ -93,6 +93,7 @@
                             "bad-argument",
                             "chapbook-variable-shadowed-by-browser",
                             "deprecated-api",
+                            "deprecated-api-removed",
                             "deprecated-special-passage",
                             "deprecated-tag",
                             "either-data-passage-or-href",

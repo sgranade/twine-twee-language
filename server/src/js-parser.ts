@@ -440,7 +440,7 @@ type IdentifierRole = "declaration" | "reference" | "neither";
  * @param ancestors Node's ancestors, ending with the node.
  * @returns The node's parent, or undefined if it has none.
  */
-function parentOf(ancestors: acorn.Node[]): acorn.AnyNode | undefined {
+export function parentOf(ancestors: acorn.Node[]): acorn.AnyNode | undefined {
     return ancestors[ancestors.length - 2] as acorn.AnyNode | undefined;
 }
 
