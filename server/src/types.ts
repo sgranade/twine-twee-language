@@ -18,6 +18,16 @@ export interface TwineDiagnostic extends Diagnostic {
 }
 
 /**
+ * A fix for a diagnostic which replaces the text from `start`
+ * to `end` with `newText`.
+ */
+export interface DiagnosticFix {
+    start: number;
+    end: number;
+    newText: string;
+}
+
+/**
  * Token: an identifier and its zero-based index into the containing document.
  */
 export interface Token {

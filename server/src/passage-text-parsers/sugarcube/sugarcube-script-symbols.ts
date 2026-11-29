@@ -674,12 +674,14 @@ function findDeprecatedApiUses(
 
     // Report a use of `path` if it's an API of the given kind that the format
     // version has deprecated.  A read of a setting that throws on read is
-    // reported as removed.
+    // reported as removed. If the API has a drop-in replacement and `fixStart`
+    // is given, the diagnostic gets a fix that replaces the text from
+    // `fixStart` through `name` with it.
     const report = (
         path: string,
         kind: DeprecatedApiKind,
         name: StaticName,
-        read = false,
+        { read = false, fixStart }: { read?: boolean; fixStart?: number } = {},
     ): void => {
         const deprecated = deprecatedApis.get(path);
         if (
@@ -699,20 +701,66 @@ function findDeprecatedApiUses(
             message: `\`${path}\` ${status} as of SugarCube version ${deprecated.since}${replacement}`,
             text: name.name,
             at: name.start,
+            ...(deprecated.dropIn !== undefined && fixStart !== undefined
+                ? {
+                      fix: {
+                          start: fixStart,
+                          end: name.start + name.name.length,
+                          newText: deprecated.dropIn,
+                      },
+                  }
+                : {}),
         });
     };
 
+    // Start of the part of a member path that a drop-in fix replaces (unless
+    // a member in it is computed or optional). The part is the last `segments`
+    // names (the path from the root name on). If `includeWindow` is true,
+    // it also takes in a `window.` before the root (thanks, `window.JSON`).
+    const fixStartOf = (
+        node: acorn.MemberExpression,
+        segments: number,
+        includeWindow: boolean,
+    ): number | undefined => {
+        let current: acorn.Node = node;
+        for (let i = 1; i < segments; i++) {
+            const member = current as acorn.MemberExpression;
+            if (member.computed || member.optional) return undefined;
+            current = member.object;
+        }
+        if (current.type === "Identifier") return current.start;
+        // The root is read from `SugarCube` or `window`
+        const root = current as acorn.MemberExpression;
+        if (root.computed) return undefined;
+        if (!includeWindow) return root.property.start;
+        return root.optional ? undefined : root.start;
+    };
+
     // The path named by a member expression if it's rooted at a SugarCube global
-    // or at `JSON`, plus its final name
+    // or at `JSON`, plus its final name & the start replaced by a drop-in fix
+    // (assuming such a fix exists)
     const memberPath = (
         node: acorn.MemberExpression,
-    ): { path: string; name: StaticName } | undefined => {
+    ):
+        | { path: string; name: StaticName; fixStart: number | undefined }
+        | undefined => {
         const name = memberName(node);
         if (!name) return undefined;
-        const path = isWindowGlobal(node.object, "JSON")
-            ? `JSON.${name.name}`
-            : sugarCubeApiChain(node)?.names.join(".");
-        return path ? { path, name } : undefined;
+        if (isWindowGlobal(node.object, "JSON")) {
+            return {
+                path: `JSON.${name.name}`,
+                name,
+                fixStart: fixStartOf(node, 2, true),
+            };
+        }
+        const names = sugarCubeApiChain(node)?.names;
+        return names
+            ? {
+                  path: names.join("."),
+                  name,
+                  fixStart: fixStartOf(node, names.length, false),
+              }
+            : undefined;
     };
 
     // Is a member expression read? Only the target of a plain assignment
@@ -737,12 +785,26 @@ function findDeprecatedApiUses(
         if (node.type === "CallExpression") {
             if (node.callee.type !== "MemberExpression") return;
             const use = memberPath(node.callee);
-            if (use) report(use.path, "method", use.name);
+            if (use)
+                report(use.path, "method", use.name, {
+                    fixStart: use.fixStart,
+                });
         } else if (node.type === "MemberExpression") {
             const use = memberPath(node);
             if (!use) return;
-            report(use.path, "property", use.name);
-            report(use.path, "config", use.name, isRead(node, ancestors));
+            report(use.path, "property", use.name, {
+                fixStart: use.fixStart,
+            });
+            // A setting's replacement is drop-in only for an assignment
+            const read = isRead(node, ancestors);
+            const parent = parentOf(ancestors);
+            const deleted =
+                parent?.type === "UnaryExpression" &&
+                parent.operator === "delete";
+            report(use.path, "config", use.name, {
+                read,
+                fixStart: read || deleted ? undefined : use.fixStart,
+            });
         } else if (node.type === "Identifier") {
             if (isUnbound(node)) report(node.name, "task-object", node);
         }

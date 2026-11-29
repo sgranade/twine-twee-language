@@ -1,5 +1,5 @@
-import { expect } from "chai";
 import "mocha";
+import { expect } from "chai";
 import { Diagnostic, Position, Range, TextEdit } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
@@ -7,7 +7,7 @@ import { DiagnosticCodes } from "@tt3/shared";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
 import { ParseLevel } from "../parser-types";
 import { Index } from "../project-index";
-import { buildPassage, buildTag } from "./builders";
+import { buildDocument } from "./builders";
 
 import * as uut from "../code-actions";
 
@@ -22,7 +22,7 @@ describe("Code Actions", () => {
         source = "Twine",
     ) {
         const index = new Index();
-        const tw = TextDocument.create("file:///story.tw", "twee3", 1, text);
+        const tw = buildDocument({ content: text });
         updateProjectIndex(tw, ParseLevel.Full, index);
         const diagnostic = Diagnostic.create(
             Range.create(1, 0, 1, 4),
@@ -112,12 +112,10 @@ describe("Code Actions", () => {
 
         it("should offer no actions for a diagnostic in a story script file", () => {
             const index = new Index();
-            const script = TextDocument.create(
-                "file:///s.js",
-                "javascript",
-                1,
-                "State.variables.gold = 2;\n",
-            );
+            const script = buildDocument({
+                languageId: "javascript",
+                content: "State.variables.gold = 2;",
+            });
             updateScriptFileIndex(
                 script,
                 "story-script",
@@ -140,6 +138,113 @@ describe("Code Actions", () => {
             );
 
             expect(result).to.be.empty;
+        });
+    });
+
+    describe("Deprecated API Fixes", () => {
+        const storyData =
+            ':: StoryData\n{"ifid": "x", "format": "SugarCube", "format-version": "2.37.0"}\n\n';
+
+        // Code actions for each deprecated-api diagnostic a document gets,
+        // with the text a "Replace with" action's edit produces, if any
+        function fixesFor(doc: TextDocument, index: Index) {
+            return index
+                .getParseErrors(doc.uri)
+                .filter(
+                    (d) => d.code === DiagnosticCodes.SugarCubeDeprecatedApi,
+                )
+                .map((d) => {
+                    const actions = uut.getCodeActionsAt(
+                        doc.uri,
+                        d.range.start,
+                        [d],
+                        index,
+                    );
+                    const replace = actions.find((a) =>
+                        a.title.startsWith("Replace with"),
+                    );
+                    const edits = replace?.edit?.changes?.[doc.uri];
+                    return {
+                        titles: actions.map((a) => a.title),
+                        fixed: edits
+                            ? TextDocument.applyEdits(doc, edits)
+                            : undefined,
+                    };
+                });
+        }
+
+        function fixesInTwee(passageText: string) {
+            const index = new Index();
+            const tw = buildDocument({
+                content: `${storyData}:: Start\n${passageText}\n`,
+            });
+            // Index twice so the passage is parsed with the story format
+            updateProjectIndex(tw, ParseLevel.Full, index);
+            updateProjectIndex(tw, ParseLevel.Full, index);
+            return fixesFor(tw, index);
+        }
+
+        it("should offer a replacement alongside the disable action in a passage", () => {
+            const result = fixesInTwee("<<run Save.slots.save(0)>>");
+
+            expect(result.map((r) => r.titles)).to.eql([
+                [
+                    "Replace with `Save.browser.slot.save`",
+                    "Disable deprecated-api for this passage",
+                ],
+            ]);
+        });
+
+        it("should replace the deprecated path in a passage", () => {
+            const result = fixesInTwee("<<run Save.slots.save(0)>>");
+
+            expect(result.map((r) => r.fixed)).to.eql([
+                `${storyData}:: Start\n<<run Save.browser.slot.save(0)>>\n`,
+            ]);
+        });
+
+        it("should replace the deprecated path after desugared text", () => {
+            const result = fixesInTwee(
+                "<<set $x to $y and Save.slots.save(0)>>",
+            );
+
+            expect(result.map((r) => r.fixed)).to.eql([
+                `${storyData}:: Start\n<<set $x to $y and Save.browser.slot.save(0)>>\n`,
+            ]);
+        });
+
+        it("should offer only the disable action for a deprecated API with no drop-in", () => {
+            const result = fixesInTwee("<<run Save.slots.load(0)>>");
+
+            expect(result.map((r) => r.titles)).to.eql([
+                ["Disable deprecated-api for this passage"],
+            ]);
+        });
+
+        it("should replace the deprecated path in a story script file", () => {
+            const index = new Index();
+            const tw = buildDocument({
+                content: `${storyData}:: Start\nHi\n`,
+            });
+            const script = buildDocument({
+                uri: "file:///s.js",
+                languageId: "javascript",
+                content: "Save.slots.save(1);",
+            });
+            updateProjectIndex(tw, ParseLevel.Full, index);
+            updateScriptFileIndex(
+                script,
+                "story-script",
+                ParseLevel.Full,
+                index,
+            );
+
+            expect(fixesFor(script, index)).to.eql([
+                {
+                    titles: ["Replace with `Save.browser.slot.save`"],
+                    fixed: "Save.browser.slot.save(1);",
+                },
+            ]);
         });
     });
 });

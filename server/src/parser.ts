@@ -35,7 +35,7 @@ import {
     TwineSymbolKind,
 } from "./project-index";
 import { ETokenType, TokenModifier, TokenType } from "./semantic-tokens";
-import { Label, Token, TwineDiagnostic } from "./types";
+import { Label, DiagnosticFix, Token, TwineDiagnostic } from "./types";
 import {
     nextLineIndex,
     pairwise,
@@ -132,6 +132,7 @@ export function logRawDiagnostic(
  * @param end End location in the text of the diagnostic message.
  * @param state Parsing state.
  * @param message Diagnostic message to override the default message associated with the code.
+ * @param fix Quick fix for the diagnostic.
  */
 export function logDiagnostic(
     code: DiagnosticCode,
@@ -139,9 +140,10 @@ export function logDiagnostic(
     end: number,
     state: ParsingState,
     message?: string,
+    fix?: DiagnosticFix,
 ): void {
     logRawDiagnostic(
-        createDiagnostic(code, start, end, state.textDocument, message),
+        createDiagnostic(code, start, end, state.textDocument, message, fix),
         state,
     );
 }

@@ -33,7 +33,7 @@ import {
     StaticName,
 } from "./script-analysis";
 import { ETokenType, TokenModifier, TokenType } from "./semantic-tokens";
-import { Label } from "./types";
+import { Label, DiagnosticFix } from "./types";
 
 /**
  * Conversion from Javascript typeof string to semantic token type.
@@ -149,6 +149,7 @@ export interface TokenizedJSDiagnostic {
     message: string;
     start: number;
     end: number;
+    fix?: DiagnosticFix;
 }
 
 /**
@@ -205,6 +206,7 @@ export interface ScriptDiagnosticOccurrence {
     message: string;
     text: string;
     at: number;
+    fix?: DiagnosticFix;
 }
 
 /**
@@ -2111,6 +2113,15 @@ export function tokenizeJavaScript(
                 message: d.message,
                 start: offset + d.at,
                 end: offset + d.at + d.text.length,
+                ...(d.fix
+                    ? {
+                          fix: {
+                              start: offset + d.fix.start,
+                              end: offset + d.fix.end,
+                              newText: d.fix.newText,
+                          },
+                      }
+                    : {}),
             }));
         }
     }

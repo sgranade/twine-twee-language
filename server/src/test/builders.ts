@@ -10,7 +10,7 @@ import { SemanticToken } from "../semantic-tokens";
 import { Label } from "../types";
 
 export function buildDocument({
-    uri = "fake-uri",
+    uri = "file:///story.tw",
     languageId = "twee3",
     version = 1,
     content = "",

@@ -459,16 +459,20 @@ export function tokenizeTwineScript(
         jsTokens.error.start = offset + sugaredStart;
         jsTokens.error.end = offset + sugaredEnd;
     }
+    const sugared = (position: number) =>
+        offset +
+        getSugaredPositionAndNewText(position, positionMapping).sugaredPosition;
     // Diagnostics cover names that desugaring doesn't change, so only their
-    // start needs mapping
+    // start needs mapping; fixes, however, can cover a whole member path, so
+    // have to have both endpoints massaged
     for (const diagnostic of jsTokens.diagnostics ?? []) {
-        const { sugaredPosition } = getSugaredPositionAndNewText(
-            diagnostic.start,
-            positionMapping,
-        );
-        diagnostic.end =
-            offset + sugaredPosition + diagnostic.end - diagnostic.start;
-        diagnostic.start = offset + sugaredPosition;
+        const start = sugared(diagnostic.start);
+        diagnostic.end = start + diagnostic.end - diagnostic.start;
+        diagnostic.start = start;
+        if (diagnostic.fix) {
+            diagnostic.fix.start = sugared(diagnostic.fix.start);
+            diagnostic.fix.end = sugared(diagnostic.fix.end);
+        }
     }
 
     return jsTokens;

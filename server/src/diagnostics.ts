@@ -4,6 +4,7 @@ import {
     DiagnosticTag,
     Location,
     Range,
+    TextEdit,
 } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
@@ -15,7 +16,15 @@ import {
     TwineDiagnosticSource,
 } from "@tt3/shared";
 import type { ProjectIndex, References } from "./project-index";
-import { Label, TwineDiagnostic } from "./types";
+import { Label, DiagnosticFix, TwineDiagnostic } from "./types";
+
+/**
+ * What a diagnostic carries in its `data` field.
+ */
+export interface DiagnosticData {
+    /** Edit that fixes the diagnostic. */
+    fix: TextEdit;
+}
 
 /**
  * Metadata for diagnostic.
@@ -378,6 +387,7 @@ export function disabledDiagnosticsFromPassageTagLabels(
  * @param end End location in the text of the diagnostic message.
  * @param textDocument Document to which the diagnostic applies.
  * @param message Diagnostic message to override the default message associated with the code.
+ * @param fix Quick fix for the diagnostic, if it has one.
  */
 export function createDiagnostic(
     code: DiagnosticCode,
@@ -385,8 +395,9 @@ export function createDiagnostic(
     end: number,
     textDocument: TextDocument,
     message?: string,
+    fix?: DiagnosticFix,
 ): TwineDiagnostic {
-    return createDiagnosticFromRange(
+    const diagnostic = createDiagnosticFromRange(
         code,
         {
             start: textDocument.positionAt(start),
@@ -394,6 +405,19 @@ export function createDiagnostic(
         },
         message,
     );
+    if (fix) {
+        const data: DiagnosticData = {
+            fix: TextEdit.replace(
+                Range.create(
+                    textDocument.positionAt(fix.start),
+                    textDocument.positionAt(fix.end),
+                ),
+                fix.newText,
+            ),
+        };
+        diagnostic.data = data;
+    }
+    return diagnostic;
 }
 
 /**
@@ -419,6 +443,17 @@ export function createDiagnosticFromRange(
     if (tags) diagnostic.tags = [...tags];
 
     return diagnostic;
+}
+
+/**
+ * Get the edit that fixes a diagnostic.
+ *
+ * @param diagnostic Diagnostic.
+ * @returns The edit, or undefined if there's none.
+ */
+export function diagnosticFix(diagnostic: Diagnostic): TextEdit | undefined {
+    const fix = (diagnostic.data as Partial<DiagnosticData> | undefined)?.fix;
+    return TextEdit.is(fix) ? fix : undefined;
 }
 
 /**

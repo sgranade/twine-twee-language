@@ -36,6 +36,14 @@ function extract(
             text.slice(d.start, d.end),
             d.message,
         ]),
+        // Text each diagnostic's fix produces, or undefined if it has none
+        fixed: (result.diagnostics ?? []).map((d) =>
+            d.fix
+                ? text.slice(0, d.fix.start) +
+                  d.fix.newText +
+                  text.slice(d.fix.end)
+                : undefined,
+        ),
         vars: result.variables.map((v) => [
             v.contents,
             text.slice(
@@ -1183,6 +1191,77 @@ describe("SugarCube Deprecated Config Settings", () => {
                     formatVersion,
                 }).diagnostics,
             ).to.eql([]);
+        });
+    }
+});
+
+describe("SugarCube Deprecated API Quick Fixes", () => {
+    const fixed = (text: string) =>
+        extract(text, { formatVersion: "2.37.0" }).fixed;
+
+    it("should fix a drop-in method call by replacing its path", () => {
+        expect(fixed("Save.slots.save(1);")).to.eql([
+            "Save.browser.slot.save(1);",
+        ]);
+    });
+
+    const fixes: [string, string][] = [
+        ["Story.title;", "Story.name;"],
+        ["UIBar.update();", "UI.update();"],
+        ["Save.slots.length;", "Save.browser.slot.size;"],
+        ["Config.saves.slots = 4;", "Config.saves.maxSlotSaves = 4;"],
+        [
+            "Config.macros.ifAssignmentError = true;",
+            "Config.enableOptionalDebugging = true;",
+        ],
+        [
+            "SugarCube.Save.slots.save(1);",
+            "SugarCube.Save.browser.slot.save(1);",
+        ],
+        [
+            "window.SugarCube.Save.slots.save(1);",
+            "window.SugarCube.Save.browser.slot.save(1);",
+        ],
+        [
+            "SugarCube?.Save.slots.save(1);",
+            "SugarCube?.Save.browser.slot.save(1);",
+        ],
+        ["Save.slots.save?.(1);", "Save.browser.slot.save?.(1);"],
+        ['JSON.reviveWrapper("c", d);', 'Serial.createReviver("c", d);'],
+        ['window.JSON.reviveWrapper("c", d);', 'Serial.createReviver("c", d);'],
+    ];
+    for (const [text, expected] of fixes) {
+        it(`should fix \`${text}\` to \`${expected}\``, () => {
+            expect(fixed(text)).to.eql([expected]);
+        });
+    }
+
+    for (const text of [
+        'Story.lookup("tags", "x");',
+        "Save.slots.load(0);",
+        "Save.autosave.has();",
+        "UI.jumpto();",
+        "prerender.x = f;",
+        "const n = Config.saves.slots;",
+        "Config.saves.slots += 1;",
+        "Config.saves.slots ??= 4;",
+        "delete Config.saves.slots;",
+        'Save["slots"].save(1);',
+        'Save.slots["save"](1);',
+        'SugarCube["Save"].slots.save(1);',
+        "Save?.slots.save(1);",
+        "SugarCube.Save?.slots.save(1);",
+        'JSON?.reviveWrapper("c", d);',
+        'window?.JSON.reviveWrapper("c", d);',
+        'window["JSON"].reviveWrapper("c", d);',
+    ]) {
+        it(`should offer no fix for \`${text}\``, () => {
+            // No arrange
+
+            const result = extract(text, { formatVersion: "2.37.0" });
+
+            expect(result.diagnostics).to.have.length(1);
+            expect(result.fixed).to.eql([undefined]);
         });
     }
 });

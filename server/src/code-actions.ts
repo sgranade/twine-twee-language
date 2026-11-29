@@ -7,6 +7,7 @@ import {
 } from "vscode-languageserver";
 
 import { DisableDiagnosticTag, isTwineDiagnostic } from "@tt3/shared";
+import { diagnosticFix } from "./diagnostics";
 import { Passage, ProjectIndex } from "./project-index";
 import { Label } from "./types";
 
@@ -88,6 +89,32 @@ function generateCodeActions(
 }
 
 /**
+ * Generate actions that apply fixes from diagnostics.
+ * @param uri Document URI.
+ * @param diagnostics Diagnostics.
+ * @returns Code actions.
+ */
+function generateFixActions(
+    uri: string,
+    diagnostics: Diagnostic[],
+): CodeAction[] {
+    const actions: CodeAction[] = [];
+    for (const d of diagnostics) {
+        if (!isTwineDiagnostic(d)) continue;
+        const fix = diagnosticFix(d);
+        if (fix === undefined) continue;
+        const action = CodeAction.create(
+            `Replace with \`${fix.newText}\``,
+            { changes: { [uri]: [fix] } },
+            CodeActionKind.QuickFix,
+        );
+        action.diagnostics = [d];
+        actions.push(action);
+    }
+    return actions;
+}
+
+/**
  * Generate code actions for diagnostics at a position in a document.
  *
  * @param uri Document URI.
@@ -102,9 +129,10 @@ export function getCodeActionsAt(
     diagnostics: Diagnostic[],
     projectIndex: ProjectIndex,
 ): CodeAction[] {
+    const actions = generateFixActions(uri, diagnostics);
     const passage = projectIndex.getPassageAt(uri, position);
-    if (passage === undefined) {
-        return [];
+    if (passage !== undefined) {
+        actions.push(...generateCodeActions(uri, passage, diagnostics));
     }
-    return generateCodeActions(uri, passage, diagnostics);
+    return actions;
 }
