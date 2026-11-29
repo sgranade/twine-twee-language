@@ -29,7 +29,7 @@ import {
     StaticName,
 } from "../../script-analysis";
 import { isVersionAtLeast, isVersionBefore } from "../../utilities";
-import { deprecatedApis } from "./sugarcube-deprecations";
+import { DeprecatedApiKind, deprecatedApis } from "./sugarcube-deprecations";
 
 /**
  * SugarCube exports: the members of `window.SugarCube` that are story-format
@@ -636,7 +636,7 @@ function findUnavailableApiCalls(
 }
 
 /**
- * Find calls to deprecated SugarCube API methods.
+ * Find uses of deprecated SugarCube APIs.
  *
  * @param ast Parsed code.
  * @param tracer Root helpers for the code.
@@ -644,40 +644,39 @@ function findUnavailableApiCalls(
  * doesn't parse, nothing is reported.
  * @returns Diagnostics for the calls, located on the method names.
  */
-function findDeprecatedApiCalls(
+function findDeprecatedApiUses(
     ast: acorn.Node,
-    { sugarCubeApiChain, memberName, isWindowGlobal }: RootTracer,
+    { sugarCubeApiChain, memberName, isWindowGlobal, isUnbound }: RootTracer,
     formatVersion: string | undefined,
 ): ScriptDiagnosticOccurrence[] {
     const diagnostics: ScriptDiagnosticOccurrence[] = [];
     if (formatVersion === undefined) return diagnostics;
 
-    // A method's callee must be a static member path rooted at a SugarCube
-    // global (`Save`, `SugarCube.Save` or `window.SugarCube.Save`), or, for
-    // `JSON.reviveWrapper`, at `JSON` or `window.JSON`. Optional calls are
-    // reported, since a deprecated method exists and `?.` doesn't stop it from
-    // running. Bare member reads aren't reported.
+    /*
+     * What's a "use"? Depends on the API's kind:
+     *
+     * - A method's use is a call, plain or optional, since a deprecated method
+     *   exists and `?.` doesn't stop it from running. Bare reads of it aren't
+     *   reported. Its callee must be a static member path rooted at a SugarCube
+     *   global (e.g. `Save`, `SugarCube.Save` or `window.SugarCube.Save`), or, for
+     *   `JSON.reviveWrapper`, at `JSON` or `window.JSON`.
+     * - A property's use is any reference to a static member path rooted at a
+     *   SugarCube global, including a feature-detection read.
+     * - A task object's use is any reference to its bare, unbound name. The task
+     *   objects aren't SugarCube exports and aren't on `window`, so
+     *   `SugarCube.prerender` and `window.prerender` aren't matched.
+     */
 
-    // The API path named by a method callee, if any
-    const methodPath = (
-        callee: acorn.MemberExpression,
+    // Report a use of `path` if it's an API of the given kind that the format
+    // version has deprecated
+    const report = (
+        path: string,
+        kind: DeprecatedApiKind,
         name: StaticName,
-    ): string | undefined => {
-        if (isWindowGlobal(callee.object, "JSON")) return `JSON.${name.name}`;
-        return sugarCubeApiChain(callee)?.names.join(".");
-    };
-
-    acornWalk.full(ast, (rawNode) => {
-        const node = rawNode as acorn.AnyNode;
-        if (node.type !== "CallExpression") return;
-        const callee = node.callee;
-        if (callee.type !== "MemberExpression") return;
-        const name = memberName(callee);
-        const path = name && methodPath(callee, name);
-        const deprecated = path && deprecatedApis.get(path);
+    ): void => {
+        const deprecated = deprecatedApis.get(path);
         if (
-            !deprecated ||
-            deprecated.kind !== "method" ||
+            deprecated?.kind !== kind ||
             !isVersionAtLeast(formatVersion, deprecated.since)
         )
             return;
@@ -690,6 +689,31 @@ function findDeprecatedApiCalls(
             text: name.name,
             at: name.start,
         });
+    };
+    // Report a member expression as a use of the deprecated API of the
+    // given kind its path names, if it names one
+    const reportMember = (
+        node: acorn.MemberExpression,
+        kind: DeprecatedApiKind,
+    ): void => {
+        const name = memberName(node);
+        if (!name) return;
+        const path = isWindowGlobal(node.object, "JSON")
+            ? `JSON.${name.name}`
+            : sugarCubeApiChain(node)?.names.join(".");
+        if (path) report(path, kind, name);
+    };
+
+    acornWalk.full(ast, (rawNode) => {
+        const node = rawNode as acorn.AnyNode;
+        if (node.type === "CallExpression") {
+            if (node.callee.type === "MemberExpression")
+                reportMember(node.callee, "method");
+        } else if (node.type === "MemberExpression") {
+            reportMember(node, "property");
+        } else if (node.type === "Identifier") {
+            if (isUnbound(node)) report(node.name, "task-object", node);
+        }
     });
     return diagnostics;
 }
@@ -767,7 +791,7 @@ function findScriptDiagnostics(
 ): ScriptDiagnosticOccurrence[] {
     return [
         ...findUnavailableApiCalls(ast, tracer, formatVersion),
-        ...findDeprecatedApiCalls(ast, tracer, formatVersion),
+        ...findDeprecatedApiUses(ast, tracer, formatVersion),
         ...findNonExportedAccesses(ast, tracer),
     ].sort((a, b) => a.at - b.at);
 }

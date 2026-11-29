@@ -970,9 +970,9 @@ describe("SugarCube Deprecated API Calls", () => {
         ).to.eql([]);
     });
 
-    it("should not report property, Config or task-object rows yet", () => {
+    it("should not report Config rows yet", () => {
         expect(
-            extract("Story.title; Config.saves.slots = 4; prerender.x = f;", {
+            extract("Config.saves.slots = 4;", {
                 formatVersion: "2.37.0",
             }).diagnostics,
         ).to.eql([]);
@@ -982,6 +982,116 @@ describe("SugarCube Deprecated API Calls", () => {
         it(`should not report anything with a format version of ${formatVersion}`, () => {
             expect(
                 extract("Save.slots.save(1);", { formatVersion }).diagnostics,
+            ).to.eql([]);
+        });
+    }
+});
+
+describe("SugarCube deprecated properties and task objects", () => {
+    it("should report Story.title and a feature-detection read of it on the property name, naming the replacement", () => {
+        expect(
+            extract("Story.title; if (Story.title) {}", {
+                formatVersion: "2.37.0",
+            }).diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "title",
+                "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
+            ],
+            [
+                "deprecated-api",
+                "title",
+                "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
+            ],
+        ]);
+    });
+
+    it("should report a write to a deprecated property", () => {
+        expect(
+            extract('Story.title = "x";', {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[0], d[1]]),
+        ).to.eql([["deprecated-api", "title"]]);
+    });
+
+    it("should report Story.domId, SugarCube.Story.title and Save.slots.length at 2.37.0", () => {
+        expect(
+            extract("Story.domId; SugarCube.Story.title; Save.slots.length;", {
+                formatVersion: "2.37.0",
+            }).diagnostics.map((d) => [d[1], d[2]]),
+        ).to.eql([
+            [
+                "domId",
+                "`Story.domId` is deprecated as of SugarCube version 2.37.0; use `Story.id` instead",
+            ],
+            [
+                "title",
+                "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
+            ],
+            [
+                "length",
+                "`Save.slots.length` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.size` instead",
+            ],
+        ]);
+    });
+
+    it("should not report deprecated properties before 2.37.0", () => {
+        expect(
+            extract("Story.domId; SugarCube.Story.title; Save.slots.length;", {
+                formatVersion: "2.36.1",
+            }).diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should report task-object references at 2.31.0 on the name", () => {
+        expect(
+            extract(
+                'prerender["x"] = f; predisplay.x = f; delete postrender.x;',
+                { formatVersion: "2.31.0" },
+            ).diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api",
+                "prerender",
+                "`prerender` is deprecated as of SugarCube version 2.31.0",
+            ],
+            [
+                "deprecated-api",
+                "predisplay",
+                "`predisplay` is deprecated as of SugarCube version 2.31.0",
+            ],
+            [
+                "deprecated-api",
+                "postrender",
+                "`postrender` is deprecated as of SugarCube version 2.31.0",
+            ],
+        ]);
+    });
+
+    it("should not report task-object references before 2.31.0", () => {
+        expect(
+            extract(
+                'prerender["x"] = f; predisplay.x = f; delete postrender.x;',
+                { formatVersion: "2.30.0" },
+            ).diagnostics,
+        ).to.eql([]);
+    });
+
+    it("should not report a local task-object binding or task objects through SugarCube or window", () => {
+        expect(
+            extract(
+                "let prerender = {}; prerender.x = f; SugarCube.prerender.x = f; window.prerender.x = f;",
+                { formatVersion: "2.37.0" },
+            ).diagnostics,
+        ).to.eql([]);
+    });
+
+    for (const formatVersion of [undefined, "two.thirty-seven"]) {
+        it(`should not report properties or task objects with a format version of ${formatVersion}`, () => {
+            expect(
+                extract("Story.title; prerender.x = f;", { formatVersion })
+                    .diagnostics,
             ).to.eql([]);
         });
     }

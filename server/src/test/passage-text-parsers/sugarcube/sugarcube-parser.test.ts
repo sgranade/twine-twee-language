@@ -5640,6 +5640,18 @@ describe("SugarCube Parser", () => {
                 expect(errors[0].code).to.equal("deprecated-api");
                 expect(errors[0].range).to.eql(Range.create(1, 30, 1, 34));
             });
+
+            it("should warn on a deprecated property read in a <<print>> macro", () => {
+                const errors = errorsFor("<<print Story.title>>\n", "2.37.0");
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated-api");
+                expect(errors[0].tags).to.eql([DiagnosticTag.Deprecated]);
+                expect(errors[0].message).to.equal(
+                    "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 14, 1, 19));
+            });
         });
 
         describe("Setting methods newer than the format version in TwineScript", () => {

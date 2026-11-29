@@ -1,6 +1,6 @@
 /**
  * What kind of SugarCube API does a deprecated path correspond to? Options:
- * a call for a method, a read for a property, an assignment or read for a
+ * a call for a method, any property reference, an assignment or read for a
  * `Config` setting, or any reference to the bare name for a task object.
  */
 export type DeprecatedApiKind =
