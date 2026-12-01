@@ -11,12 +11,29 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { EmbeddedDocument } from "../../embedded-languages";
 import { ProjectIndex } from "../../project-index";
+import { isVersionAtLeast } from "../../utilities";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
+import {
+    apiIntroducedIn,
+    isSigil,
+    objectRoots,
+    sugarCubeBuiltInFunctions,
+} from "./sugarcube-script-symbols";
 import {
     OSugarCubeSymbolKind,
     SugarCubeParserAPI,
     SugarCubeSymbol,
 } from "./types";
+import { deprecatedApis } from "./sugarcube-deprecations";
+import * as SC2Patterns from "./sc2/sc2-patterns";
+
+// const sigiledVarOrObjectRootRegex = new RegExp(
+//     "^(?:[$_]\\w+|" + objectRoots.join("|") + ")$",
+// );
+
+const sigiledVarOrObjectRootRegex = new RegExp(
+    `^(?:(?:${SC2Patterns.variableWithSigil})|${objectRoots.join("|")})`,
+);
 
 /**
  * Generate completions for variables and properties.
@@ -33,69 +50,71 @@ function generateVariableAndPropertyCompletions(
     index: ProjectIndex,
 ): CompletionList | null {
     const completions: string[] = [];
+    let editRange = Range.create(
+        document.positionAt(textOffset),
+        document.positionAt(textOffset + text.length),
+    );
 
-    // If there's a period and then variable characters at the end of the string, assume we're being
-    // asked to generate properties. Only get ones that match the full context (like $var1.prop)
-    const m = /([$_]\w+\.(\w+\.)*)(\w*)$/.exec(text);
-    const context = m === null ? undefined : m[1];
-    const range =
-        m === null
-            ? undefined
-            : Range.create(
-                  document.positionAt(textOffset + text.length - m[3].length),
-                  document.positionAt(textOffset + text.length),
-              );
-    if (context !== undefined) {
+    // If there's a period and then variable characters at the end of the
+    // string, assume we're being asked to generate properties. Only get ones
+    // that match the full context.
+    const textSegments = text.split(".");
+    // If we don't start w/a sigiled var or an object, bail
+    if (!sigiledVarOrObjectRootRegex.test(textSegments[0])) return null;
+
+    if (textSegments.length > 1) {
+        const segmentCount = textSegments.length;
+        const lastPropPart = textSegments.pop()!;
+        editRange = Range.create(
+            document.positionAt(textOffset + text.length - lastPropPart.length),
+            document.positionAt(textOffset + text.length),
+        );
         // Get all properties whose contents match the full context, whether assigned to or not
-        completions.push(
-            ...index
-                .getProjectReferences([
-                    OSugarCubeSymbolKind.PropertySet,
-                    OSugarCubeSymbolKind.Property,
-                ])
-                .filter((ref) => ref.contents.startsWith(context))
-                .map((ref) => ref.contents.split(".").pop() ?? ref.contents),
-        );
+        for (const ref of index.getProjectReferences([
+            OSugarCubeSymbolKind.PropertySet,
+            OSugarCubeSymbolKind.Property,
+        ])) {
+            if (ref.contents.startsWith(text)) {
+                const refSegments = ref.contents.split(".");
+                if (refSegments.length === segmentCount) {
+                    const lastRefProp = refSegments.pop()!;
+                    if (lastRefProp.startsWith(lastPropPart)) {
+                        completions.push(lastRefProp);
+                    }
+                }
+            }
+        }
     } else {
-        // Get all variables (set or not) that start with the same sigil ($ or _)
-        completions.push(
-            ...index
-                .getProjectReferences([
-                    OSugarCubeSymbolKind.VariableSet,
-                    OSugarCubeSymbolKind.Variable,
-                ])
-                .filter((ref) => ref.contents.startsWith(text[0]))
-                .map((ref) => ref.contents),
-        );
+        // Get all variables (set or not) that start with the available text.
+        // N.B. We skip object roots in this case since they should be picked
+        // up after this function's called if we return `null`.
+        if (isSigil(text[0])) {
+            completions.push(
+                ...index
+                    .getProjectReferences([
+                        OSugarCubeSymbolKind.VariableSet,
+                        OSugarCubeSymbolKind.Variable,
+                    ])
+                    .filter((ref) => ref.contents.startsWith(text))
+                    .map((ref) => ref.contents),
+            );
+        } else {
+            return null;
+        }
     }
-    if (range !== undefined) {
-        return CompletionList.create(
-            Array.from(new Set<string>(completions)).map((c) => {
-                return {
-                    label: c,
-                    kind: CompletionItemKind.Property,
-                    textEdit: TextEdit.replace(range, c),
-                };
-            }),
-        );
-    } else {
-        const completionList = CompletionList.create(
-            Array.from(new Set<string>(completions)).map((c) => {
-                return {
-                    label: c,
-                    kind: CompletionItemKind.Variable,
-                    textEditText: c,
-                };
-            }),
-        );
-        completionList.itemDefaults = {
-            editRange: Range.create(
-                document.positionAt(textOffset),
-                document.positionAt(textOffset + text.length),
-            ),
-        };
-        return completionList;
-    }
+    const completionList = CompletionList.create(
+        Array.from(new Set<string>(completions)).map((c) => {
+            return {
+                label: c,
+                kind: CompletionItemKind.Variable,
+                textEditText: c,
+            };
+        }),
+    );
+    completionList.itemDefaults = {
+        editRange,
+    };
+    return completionList;
 }
 
 /**
@@ -279,6 +298,73 @@ function generateMacroNameCompletions(
     return null;
 }
 
+/**
+ * Generate completions for SugarCube APIs, functions, and built-in objects.
+ * @param document Document in which to generate the completions.
+ * @param text Text from the start of the possible API call/object to the
+ * point where completions are to be generated.
+ * @param textOffset Offset for the text in the document.
+ * @param index Project index.
+ * @returns Completions list.
+ */
+function generateApiAndFunctionCompletions(
+    document: TextDocument,
+    text: string,
+    textOffset: number,
+    index: ProjectIndex,
+): CompletionList | null {
+    const completions: string[] = [];
+
+    // Get a list of available APIs that start with text
+    const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
+    for (const [path, availabilityVersion] of apiIntroducedIn.entries()) {
+        if (
+            path.startsWith(text) &&
+            (formatVersion === undefined ||
+                isVersionAtLeast(formatVersion, availabilityVersion))
+        ) {
+            // Make sure it's not deprecated
+            const deprecatedSince = deprecatedApis.get(path)?.since;
+            if (
+                deprecatedSince === undefined ||
+                !isVersionAtLeast(formatVersion, deprecatedSince)
+            ) {
+                // Only complete to the next period after the starting text
+                const ndx = path.indexOf(".", text.length - 1);
+                if (ndx === -1) completions.push(path);
+                else completions.push(path.slice(0, ndx));
+            }
+        }
+    }
+    // Add in functions
+    for (const fn of sugarCubeBuiltInFunctions) {
+        if (fn.startsWith(text)) completions.push(fn);
+    }
+    // Add in SugarCube objects
+    for (const o of objectRoots) {
+        if (o.startsWith(text)) completions.push(o);
+    }
+
+    if (completions.length === 0) return null;
+
+    const completionList = CompletionList.create(
+        Array.from(new Set<string>(completions)).map((c) => {
+            return {
+                label: c,
+                kind: CompletionItemKind.Method, // TODO this isn't right for all APIs
+                textEditText: c,
+            };
+        }),
+    );
+    completionList.itemDefaults = {
+        editRange: Range.create(
+            document.positionAt(textOffset),
+            document.positionAt(textOffset + text.length),
+        ),
+    };
+    return completionList;
+}
+
 export function generateCompletions(
     document: TextDocument,
     position: Position,
@@ -302,16 +388,8 @@ export function generateCompletions(
             api,
         );
     }
-    // Look backwards for the start of macros (<<), variables ($, _), or possible object properties (.)
     for (; i >= 0; --i) {
-        if (line[i] === "$" || line[i] === "_") {
-            return generateVariableAndPropertyCompletions(
-                document,
-                line.slice(i, completionRelativeOffset),
-                lineOffset + i,
-                index,
-            );
-        }
+        // A macro opening?
         if (line[i] === "<" && i >= 1 && line[i - 1] === "<") {
             return generateMacroNameCompletions(
                 document,
@@ -322,8 +400,60 @@ export function generateCompletions(
                 api,
             );
         }
-        // Once we run out of word characters or periods, bail
-        if (line[i] !== "." && !/\w/.test(line[i])) {
+        // A variable? (we're looking for $ or _ with no $ or _ before it)
+        if (isSigil(line[i]) && (i === 0 || !/[\w.$]/.test(line[i - 1]))) {
+            return generateVariableAndPropertyCompletions(
+                document,
+                line.slice(i, completionRelativeOffset),
+                lineOffset + i,
+                index,
+            );
+        }
+        // Once we run out of identifier characters or periods or line length, if
+        // we're in a macro, try to auto-complete API, functions, or objects
+        const periodOrNonIdentifierChar = /[\w.$]/.test(line[i]);
+        if (!periodOrNonIdentifierChar || i === 0) {
+            // i either points to the period or non-word character in front of
+            // the actual text we care about (in which case we need to shift
+            // i forward) or the beginning of the line (in which case we don't)
+            if (!periodOrNonIdentifierChar) i++;
+            const subLine = line.slice(i, completionRelativeOffset);
+            const subLineOffset = lineOffset + i;
+            for (let l = position.line; l >= 0; --l) {
+                let testLine = document.getText(
+                    Range.create(
+                        Position.create(l, 0),
+                        Position.create(l + 1, 0),
+                    ),
+                );
+                if (l === position.line) {
+                    testLine = testLine.slice(0, i);
+                }
+                // If we've reached the start of the passage, break
+                if (testLine.startsWith("::")) break;
+
+                const openMacroNdx = testLine.lastIndexOf("<<");
+                const closeMacroNdx = testLine.lastIndexOf(">>");
+                if (openMacroNdx !== -1 && openMacroNdx > closeMacroNdx) {
+                    // We're in a macro, so see if we're at a non-sigiled var/prop
+                    const completions = generateVariableAndPropertyCompletions(
+                        document,
+                        subLine,
+                        subLineOffset,
+                        index,
+                    );
+                    if (completions !== null) return completions;
+                    return generateApiAndFunctionCompletions(
+                        document,
+                        subLine,
+                        subLineOffset,
+                        index,
+                    );
+                }
+                // If we hit either `<<` or `>>` regardless of whether we
+                // found anything, we're done searching
+                if (openMacroNdx !== -1 || closeMacroNdx !== -1) break;
+            }
             break;
         }
     }

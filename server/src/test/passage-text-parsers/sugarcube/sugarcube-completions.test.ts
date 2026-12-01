@@ -16,13 +16,13 @@ describe("SugarCube Completions", () => {
                 "fake-uri",
                 "",
                 0,
-                ":: Passage\nIt's a $v\n",
+                ":: Passage\nIt's a $_v\n",
             );
-            const position = Position.create(1, 9);
+            const position = Position.create(1, 10);
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
-                    contents: "$var1",
+                    contents: "$_var1",
                     locations: [
                         Location.create("fake-uri", Range.create(1, 2, 3, 4)),
                     ],
@@ -36,7 +36,7 @@ describe("SugarCube Completions", () => {
                     kind: OSugarCubeSymbolKind.Variable,
                 },
                 {
-                    contents: "$var3",
+                    contents: "$_var_3",
                     locations: [
                         Location.create(
                             "fake-uri",
@@ -56,10 +56,10 @@ describe("SugarCube Completions", () => {
             );
 
             expect(results?.items.length).to.equal(2);
-            expect(results?.items[0]?.label).to.eql("$var1");
-            expect(results?.items[1]?.label).to.eql("$var3");
+            expect(results?.items[0]?.label).to.eql("$_var1");
+            expect(results?.items[1]?.label).to.eql("$_var_3");
             expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(1, 7, 1, 9),
+                Range.create(1, 7, 1, 10),
             );
         });
 
@@ -68,9 +68,9 @@ describe("SugarCube Completions", () => {
                 "fake-uri",
                 "",
                 0,
-                ":: Passage\nIt's a _v\n",
+                ":: Passage\nIt's a _$v\n",
             );
-            const position = Position.create(1, 9);
+            const position = Position.create(1, 10);
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -81,14 +81,14 @@ describe("SugarCube Completions", () => {
                     kind: OSugarCubeSymbolKind.Variable,
                 },
                 {
-                    contents: "_var2",
+                    contents: "_$var2",
                     locations: [
                         Location.create("fake-uri", Range.create(5, 6, 7, 8)),
                     ],
                     kind: OSugarCubeSymbolKind.VariableSet,
                 },
                 {
-                    contents: "_var3",
+                    contents: "_$var3",
                     locations: [
                         Location.create(
                             "fake-uri",
@@ -108,22 +108,50 @@ describe("SugarCube Completions", () => {
             );
 
             expect(results?.items.length).to.equal(2);
-            expect(results?.items[0]?.label).to.eql("_var2");
-            expect(results?.items[1]?.label).to.eql("_var3");
+            expect(results?.items[0]?.label).to.eql("_$var2");
+            expect(results?.items[1]?.label).to.eql("_$var3");
         });
 
-        it("should suggest properties that follow a variable", () => {
+        it("should suggest SugarCube built-in objects in a macro even with an empty index", () => {
             const doc = TextDocument.create(
                 "fake-uri",
                 "",
                 0,
-                ":: Passage\n$var1.",
+                ":: Passage\nIt's a << set\n",
             );
-            const position = Position.create(1, 6);
+            const position = Position.create(1, 13);
+            const index = new Index();
+            const parser = uut.getSugarCubeParser(undefined);
+
+            const results = parser?.generateCompletions(
+                doc,
+                position,
+                [],
+                index,
+            );
+
+            expect(results?.items?.map((item) => item.label)).to.eql([
+                "setPageElement", // We get the API function as well
+                "setup",
+                "settings",
+            ]);
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(1, 10, 1, 13),
+            );
+        });
+
+        it("should suggest properties that follow a sigiled variable", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n$var_1.",
+            );
+            const position = Position.create(1, 7);
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
-                    contents: "$var1",
+                    contents: "$var_1",
                     locations: [
                         Location.create("fake-uri", Range.create(1, 2, 3, 4)),
                     ],
@@ -137,7 +165,7 @@ describe("SugarCube Completions", () => {
                     kind: OSugarCubeSymbolKind.Property,
                 },
                 {
-                    contents: "$var1.otherprop",
+                    contents: "$var_1.otherprop",
                     locations: [
                         Location.create(
                             "fake-uri",
@@ -147,7 +175,7 @@ describe("SugarCube Completions", () => {
                     kind: OSugarCubeSymbolKind.Property,
                 },
                 {
-                    contents: "$var1.anotherprop",
+                    contents: "$var_1.anotherprop",
                     locations: [
                         Location.create(
                             "fake-uri",
@@ -169,6 +197,50 @@ describe("SugarCube Completions", () => {
             expect(results?.items.length).to.equal(2);
             expect(results?.items[0]?.label).to.eql("anotherprop");
             expect(results?.items[1]?.label).to.eql("otherprop");
+        });
+
+        it("should suggest properties that follow a built-in SugarCube object", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n<< setup.d",
+            );
+            const position = Position.create(1, 10);
+            const index = new Index();
+            index.setReferences("fake-uri", [
+                {
+                    contents: "setup.abc",
+                    locations: [
+                        Location.create("fake-uri", Range.create(1, 2, 3, 4)),
+                    ],
+                    kind: OSugarCubeSymbolKind.Property,
+                },
+                {
+                    contents: "setup.def",
+                    locations: [
+                        Location.create("fake-uri", Range.create(5, 6, 7, 8)),
+                    ],
+                    kind: OSugarCubeSymbolKind.Property,
+                },
+                {
+                    contents: "setup.def.dark",
+                    locations: [
+                        Location.create("fake-uri", Range.create(5, 6, 9, 10)),
+                    ],
+                    kind: OSugarCubeSymbolKind.PropertySet,
+                },
+            ]);
+            const parser = uut.getSugarCubeParser(undefined);
+
+            const results = parser?.generateCompletions(
+                doc,
+                position,
+                [],
+                index,
+            );
+
+            expect(results?.items.map((item) => item.label)).to.eql(["def"]);
         });
     });
 
@@ -570,6 +642,217 @@ describe("SugarCube Completions", () => {
             );
 
             expect(results?.items[0].label).to.eql("<</testy>>");
+        });
+    });
+
+    describe("API", () => {
+        it("should suggest built-in functions", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n<<= clon\n",
+            );
+            const position = Position.create(1, 8);
+            const index = new Index();
+            index.setStoryData(
+                {
+                    ifid: "ifid",
+                    storyFormat: {
+                        format: "SugarCube",
+                        formatVersion: "2.35.0",
+                    },
+                },
+                "file:///story.tw",
+            );
+
+            // This version should return `Save.ok` but not `Save.onLoad` or `Save.onSave`
+            const parser = uut.getSugarCubeParser("2.35.0");
+
+            const results = parser?.generateCompletions(
+                doc,
+                position,
+                [],
+                index,
+            );
+
+            expect(results?.items.length).to.equal(1);
+            expect(results?.items[0]?.label).to.eql("clone");
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(1, 4, 1, 8),
+            );
+        });
+
+        it("should suggest built-in functions in a multi-line macro", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n<<=\n\nclon\n",
+            );
+            const position = Position.create(3, 4);
+            const index = new Index();
+            index.setStoryData(
+                {
+                    ifid: "ifid",
+                    storyFormat: {
+                        format: "SugarCube",
+                        formatVersion: "2.35.0",
+                    },
+                },
+                "file:///story.tw",
+            );
+
+            // This version should return `Save.ok` but not `Save.onLoad` or `Save.onSave`
+            const parser = uut.getSugarCubeParser("2.35.0");
+
+            const results = parser?.generateCompletions(
+                doc,
+                position,
+                [],
+                index,
+            );
+
+            expect(results?.items.map((item) => item.label)).to.eql(["clone"]);
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(3, 0, 3, 4),
+            );
+        });
+
+        it("should not suggest anything outside a closed macro", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n<<= >>clon",
+            );
+            const position = Position.create(1, 10);
+            const index = new Index();
+            index.setStoryData(
+                {
+                    ifid: "ifid",
+                    storyFormat: {
+                        format: "SugarCube",
+                        formatVersion: "2.35.0",
+                    },
+                },
+                "file:///story.tw",
+            );
+            const parser = uut.getSugarCubeParser("2.35.0");
+
+            const results = parser?.generateCompletions(
+                doc,
+                position,
+                [],
+                index,
+            );
+
+            expect(results).to.be.null;
+        });
+
+        it("should not suggest anything if the open macro is in a previous passage", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n<<=\n\n:: Next Passage\nclon",
+            );
+            const position = Position.create(4, 4);
+            const index = new Index();
+            index.setStoryData(
+                {
+                    ifid: "ifid",
+                    storyFormat: {
+                        format: "SugarCube",
+                        formatVersion: "2.35.0",
+                    },
+                },
+                "file:///story.tw",
+            );
+            const parser = uut.getSugarCubeParser("2.35.0");
+
+            const results = parser?.generateCompletions(
+                doc,
+                position,
+                [],
+                index,
+            );
+
+            expect(results).to.be.null;
+        });
+
+        it("should suggest APIs that are available for a given version", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n<<= Save.o\n",
+            );
+            const position = Position.create(1, 10);
+            const index = new Index();
+            index.setStoryData(
+                {
+                    ifid: "ifid",
+                    storyFormat: {
+                        format: "SugarCube",
+                        formatVersion: "2.35.0",
+                    },
+                },
+                "file:///story.tw",
+            );
+
+            // This version should return `Save.ok` but not `Save.onLoad` or `Save.onSave`
+            const parser = uut.getSugarCubeParser("2.35.0");
+
+            const results = parser?.generateCompletions(
+                doc,
+                position,
+                [],
+                index,
+            );
+
+            expect(results?.items.length).to.equal(1);
+            expect(results?.items[0]?.label).to.eql("Save.ok");
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(1, 4, 1, 10),
+            );
+        });
+
+        it("should suggest not suggest APIs that are deprecated for a given version", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n<<= Save.o\n",
+            );
+            const position = Position.create(1, 10);
+            const index = new Index();
+            index.setStoryData(
+                {
+                    ifid: "ifid",
+                    storyFormat: {
+                        format: "SugarCube",
+                        formatVersion: "2.37.0",
+                    },
+                },
+                "file:///story.tw",
+            );
+            // This version should return `Save.onLoad` and `Save.onSave` but not `Save.ok` or the sub-properties of `onLoad` or `onSave`
+            const parser = uut.getSugarCubeParser("2.37.0");
+
+            const results = parser?.generateCompletions(
+                doc,
+                position,
+                [],
+                index,
+            );
+
+            expect(results?.items.length).to.equal(2);
+            expect(results?.items[0]?.label).to.eql("Save.onLoad");
+            expect(results?.items[1]?.label).to.eql("Save.onSave");
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(1, 4, 1, 10),
+            );
         });
     });
 });

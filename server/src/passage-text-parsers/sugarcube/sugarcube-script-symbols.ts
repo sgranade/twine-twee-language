@@ -107,7 +107,7 @@ const nonExportedBuiltIns: ReadonlySet<string> = new Set([
 
 type Sigil = "$" | "_";
 
-function isSigil(text: string): text is Sigil {
+export function isSigil(text: string): text is Sigil {
     return text === "$" || text === "_";
 }
 
@@ -118,7 +118,7 @@ function sigilForRootName(name: string | undefined): Sigil | undefined {
 }
 
 // SugarCube globals whose properties are indexed in script code
-const objectRoots = ["setup", "settings"] as const;
+export const objectRoots = ["setup", "settings"] as const;
 type ObjectRoot = (typeof objectRoots)[number];
 
 // How a `Setting` method uses the setting its first argument names: `define`
@@ -144,6 +144,7 @@ function members(path: string, ...names: string[]): string[] {
 // `Save.browser.auto` and `.slot`
 const audioCollectionMethods = ["add", "clear", "delete", "get", "has"];
 const browserSaveMethods = [
+    "size",
     "clear",
     "delete",
     "entries",
@@ -155,19 +156,156 @@ const browserSaveMethods = [
 ];
 
 // SugarCube version each API-object method and global function was introduced
-// in, for those introduced after 2.0.0, keyed by full path
-// (`Save.browser.slot.save`, `triggerEvent`). Pulled from the `#### History:`
-// "Introduced" lines in SugarCube 2.38.0-alpha.10's documentation (commit
-// ba17b12) minus APIs introduced in 2.38.0 since that's in
-// pre-release (2026/11/27).
+// in, keyed by full path (`Save.browser.slot.save`, `triggerEvent`).
+// Pulled from the `#### History:` "Introduced" lines in SugarCube
+// 2.38.0-alpha.10's documentation (commit ba17b12) minus APIs introduced
+// in 2.38.0 since that's in pre-release (2026/11/27).
 // N.B. This and `apiObjectIntroducedIn` need to be kept synchronized
-const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
+export const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
     (
         [
+            [
+                "2.0.0",
+                [
+                    ...members(
+                        "Config",
+                        "addVisitedLinkClass",
+                        "cleanupWikifierOutput",
+                        "debug",
+                        "loadDelay",
+                        "navigation",
+                        "passages",
+                        "saves",
+                        "ui",
+                    ),
+                    ...members("Config.history", "controls", "maxStates"),
+                    ...members(
+                        "Config.macros",
+                        "maxLoopIterations",
+                        "ifAssignmentError",
+                    ),
+                    ...members(
+                        "Config.passages",
+                        "displayTitles",
+                        "start",
+                        "transitionOut",
+                        "descriptions",
+                    ),
+                    ...members(
+                        "Config.saves",
+                        "id",
+                        "isAllowed",
+                        "version",
+                        "autoload",
+                        "autosave",
+                        "onLoad",
+                        "onSave",
+                        "slots",
+                    ),
+                    "Config.ui.updaetStoryElements",
+                    ...members(
+                        "Dialog",
+                        "body",
+                        "close",
+                        "isOpen",
+                        "open",
+                        "setup",
+                    ),
+                    ...members(
+                        "Engine",
+                        "lastPlay",
+                        "state",
+                        "backward",
+                        "forward",
+                        "go",
+                        "goTo",
+                        "play",
+                        "restart",
+                        "show",
+                    ),
+                    ...members("Macro", "add", "delete", "get", "has"),
+                    ...members("Macro.tags", "get", "has"),
+                    ...members(
+                        "Save",
+                        "clear",
+                        "get",
+                        "ok",
+                        "import",
+                        "export",
+                    ),
+                    ...members(
+                        "Save.autosave",
+                        "delete",
+                        "get",
+                        "has",
+                        "load",
+                        "ok",
+                        "save",
+                    ),
+                    ...members(
+                        "Save.slots",
+                        "length",
+                        "count",
+                        "delete",
+                        "get",
+                        "has",
+                        "isEmpty",
+                        "load",
+                        "ok",
+                        "save",
+                    ),
+                    ...members(
+                        "Setting",
+                        "addList",
+                        "addToggle",
+                        "load",
+                        "reset",
+                        "save",
+                    ),
+                    ...members(
+                        "State",
+                        "active",
+                        "bottom",
+                        "length",
+                        "passage",
+                        "size",
+                        "top",
+                        "turns",
+                        "variables",
+                        "has",
+                        "hasPlayed",
+                        "index",
+                        "isEmpty",
+                        "peek",
+                        "random",
+                    ),
+                    ...members(
+                        "Story",
+                        "get",
+                        "has",
+                        "domId",
+                        "title",
+                        "lookup",
+                    ),
+                    ...members(
+                        "UI",
+                        "alert",
+                        "restart",
+                        "saves",
+                        "settings",
+                        "jumpto",
+                        "share",
+                    ),
+                ],
+            ],
+            ["2.2.0", members("Config", "debug")],
+            ["2.5.0", ["Story.ifId"]],
             ["2.7.0", ["hasVisited"]],
             ["2.7.1", ["Setting.addHeader"]],
+            ["2.8.0", ["State.current"]],
             ["2.9.0", members("Dialog", "append", "wiki")],
-            ["2.11.0", ["Story.lookupWith"]],
+            ["2.11.0", ["Config.ui.stowBarInitially", "Story.lookupWith"]],
+            ["2.13.0", ["Config.navigation.override", "State.temporary"]],
             ["2.15.0", members("LoadScreen", "lock", "unlock")],
             [
                 "2.16.0",
@@ -178,13 +316,18 @@ const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
                 ],
             ],
             ["2.17.0", members("UIBar", "destroy", "stow", "unstow")],
-            ["2.19.0", ["temporary"]],
+            ["2.19.0", ["Config.passages.nobr", "temporary"]],
             ["2.21.0", members("Save", "serialize", "deserialize")],
             ["2.22.0", members("State", "getVar", "setVar")],
             ["2.26.0", ["Setting.addRange"]],
             [
                 "2.28.0",
                 [
+                    ...members(
+                        "Config.audio",
+                        "pauseOnFadeToZero",
+                        "preloadMetadata",
+                    ),
                     ...members(
                         "SimpleAudio",
                         "load",
@@ -215,8 +358,30 @@ const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
                         "has",
                         "set",
                     ),
-                    ...members("State.prng", "init", "isEnabled"),
+                    ...members(
+                        "State.prng",
+                        "init",
+                        "isEnabled",
+                        "pull",
+                        "seed",
+                    ),
                     ...members("Template", "add", "delete", "get", "has"),
+                    ...members(
+                        "UIBar",
+                        "hide",
+                        "isHidden",
+                        "isStowed",
+                        "show",
+                        "update",
+                    ),
+                    ...members(
+                        "Template",
+                        "size",
+                        "add",
+                        "delete",
+                        "get",
+                        "has",
+                    ),
                     ...members(
                         "UIBar",
                         "hide",
@@ -230,35 +395,49 @@ const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
                     "recall",
                 ],
             ],
+            ["2.30.0", ["Config.passages.onProcess", "State.metadata.size"]],
             [
                 "2.31.0",
                 members(
                     "Fullscreen",
-                    "exit",
+                    "element",
                     "isEnabled",
                     "isFullscreen",
-                    "offChange",
-                    "offError",
-                    "onChange",
-                    "onError",
                     "request",
+                    "exit",
                     "toggle",
+                    "onChange",
+                    "offChange",
+                    "onError",
+                    "offError",
                 ),
             ],
+            ["2.33.0", ["Save.Type"]],
+            ["2.33.1", ["Config.macros.typeSkipKey"]],
+            ["2.32.0", ["Config.macros.typeVisitedPassages"]],
+            ["2.34.0", ["Config.saves.tryDiskOnMobile"]],
             [
                 "2.36.0",
                 [
-                    ...members("Save.onLoad", "add", "clear", "delete"),
-                    ...members("Save.onSave", "add", "clear", "delete"),
+                    ...members("Save.onLoad", "size", "add", "clear", "delete"),
+                    ...members("Save.onSave", "size", "add", "clear", "delete"),
                     ...members("State.metadata", "entries", "keys"),
                 ],
             ],
             [
                 "2.37.0",
                 [
+                    ...members("Config", "enableOptionalDebugging"),
+                    ...members(
+                        "Config.saves",
+                        "descriptions",
+                        "maxAutoSaves",
+                        "maxSlotSaves",
+                    ),
                     ...members("Dialog", "create", "empty", "wikiPassage"),
                     ...members(
                         "Save.browser",
+                        "size",
                         "clear",
                         "continue",
                         "isEnabled",
@@ -275,7 +454,15 @@ const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
                     ),
                     "Serial.createReviver",
                     ...members("Setting", "addValue", "getValue", "setValue"),
-                    ...members("Story", "add", "delete", "filter", "find"),
+                    ...members(
+                        "Story",
+                        "id",
+                        "name",
+                        "add",
+                        "delete",
+                        "filter",
+                        "find",
+                    ),
                     "UI.update",
                     "triggerEvent",
                 ],
@@ -290,7 +477,7 @@ const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
 // those introduced after 2.0.0, keyed by full path (`Save.browser.slot`).
 // I'm keeping this separate instead of auto-generated from `apiIntroducedIn`,
 // because that leaves out 2.0.0 members (since we don't have history info for
-// them), so has to be synchronized with that const.
+// them). I'll have to keep this synchronized with `apiIntroducedIn`.
 const apiObjectIntroducedIn: ReadonlyMap<string, string> = new Map([
     ["LoadScreen", "2.15.0"],
     ["UIBar", "2.17.0"],

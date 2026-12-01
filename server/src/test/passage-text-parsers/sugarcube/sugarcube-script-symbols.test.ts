@@ -987,7 +987,7 @@ describe("SugarCube Deprecated API Calls", () => {
     }
 });
 
-describe("SugarCube deprecated properties and task objects", () => {
+describe("SugarCube Deprecated Properties and Task Objects", () => {
     it("should report Story.title and a feature-detection read of it on the property name, naming the replacement", () => {
         expect(
             extract("Story.title; if (Story.title) {}", {

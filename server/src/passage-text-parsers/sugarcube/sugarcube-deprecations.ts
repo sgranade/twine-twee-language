@@ -114,6 +114,7 @@ export const deprecatedApis: ReadonlyMap<string, DeprecatedApi> = new Map<
             replacement: inlineCode("Dialog.create"),
         },
     ],
+    ["Dialog.setup", withDropIn("method", "2.37.0", "Dialog.create")],
     [
         "JSON.reviveWrapper",
         withDropIn("method", "2.37.0", "Serial.createReviver"),
