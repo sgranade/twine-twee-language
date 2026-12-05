@@ -39,6 +39,7 @@ import {
     storyDataObjects,
     SugarCubeApiKind,
     sugarCubeExports,
+    sugarCubeGlobal,
 } from "./sugarcube-api";
 
 type Sigil = "$" | "_";
@@ -167,7 +168,7 @@ function createRootTracer(
     };
 
     const isSugarCubeObject = (node: acorn.Node): boolean =>
-        isWindowGlobal(node, "SugarCube");
+        isWindowGlobal(node, sugarCubeGlobal);
 
     // Sigil of the state root an expression is, if it is one
     const rootSigil = (node: acorn.Node): Sigil | undefined => {
@@ -619,7 +620,7 @@ function findNonExportedAccesses(
             return;
         diagnostics.push({
             code: DiagnosticCodes.SugarCubeNotExported,
-            message: `\`${name.name}\` isn't on the \`SugarCube\` object; use \`${name.name}\` directly`,
+            message: `\`${name.name}\` isn't on the \`${sugarCubeGlobal}\` object; use \`${name.name}\` directly`,
             text: name.name,
             at: name.start,
         });

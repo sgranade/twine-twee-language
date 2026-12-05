@@ -72,7 +72,7 @@ Four big changes:
 - SugarCube: A bunch of fixes to completions:
     - Now includes story variables and properties only assigned to in e.g. `<<set>>` macros
     - They no longer miss variables like `$_variable` or `_$variable` or properties after an API object's name like `Save.browser`.
-    - Member-less API objects now show up in completions.
+    - Member-less API objects now show up in completions, as do properties on the `SugarCube` object.
 
 ## [1.1.5] - 2026 04 12
 

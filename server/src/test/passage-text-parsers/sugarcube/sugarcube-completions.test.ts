@@ -1166,6 +1166,17 @@ describe("SugarCube Completions", () => {
             ["clon", "2.37.0", "clone", "Function"],
             ["setu", "2.37.0", "setup", "Variable"],
             ["settin", "2.37.0", "settings", "Variable"],
+            ["Sug", "2.37.3", "SugarCube", "Module"],
+            ["SugarCube.Sa", "2.37.3", "SugarCube.Save", "Module"],
+            ["SugarCube.Save.br", "2.37.3", "SugarCube.Save.browser", "Module"],
+            ["SugarCube.setu", "2.37.3", "SugarCube.setup", "Variable"],
+            ["SugarCube.Uti", "2.37.3", "SugarCube.Util", "Module"],
+            [
+                "window.SugarCube.Sa",
+                "2.37.3",
+                "window.SugarCube.Save",
+                "Module",
+            ],
         ] as const) {
             it(`should suggest ${label} as a ${kindName}`, () => {
                 expect(apiCompletions(text, version)).to.eql([
@@ -1183,6 +1194,8 @@ describe("SugarCube Completions", () => {
             ["forg", "forget", "2.28.0", "2.29.0"],
             // An API object without members
             ["l10n", "l10nStrings", "2.9.0", "2.10.0"],
+            // On the `SugarCube` object
+            ["SugarCube.Save.br", "SugarCube.Save.browser", "2.36.0", "2.37.0"],
         ]) {
             it(`should suggest ${label} as of ${since} but not at ${before}`, () => {
                 expect(apiCompletionLabels(text, before)).to.be.undefined;
@@ -1190,23 +1203,74 @@ describe("SugarCube Completions", () => {
             });
         }
 
-        // Without a format version, completions don't gate by version or
-        // drop deprecated APIs
-        for (const [text, labels] of [
-            ["Save.o", ["Save.ok", "Save.onLoad", "Save.onSave"]],
-            ["Save.b", ["Save.base64", "Save.browser"]],
+        for (const [text, version, labels] of [
+            // Without a format version, completions don't gate by version or
+            // drop deprecated APIs
+            ["Save.o", undefined, ["Save.ok", "Save.onLoad", "Save.onSave"]],
+            ["Save.b", undefined, ["Save.base64", "Save.browser"]],
             [
                 "Config.saves.a",
+                undefined,
                 ["Config.saves.autoload", "Config.saves.autosave"],
             ],
-            ["Story.t", ["Story.title"]],
-            ["trig", ["triggerEvent"]],
+            ["Story.t", undefined, ["Story.title"]],
+            ["trig", undefined, ["triggerEvent"]],
+            // After the `SugarCube.` prefix, only what SugarCube exports
+            [
+                "SugarCube.Save.b",
+                "2.37.3",
+                ["SugarCube.Save.base64", "SugarCube.Save.browser"],
+            ],
+            ["SugarCube.Save.ok", "2.37.3", undefined], // Deprecated in 2.37.0
+            ["SugarCube.Lo", "2.37.3", undefined], // `LoadScreen` isn't exported
+            ["SugarCube.Templ", "2.37.3", undefined], // Nor is `Template`
+            ["SugarCube.l10n", "2.37.3", undefined], // Nor is `l10nStrings`
+            ["SugarCube.cl", "2.37.3", undefined], // Nor are global functions
+            ["SugarCube.prer", "2.37.3", undefined], // Nor are task objects
+            ["SugarCube.Sug", "2.37.3", undefined],
         ] as const) {
-            it(`should suggest ${labels.join(", ")} for ${text} without a format version`, () => {
-                expect(apiCompletionLabels(text, undefined)).to.have.members(
-                    labels,
-                );
+            it(`should suggest ${labels?.join(", ") ?? "nothing"} for ${text} at ${version ?? "no format version"}`, () => {
+                const results = apiCompletionLabels(text, version);
+                if (labels === undefined) expect(results).to.be.undefined;
+                else expect(results).to.have.members(labels);
             });
         }
+
+        it("should replace the whole path, prefix included, after window.SugarCube.", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n<<= window.SugarCube.Sa\n",
+            );
+            const parser = uut.getSugarCubeParser("2.37.3");
+
+            const results = parser?.generateCompletions(
+                doc,
+                Position.create(1, 23),
+                [],
+                new Index(),
+            );
+
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(1, 4, 1, 23),
+            );
+        });
+
+        it("should suggest each exported top-level name after SugarCube.", () => {
+            const results = apiCompletionLabels("SugarCube.", "2.37.3");
+
+            expect(results).to.include.members([
+                "SugarCube.Config",
+                "SugarCube.Save",
+                "SugarCube.Util",
+                "SugarCube.setup",
+                "SugarCube.settings",
+            ]);
+            expect(results).not.to.include.members(["SugarCube.LoadScreen"]);
+            expect(results).not.to.include.members(["SugarCube.clone"]);
+            expect(results).not.to.include.members(["SugarCube.SugarCube"]);
+            expect(results?.every((r) => r.split(".").length === 2)).to.be.true;
+        });
     });
 });

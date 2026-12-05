@@ -21,6 +21,8 @@ import {
     memberlessApiObjectIntroducedIn,
     storyDataObjects,
     SugarCubeApiKind,
+    sugarCubeExports,
+    sugarCubeGlobal,
 } from "./sugarcube-api";
 import { isSigil } from "./sugarcube-script-symbols";
 import {
@@ -339,6 +341,11 @@ function generateMacroNameCompletions(
     return null;
 }
 
+// Path that correspond to the SugarCube global object.
+const sugarCubeGlobalPrefixRegex = new RegExp(
+    `^(?:window\\.)?${sugarCubeGlobal}\\.`,
+);
+
 // Completion kind for each kind of SugarCube API
 const apiCompletionKinds: Record<
     SugarCubeApiKind,
@@ -370,6 +377,13 @@ function generateApiCompletions(
 ): CompletionList | null {
     const completions: string[] = [];
 
+    // After `SugarCube.` or `window.SugarCube.`, complete the rest of the
+    // path w/whatever SugarCube exports on its global object
+    const prefix = sugarCubeGlobalPrefixRegex.exec(text)?.[0] ?? "";
+    const pathText = text.slice(prefix.length);
+    const isExportedOrUnprefixed = (path: string) =>
+        prefix === "" || sugarCubeExports.has(path.split(".")[0]);
+
     // Get a list of available APIs that start with text
     const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
     for (const [path, availabilityVersion] of [
@@ -377,7 +391,8 @@ function generateApiCompletions(
         ...memberlessApiObjectIntroducedIn,
     ]) {
         if (
-            path.startsWith(text) &&
+            path.startsWith(pathText) &&
+            isExportedOrUnprefixed(path) &&
             (formatVersion === undefined ||
                 isVersionAtLeast(formatVersion, availabilityVersion))
         ) {
@@ -388,7 +403,7 @@ function generateApiCompletions(
                 !isVersionAtLeast(formatVersion, deprecatedSince)
             ) {
                 // Only complete to the next period after the starting text
-                const ndx = path.indexOf(".", text.length);
+                const ndx = path.indexOf(".", pathText.length);
                 if (ndx === -1) completions.push(path);
                 else completions.push(path.slice(0, ndx));
             }
@@ -396,21 +411,27 @@ function generateApiCompletions(
     }
     // Add in SugarCube objects
     for (const o of storyDataObjects) {
-        if (o.startsWith(text)) completions.push(o);
+        if (o.startsWith(pathText) && isExportedOrUnprefixed(o))
+            completions.push(o);
     }
+    // And the global SugarCube exports its APIs on
+    if (prefix === "" && sugarCubeGlobal.startsWith(pathText))
+        completions.push(sugarCubeGlobal);
 
     if (completions.length === 0) return null;
 
     const completionList = CompletionList.create(
         Array.from(new Set<string>(completions)).map((c) => {
-            const apiKind = apiKinds.get(c);
+            const apiKind: SugarCubeApiKind | undefined =
+                c === sugarCubeGlobal ? "object" : apiKinds.get(c);
+            const label = prefix + c;
             return {
-                label: c,
+                label,
                 kind:
                     apiKind === undefined
                         ? undefined
                         : apiCompletionKinds[apiKind],
-                textEditText: c,
+                textEditText: label,
             };
         }),
     );
