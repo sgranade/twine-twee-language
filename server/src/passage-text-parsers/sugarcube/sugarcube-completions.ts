@@ -18,6 +18,7 @@ import {
     apiIntroducedIn,
     apiKinds,
     deprecatedApis,
+    memberlessApiObjectIntroducedIn,
     storyDataObjects,
     SugarCubeApiKind,
 } from "./sugarcube-api";
@@ -371,7 +372,10 @@ function generateApiCompletions(
 
     // Get a list of available APIs that start with text
     const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
-    for (const [path, availabilityVersion] of apiIntroducedIn.entries()) {
+    for (const [path, availabilityVersion] of [
+        ...apiIntroducedIn,
+        ...memberlessApiObjectIntroducedIn,
+    ]) {
         if (
             path.startsWith(text) &&
             (formatVersion === undefined ||

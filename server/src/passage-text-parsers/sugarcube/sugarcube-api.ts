@@ -535,7 +535,8 @@ const catalog: Readonly<Record<string, ApiNode>> = {
     Util: object(),
     Visibility: object(),
     Wikifier: object(),
-    l10nStrings: object({}, { exported: false }),
+
+    l10nStrings: object({}, { since: "2.10.0", exported: false }),
     session: object(),
     storage: object(),
     version: object(),
@@ -601,6 +602,8 @@ interface SugarCubeApi {
     exported: boolean;
     /** True for a host object or one of its members. */
     host: boolean;
+    /** True if the catalog lists members for it. */
+    hasMembers: boolean;
     deprecated?: ApiDeprecation;
 }
 
@@ -617,6 +620,7 @@ function flatten(
             topLevel: parent === undefined,
             exported: node.exported !== false,
             host: node.host === true || parent?.host === true,
+            hasMembers: Object.keys(node.members ?? {}).length > 0,
             ...(node.deprecated ? { deprecated: node.deprecated } : {}),
         };
         return [api, ...flatten(node.members ?? {}, api)];
@@ -658,6 +662,17 @@ export const apiObjectIntroducedIn: ReadonlyMap<string, string> = new Map(
         .filter((api) => api.kind === "object" && api.since !== "2.0.0")
         .map((api) => [api.path, api.since]),
 );
+
+/**
+ * SugarCube version each API object that the catalog lists without members
+ * was introduced in, keyed by full path (`Util`, `l10nStrings`).
+ */
+export const memberlessApiObjectIntroducedIn: ReadonlyMap<string, string> =
+    new Map(
+        sugarCubeApis
+            .filter((api) => api.kind === "object" && !api.hasMembers)
+            .map((api) => [api.path, api.since]),
+    );
 
 /**
  * Kind of each SugarCube API, including namespaces

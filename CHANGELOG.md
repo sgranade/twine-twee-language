@@ -59,8 +59,6 @@ Four big changes:
 - Checks for deprecated and not-yet-available functions/macros/inserts now works properly.
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.
-- SugarCube: Now includes story variables and properties only assigned to in e.g. `<<set>>` macros in completions.
-- SugarCube: Completions no longer miss variables like `$_variable` or `_$variable` or properties after an API object's name like `Save.browser`.
 - SugarCube: No longer incorrectly indexes apparent story variables in non-data HTML attributes.
 - SugarCube: Now correctly places the end of diagnostic squiggles on TwineScript expressions.
 - SugarCube: Now indexes variables and expressions used in passage parameters (e.g. `<<goto $q>>`).
@@ -71,6 +69,10 @@ Four big changes:
 - SugarCube: Variables with multiple sigils now index properly, for those of you using `$$cashmoney` as a variable name or accessors like `$x[$$key]` in passage text.
 - SugarCube: Properties that contain word operators like `$p.to` no longer cause wrong errors.
 - SugarCube: Quotes or word operators in TwineScript template literals like ``<<set $m to `it's ${$x to 1}` + 'a'>>`` no longer cause wrong errors.
+- SugarCube: A bunch of fixes to completions:
+    - Now includes story variables and properties only assigned to in e.g. `<<set>>` macros
+    - They no longer miss variables like `$_variable` or `_$variable` or properties after an API object's name like `Save.browser`.
+    - Member-less API objects now show up in completions.
 
 ## [1.1.5] - 2026 04 12
 

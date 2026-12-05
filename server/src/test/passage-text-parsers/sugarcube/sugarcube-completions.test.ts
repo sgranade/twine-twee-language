@@ -1148,6 +1148,20 @@ describe("SugarCube Completions", () => {
                 "Config.ui.updateStoryElements",
                 "Property",
             ],
+            // API objects w/o members
+            ["Browse", "2.37.0", "Browser", "Module"],
+            ["DebugBa", "2.37.0", "DebugBar", "Module"],
+            ["Ha", "2.37.0", "Has", "Module"],
+            ["L10", "2.37.0", "L10n", "Module"],
+            ["Passag", "2.37.0", "Passage", "Module"],
+            ["Scriptin", "2.37.0", "Scripting", "Module"],
+            ["Uti", "2.37.0", "Util", "Module"],
+            ["Visibilit", "2.37.0", "Visibility", "Module"],
+            ["Wikifie", "2.37.0", "Wikifier", "Module"],
+            ["l10nString", "2.37.0", "l10nStrings", "Module"],
+            ["sessio", "2.37.0", "session", "Module"],
+            ["storag", "2.37.0", "storage", "Module"],
+            ["versio", "2.37.0", "version", "Module"],
             ["clon", "2.0.0", "clone", "Function"],
             ["clon", "2.37.0", "clone", "Function"],
             ["setu", "2.37.0", "setup", "Variable"],
@@ -1167,6 +1181,8 @@ describe("SugarCube Completions", () => {
             ["Config.n", "Config.navigation", "2.12.0", "2.13.0"],
             ["trig", "triggerEvent", "2.36.0", "2.37.0"],
             ["forg", "forget", "2.28.0", "2.29.0"],
+            // An API object without members
+            ["l10n", "l10nStrings", "2.9.0", "2.10.0"],
         ]) {
             it(`should suggest ${label} as of ${since} but not at ${before}`, () => {
                 expect(apiCompletionLabels(text, before)).to.be.undefined;
