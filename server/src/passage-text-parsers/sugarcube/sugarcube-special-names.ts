@@ -1,0 +1,135 @@
+/**
+ * SugarCube's special passage names and passage tags with the version each
+ * was introduced in and any deprecation.
+ */
+
+import { isVersionAtLeast, isVersionBefore } from "../../utilities";
+
+/**
+ * A special passage name or tag.
+ */
+export interface SugarCubeSpecialName {
+    name: string;
+    since: string;
+    deprecated?: string;
+    /**
+     * Is it a tag that marks a media passage?
+     */
+    isMedia?: boolean;
+}
+
+/**
+ * SugarCube's special passage names.
+ */
+export const specialPassageNames: readonly SugarCubeSpecialName[] = [
+    { name: "PassageDone", since: "2.0.0" },
+    { name: "PassageFooter", since: "2.0.0" },
+    { name: "PassageHeader", since: "2.0.0" },
+    { name: "PassageReady", since: "2.0.0" },
+    { name: "Start", since: "2.0.0" },
+    { name: "StoryAuthor", since: "2.0.0" },
+    { name: "StoryBanner", since: "2.0.0" },
+    { name: "StoryCaption", since: "2.0.0" },
+    { name: "StoryDisplayTitle", since: "2.31.0" },
+    { name: "StoryInit", since: "2.0.0" },
+    { name: "StoryInterface", since: "2.18.0" },
+    { name: "StoryMenu", since: "2.0.0" },
+    { name: "StoryShare", since: "2.0.0", deprecated: "2.37.0" },
+    { name: "StorySubtitle", since: "2.0.0" },
+    { name: "StoryTitle", since: "2.0.0" },
+];
+
+/**
+ * SugarCube's special passage tags.
+ */
+export const specialPassageTags: readonly SugarCubeSpecialName[] = [
+    { name: "bookmark", since: "2.0.0", deprecated: "2.37.0" },
+    { name: "init", since: "2.36.0" },
+    { name: "nobr", since: "2.0.0" },
+    { name: "script", since: "2.0.0" },
+    { name: "stylesheet", since: "2.0.0" },
+    { name: "Twine.audio", since: "2.24.0", isMedia: true },
+    { name: "Twine.image", since: "2.0.0", isMedia: true },
+    { name: "Twine.video", since: "2.24.0", isMedia: true },
+    { name: "Twine.vtt", since: "2.24.0", isMedia: true },
+    { name: "widget", since: "2.0.0" },
+];
+
+const passageNamesByName = new Map(specialPassageNames.map((s) => [s.name, s]));
+const passageTagsByName = new Map(specialPassageTags.map((s) => [s.name, s]));
+
+/**
+ * Look up a special passage name.
+ *
+ * @param name Passage name.
+ * @returns The special passage, or undefined if the name isn't special.
+ */
+export function findSpecialPassage(
+    name: string | undefined,
+): SugarCubeSpecialName | undefined {
+    return name === undefined ? undefined : passageNamesByName.get(name);
+}
+
+/**
+ * Look up a special passage tag.
+ *
+ * @param name Tag name.
+ * @returns The special tag, or undefined if the tag isn't special.
+ */
+export function findSpecialTag(name: string): SugarCubeSpecialName | undefined {
+    return passageTagsByName.get(name);
+}
+
+/**
+ * Is a special name supported in a SugarCube version?
+ *
+ * An unknown version supports every name.
+ *
+ * @param specialName Special name.
+ * @param formatVersion SugarCube version, if known.
+ * @returns True if the name was introduced at or before the version.
+ */
+export function isSupported(
+    specialName: SugarCubeSpecialName,
+    formatVersion: string | undefined,
+): boolean {
+    return !isVersionBefore(formatVersion, specialName.since);
+}
+
+/**
+ * Is a special name deprecated in a SugarCube version?
+ *
+ * @param specialName Special name.
+ * @param formatVersion SugarCube version, if known.
+ * @returns True if the name was deprecated at or before the version.
+ */
+export function isDeprecated(
+    specialName: SugarCubeSpecialName,
+    formatVersion: string | undefined,
+): boolean {
+    return (
+        specialName.deprecated !== undefined &&
+        isVersionAtLeast(formatVersion, specialName.deprecated)
+    );
+}
+
+/**
+ * Get the special names to offer as completions in a SugarCube version
+ * (available and not deprecated).
+ *
+ * @param specialNames Special names to choose from.
+ * @param formatVersion SugarCube version, if known.
+ * @returns The names to offer.
+ */
+export function completableNames(
+    specialNames: readonly SugarCubeSpecialName[],
+    formatVersion: string | undefined,
+): string[] {
+    return specialNames
+        .filter(
+            (s) =>
+                isSupported(s, formatVersion) &&
+                !isDeprecated(s, formatVersion),
+        )
+        .map((s) => s.name);
+}

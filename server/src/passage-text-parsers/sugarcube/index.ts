@@ -9,6 +9,11 @@ import { generateHover } from "./sugarcube-hover";
 import { getReferencesToSymbolAt, isRenamableAt } from "./sugarcube-references";
 import { generateRenames } from "./sugarcube-renames";
 import { parsePassageText } from "./sugarcube-parser";
+import {
+    completableNames,
+    specialPassageNames,
+    specialPassageTags,
+} from "./sugarcube-special-names";
 
 const defaultSugarCubeParserAPI: SugarCubeParserAPI = {
     allMacros,
@@ -46,6 +51,16 @@ export function getSugarCubeParser(
             parsePassageText(passageText, textIndex, state, api),
         generateCompletions: (document, position, deferred, index) =>
             generateCompletions(document, position, deferred, index, api),
+        getSpecialPassageNames: (index) =>
+            completableNames(
+                specialPassageNames,
+                index.getStoryData()?.storyFormat?.formatVersion,
+            ),
+        getSpecialPassageTags: (index) =>
+            completableNames(
+                specialPassageTags,
+                index.getStoryData()?.storyFormat?.formatVersion,
+            ),
         generateDiagnostics: generateDiagnostics,
         generateHover: (document, position, deferred, index) =>
             generateHover(document, position, deferred, index, api),

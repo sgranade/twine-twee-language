@@ -4,6 +4,7 @@ import { Worker } from "node:worker_threads";
 import * as uuid from "uuid";
 import {
     CompletionItem,
+    CompletionItemKind,
     CompletionList,
     Location,
     Position,
@@ -60,7 +61,7 @@ function generateCompletionsInWorker(
             void worker.terminate();
             resolve(result);
         });
-        worker.once("error", (err) => {
+        worker.once("error", (err: any) => {
             clearTimeout(timer);
             void worker.terminate();
             reject(err);
@@ -1030,6 +1031,238 @@ describe("Completions", () => {
 
                 expect(results).to.be.null;
             });
+        });
+    });
+
+    describe("SugarCube Special Names", () => {
+        /**
+         * Complete in a SugarCube project whose document starts with the
+         * header of a passage named `name`.
+         *
+         * @param text Document text.
+         * @param name The header passage's name, as indexed.
+         * @param position Position to complete at.
+         * @param options Story format version and the project's other passages.
+         * @returns The completions.
+         */
+        const completeInSugarCube = (
+            text: string,
+            name: string,
+            position: Position,
+            {
+                formatVersion = "2.37.3",
+                otherPassages = [] as Passage[],
+                tags = undefined as Passage["tags"],
+            } = {},
+        ) => {
+            const doc = TextDocument.create("fake-uri", "", 0, text);
+            const passage = buildPassage({
+                label: name,
+                location: {
+                    uri: "fake-uri",
+                    range: Range.create(0, 3, 0, 3 + name.length),
+                },
+                scope: Range.create(0, 0, 1, 0),
+            });
+            passage.tags = tags;
+            const index = new Index();
+            index.setStoryData(
+                {
+                    ifid: "mock-ifid",
+                    storyFormat: {
+                        format: "SugarCube",
+                        formatVersion: formatVersion,
+                    },
+                },
+                "fake-uri",
+            );
+            index.setPassages("fake-uri", [passage, ...otherPassages]);
+            return uut.generateCompletions(doc, position, index, true);
+        };
+
+        it("should suggest special passages in a passage header's name", async () => {
+            const results = await completeInSugarCube(
+                ":: Story\nContents",
+                "Story",
+                Position.create(0, 8),
+            );
+
+            expect(
+                results?.items
+                    .map((i) => i.label)
+                    .filter((l) => l.startsWith("Story")),
+            ).to.have.members([
+                "StoryAuthor",
+                "StoryBanner",
+                "StoryCaption",
+                "StoryDisplayTitle",
+                "StoryInit",
+                "StoryInterface",
+                "StoryMenu",
+                "StorySubtitle",
+                "StoryTitle",
+            ]);
+            expect(
+                results?.items.every(
+                    (i) => i.kind === CompletionItemKind.Class,
+                ),
+            ).to.be.true;
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(0, 3, 0, 8),
+            );
+        });
+
+        it("should suggest the Passage special passages in a passage header's name", async () => {
+            const results = await completeInSugarCube(
+                ":: Passage\nContents",
+                "Passage",
+                Position.create(0, 10),
+            );
+
+            expect(
+                results?.items
+                    .map((i) => i.label)
+                    .filter((l) => l.startsWith("Passage")),
+            ).to.have.members([
+                "PassageReady",
+                "PassageDone",
+                "PassageHeader",
+                "PassageFooter",
+            ]);
+        });
+
+        it("should not suggest special passages from a later SugarCube version", async () => {
+            const results = await completeInSugarCube(
+                ":: Story\nContents",
+                "Story",
+                Position.create(0, 8),
+                { formatVersion: "2.17.0" },
+            );
+
+            const labels = results?.items.map((i) => i.label);
+            expect(labels).to.include("StoryInit");
+            expect(labels).not.to.include("StoryInterface");
+        });
+
+        it("should not suggest deprecated special passages", async () => {
+            const results = await completeInSugarCube(
+                ":: Story\nContents",
+                "Story",
+                Position.create(0, 8),
+            );
+
+            const labels = results?.items.map((i) => i.label);
+            expect(labels).to.include("StoryInit");
+            expect(labels).not.to.include("StoryShare");
+        });
+
+        it("should not suggest special passages that already exist in the project", async () => {
+            const results = await completeInSugarCube(
+                ":: Story\nContents",
+                "Story",
+                Position.create(0, 8),
+                {
+                    otherPassages: [
+                        buildPassage({
+                            label: "StoryInit",
+                            scope: Range.create(3, 0, 4, 10),
+                        }),
+                    ],
+                },
+            );
+
+            const labels = results?.items.map((i) => i.label);
+            expect(labels).to.include("StoryCaption");
+            expect(labels).not.to.include("StoryInit");
+        });
+
+        it("should still suggest the special passage a header already names", async () => {
+            const results = await completeInSugarCube(
+                ":: StoryInit\nContents",
+                "StoryInit",
+                Position.create(0, 12),
+            );
+
+            expect(results?.items.map((i) => i.label)).to.include("StoryInit");
+        });
+
+        it("should suggest special tags along with the project's tags", async () => {
+            const other = buildPassage({
+                label: "Other",
+                scope: Range.create(3, 0, 4, 10),
+            });
+            other.tags = [
+                buildTag(
+                    "project-tag",
+                    Location.create("fake-uri", Range.create(3, 10, 3, 21)),
+                ),
+            ];
+
+            const results = await completeInSugarCube(
+                ":: P []\nContents",
+                "P",
+                Position.create(0, 6),
+                { otherPassages: [other] },
+            );
+
+            expect(results?.items.map((i) => i.label)).to.have.members([
+                "project-tag",
+                DisableDiagnosticTag,
+                "init",
+                "nobr",
+                "script",
+                "stylesheet",
+                "Twine.audio",
+                "Twine.image",
+                "Twine.video",
+                "Twine.vtt",
+                "widget",
+            ]);
+        });
+
+        it("should suggest the media tags after Twine. at the end of the document", async () => {
+            const results = await completeInSugarCube(
+                ":: P [Twine.",
+                "P",
+                Position.create(0, 12),
+            );
+
+            expect(
+                results?.items
+                    .map((i) => i.label)
+                    .filter((l) => l.startsWith("Twine.")),
+            ).to.have.members([
+                "Twine.audio",
+                "Twine.image",
+                "Twine.video",
+                "Twine.vtt",
+            ]);
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(0, 6, 0, 12),
+            );
+        });
+
+        it("should not suggest special tags the passage already has", async () => {
+            const results = await completeInSugarCube(
+                ":: P [nobr ]\nContents",
+                "P",
+                Position.create(0, 11),
+                {
+                    tags: [
+                        buildTag(
+                            "nobr",
+                            Location.create(
+                                "fake-uri",
+                                Range.create(0, 6, 0, 10),
+                            ),
+                        ),
+                    ],
+                },
+            );
+
+            const labels = results?.items.map((i) => i.label);
+            expect(labels).to.include("widget");
+            expect(labels).not.to.include("nobr");
         });
     });
 

@@ -1,11 +1,6 @@
 import { Range } from "vscode-languageserver";
 
 import { DiagnosticCodes } from "@tt3/shared";
-import {
-    capturePreSemanticTokenFor,
-    ParsingState,
-    tokenizeWithScratchState,
-} from "../types";
 import { createDiagnosticFromRange } from "../../diagnostics";
 import { EmbeddedDocument } from "../../embedded-languages";
 import {
@@ -29,8 +24,19 @@ import {
     isVersionAtLeast,
     isVersionBefore,
 } from "../../utilities";
+import {
+    capturePreSemanticTokenFor,
+    ParsingState,
+    tokenizeWithScratchState,
+} from "../types";
 import { allMacros, MacroInfo, MacroParent } from "./macros";
 import { createSugarCubeScriptExtractor } from "./sugarcube-script-symbols";
+import {
+    findSpecialPassage,
+    findSpecialTag,
+    isDeprecated,
+    isSupported,
+} from "./sugarcube-special-names";
 import {
     MacroLocationInfo,
     OSugarCubeSymbolKind,
@@ -1391,47 +1397,30 @@ function removeNonParsedText(
  * @returns True if the passage shouldn't be further processed.
  */
 function checkForSpecialPassages(state: ParsingState): boolean {
+    const passageName = state.currentPassage?.name;
+    const formatVersion = state.storyFormat?.formatVersion;
+    const specialPassage = findSpecialPassage(passageName?.contents);
     if (
-        state.currentPassage !== undefined &&
-        state.storyFormat?.formatVersion !== undefined
+        passageName !== undefined &&
+        specialPassage !== undefined &&
+        formatVersion !== undefined
     ) {
-        if (
-            state.currentPassage.name.contents === "StoryDisplayTitle" &&
-            isVersionBefore(state.storyFormat.formatVersion, "2.31.0")
-        ) {
+        if (!isSupported(specialPassage, formatVersion)) {
             logRawDiagnostic(
                 createDiagnosticFromRange(
                     DiagnosticCodes.SugarCubeUnsupporedSpecialPassage,
-                    state.currentPassage.name.location.range,
-                    `StoryDisplayTitle isn't supported in SugarCube version ${state.storyFormat.formatVersion}`,
+                    passageName.location.range,
+                    `${specialPassage.name} isn't supported in SugarCube version ${formatVersion}`,
                 ),
                 state,
             );
         }
-
-        if (
-            state.currentPassage.name.contents === "StoryInterface" &&
-            isVersionBefore(state.storyFormat.formatVersion, "2.18.0")
-        ) {
-            logRawDiagnostic(
-                createDiagnosticFromRange(
-                    DiagnosticCodes.SugarCubeUnsupporedSpecialPassage,
-                    state.currentPassage.name.location.range,
-                    `StoryInterface isn't supported in SugarCube version ${state.storyFormat.formatVersion}`,
-                ),
-                state,
-            );
-        }
-
-        if (
-            state.currentPassage.name.contents === "StoryShare" &&
-            isVersionAtLeast(state.storyFormat.formatVersion, "2.37.0")
-        ) {
+        if (isDeprecated(specialPassage, formatVersion)) {
             logRawDiagnostic(
                 createDiagnosticFromRange(
                     DiagnosticCodes.SugarCubeDeprecatedSpecialPassage,
-                    state.currentPassage.name.location.range,
-                    `StoryShare is deprecated as of SugarCube version 2.37.0`,
+                    passageName.location.range,
+                    `${specialPassage.name} is deprecated as of SugarCube version ${specialPassage.deprecated}`,
                 ),
                 state,
             );
@@ -1441,16 +1430,6 @@ function checkForSpecialPassages(state: ParsingState): boolean {
     // We do no additional parsing for StoryInterface passages, as it's treated as raw HTML
     return state.currentPassage?.name.contents === "StoryInterface";
 }
-
-/**
- * Passage tags that correspond to a media passage.
- */
-const mediaPassageTags = new Set([
-    "Twine.audio",
-    "Twine.image",
-    "Twine.video",
-    "Twine.vtt",
-]);
 
 /**
  * Check a passage's tags and generate any needed embedded documents
@@ -1471,7 +1450,7 @@ function checkPassageTags(
 
     const tags = state.currentPassage?.tags ?? [];
     const tagNames = tags.map((t) => t.contents);
-    const mediaTags = tags.filter((x) => mediaPassageTags.has(x.contents));
+    const mediaTags = tags.filter((x) => findSpecialTag(x.contents)?.isMedia);
     if (tagNames.includes("script")) {
         // We'll tokenize the contents as a program, but not capture variable and
         // property references
@@ -1496,12 +1475,11 @@ function checkPassageTags(
         isHtmlPassage = false;
     } else if (mediaTags.length === 1) {
         isHtmlPassage = false;
-        // Of the media tags, only Twine.image was originally in 2.0.0. The others
-        // were added in 2.24.0
+        const mediaTag = findSpecialTag(mediaTags[0].contents);
         if (
-            mediaTags[0].contents !== "Twine.image" &&
+            mediaTag !== undefined &&
             state.storyFormat?.formatVersion !== undefined &&
-            isVersionBefore(state.storyFormat.formatVersion, "2.24.0")
+            !isSupported(mediaTag, state.storyFormat.formatVersion)
         ) {
             logRawDiagnostic(
                 createDiagnosticFromRange(
@@ -1525,19 +1503,21 @@ function checkPassageTags(
             );
         }
     } else {
-        if (
-            tagNames.includes("bookmark") &&
-            isVersionAtLeast(state.storyFormat?.formatVersion, "2.37.0")
-        ) {
-            const ndx = tagNames.indexOf("bookmark");
-            logRawDiagnostic(
-                createDiagnosticFromRange(
-                    DiagnosticCodes.SugarCubeDeprecatedTag,
-                    tags[ndx].location.range,
-                    `bookmark is deprecated as of SugarCube version 2.37.0`,
-                ),
-                state,
-            );
+        for (const tag of tags) {
+            const specialTag = findSpecialTag(tag.contents);
+            if (
+                specialTag !== undefined &&
+                isDeprecated(specialTag, state.storyFormat?.formatVersion)
+            ) {
+                logRawDiagnostic(
+                    createDiagnosticFromRange(
+                        DiagnosticCodes.SugarCubeDeprecatedTag,
+                        tag.location.range,
+                        `${specialTag.name} is deprecated as of SugarCube version ${specialTag.deprecated}`,
+                    ),
+                    state,
+                );
+            }
         }
     }
 

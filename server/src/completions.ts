@@ -19,7 +19,7 @@ import {
     updateEmbeddedDocument,
 } from "./embedded-languages";
 import { getStoryFormatParser } from "./passage-text-parsers";
-import { ProjectIndex } from "./project-index";
+import { Passage, ProjectIndex } from "./project-index";
 import { containingRange, positionInRange } from "./utilities";
 
 /**
@@ -354,11 +354,65 @@ function generateTwineLinkCompletions(
 }
 
 /**
+ * Generate passage name completions in a passage header's name if possible.
+ *
+ * @param document Document to generate completions for.
+ * @param position Where to generate the completions.
+ * @param index Twine project index.
+ * @param specialPassageNames The story format's special passage names.
+ * @param hasCompletionListItemDefaults Whether the client supports CompletionList.itemDefaults.
+ * @returns Completion list, or undefined if the position isn't in a header's name.
+ */
+function generatePassageNameCompletions(
+    document: TextDocument,
+    position: Position,
+    index: ProjectIndex,
+    specialPassageNames: readonly string[],
+    hasCompletionListItemDefaults: boolean,
+): CompletionList | undefined {
+    const passage = index.getPassageAt(document.uri, position);
+    if (passage === undefined) return;
+    const nameRange = passage.name.location.range;
+    if (
+        nameRange.start.line !== position.line ||
+        position.character < nameRange.start.character ||
+        position.character > nameRange.end.character
+    )
+        return;
+
+    // Don't offer a name that another passage already has
+    const isThisPassage = (other: Passage) =>
+        other.name.location.uri === passage.name.location.uri &&
+        other.name.location.range.start.line === nameRange.start.line &&
+        other.name.location.range.start.character === nameRange.start.character;
+    const names = specialPassageNames.filter((name) =>
+        index.getPassage(name).every(isThisPassage),
+    );
+    if (names.length === 0) return;
+
+    let completionList = CompletionList.create(
+        names.map((name): CompletionItem => {
+            return { label: name, kind: CompletionItemKind.Class };
+        }),
+        false,
+    );
+    completionList.itemDefaults = {
+        editRange: nameRange,
+        insertTextFormat: InsertTextFormat.PlainText,
+    };
+    if (!hasCompletionListItemDefaults) {
+        completionList = removeCompletionListItemDefaults(completionList);
+    }
+    return completionList;
+}
+
+/**
  * Generate Twine passage tag completions if possible.
  *
  * @param document Document to generate completions for.
  * @param position Where to generate the completions.
  * @param index Twine project index.
+ * @param specialPassageTags The story format's special passage tags.
  * @param hasCompletionListItemDefaults Whether the client supports CompletionList.itemDefaults.
  * @returns Completion list, or null if no tag completions are possible.
  */
@@ -366,6 +420,7 @@ function generatePassageTagCompletions(
     document: TextDocument,
     position: Position,
     index: ProjectIndex,
+    specialPassageTags: readonly string[],
     hasCompletionListItemDefaults: boolean,
 ): CompletionList | undefined {
     // We will only have tag completions if the position is on the same line
@@ -452,7 +507,10 @@ function generatePassageTagCompletions(
             }
         }
     } else {
-        tags = new Set<string>(index.getAllPassageTags());
+        tags = new Set<string>([
+            ...index.getAllPassageTags(),
+            ...specialPassageTags,
+        ]);
         // Remove any current passage tags from the list
         if (passage.tags) {
             for (const t of passage.tags) {
@@ -545,33 +603,50 @@ export async function generateCompletions(
     );
     if (linkCompletions) return linkCompletions;
 
+    const storyFormat = index.getStoryData()?.storyFormat;
+    const parser =
+        storyFormat !== undefined
+            ? api.getStoryFormatParser(storyFormat)
+            : undefined;
+
+    // See if we're in a passage header's name
+    const specialPassageNames = parser?.getSpecialPassageNames?.(index) ?? [];
+    if (specialPassageNames.length > 0) {
+        const nameCompletions = generatePassageNameCompletions(
+            document,
+            position,
+            index,
+            specialPassageNames,
+            hasCompletionListItemDefaults,
+        );
+        if (nameCompletions) return nameCompletions;
+    }
+
     // See if we're potentially creating tags
     const tagCompletions = generatePassageTagCompletions(
         document,
         position,
         index,
+        parser?.getSpecialPassageTags?.(index) ?? [],
         hasCompletionListItemDefaults,
     );
     if (tagCompletions) return tagCompletions;
 
     // If there's a story format, let its parser provide optional completions
-    const storyFormat = index.getStoryData()?.storyFormat;
-    if (storyFormat !== undefined) {
-        const parser = api.getStoryFormatParser(storyFormat);
-        if (parser !== undefined) {
-            let completionList = parser.generateCompletions(
-                document,
-                position,
-                deferredEmbeddedDocuments,
-                index,
-            );
-            if (completionList !== null) {
-                if (!hasCompletionListItemDefaults) {
-                    completionList =
-                        removeCompletionListItemDefaults(completionList);
-                }
-                return completionList;
+
+    if (parser !== undefined) {
+        let completionList = parser.generateCompletions(
+            document,
+            position,
+            deferredEmbeddedDocuments,
+            index,
+        );
+        if (completionList !== null) {
+            if (!hasCompletionListItemDefaults) {
+                completionList =
+                    removeCompletionListItemDefaults(completionList);
             }
+            return completionList;
         }
     }
 

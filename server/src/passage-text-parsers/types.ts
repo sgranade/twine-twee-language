@@ -102,6 +102,21 @@ export interface StoryFormatParser {
         index: ProjectIndex,
     ): CompletionList | null;
     /**
+     * Get the format's special passage names to offer as completions in a
+     * passage header's name.
+     *
+     * @param index Twine project index.
+     * @returns Special passage names the project's format version supports.
+     */
+    getSpecialPassageNames?(index: ProjectIndex): string[];
+    /**
+     * Get the format's special passage tags to offer as completions in a
+     * passage header's tags.
+     *
+     * @param index Twine project index.
+     * @returns Special tags the project's format version supports.
+     */
+    getSpecialPassageTags?(index: ProjectIndex): string[]; /**
      * Generate diagnostics.
      *
      * @param document Document to generate diagnostics for.
