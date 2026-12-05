@@ -16,7 +16,7 @@ import { getSugarCubeDefinitions } from "./sugarcube-parser";
 import {
     apiIntroducedIn,
     isSigil,
-    objectRoots,
+    storyDataObjects,
     sugarCubeBuiltInFunctions,
 } from "./sugarcube-script-symbols";
 import {
@@ -27,12 +27,8 @@ import {
 import { deprecatedApis } from "./sugarcube-deprecations";
 import * as SC2Patterns from "./sc2/sc2-patterns";
 
-// const sigiledVarOrObjectRootRegex = new RegExp(
-//     "^(?:[$_]\\w+|" + objectRoots.join("|") + ")$",
-// );
-
-const sigiledVarOrObjectRootRegex = new RegExp(
-    `^(?:(?:${SC2Patterns.variableWithSigil})|${objectRoots.join("|")})`,
+const sigiledVarOrStoryDataObjectRegex = new RegExp(
+    `^(?:(?:${SC2Patterns.variableWithSigil})|${storyDataObjects.join("|")})`,
 );
 
 /**
@@ -60,7 +56,7 @@ function generateVariableAndPropertyCompletions(
     // that match the full context.
     const textSegments = text.split(".");
     // If we don't start w/a sigiled var or an object, bail
-    if (!sigiledVarOrObjectRootRegex.test(textSegments[0])) return null;
+    if (!sigiledVarOrStoryDataObjectRegex.test(textSegments[0])) return null;
 
     if (textSegments.length > 1) {
         const segmentCount = textSegments.length;
@@ -86,7 +82,7 @@ function generateVariableAndPropertyCompletions(
         }
     } else {
         // Get all variables (set or not) that start with the available text.
-        // N.B. We skip object roots in this case since they should be picked
+        // N.B. We skip story data in this case since they should be picked
         // up after this function's called if we return `null`.
         if (isSigil(text[0])) {
             completions.push(
@@ -341,7 +337,7 @@ function generateApiAndFunctionCompletions(
         if (fn.startsWith(text)) completions.push(fn);
     }
     // Add in SugarCube objects
-    for (const o of objectRoots) {
+    for (const o of storyDataObjects) {
         if (o.startsWith(text)) completions.push(o);
     }
 

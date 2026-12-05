@@ -14,6 +14,7 @@ import { generateNeverAssignedToDiagnostics } from "../assignments";
 import { generateScriptLocalDeclarationDiagnostics } from "../script-local-declarations";
 import { allBuiltInMacros, allMacros } from "./macros";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
+import { storyDataObjects } from "./sugarcube-script-symbols";
 import { builtinVars, builtInVarsAndProperties } from "./sugarcube-variables";
 import { OSugarCubeSymbolKind } from "./types";
 
@@ -143,7 +144,7 @@ export function generateDiagnostics(
             propertySetKind: OSugarCubeSymbolKind.PropertySet,
             builtInVariables: builtinVars,
             builtInProperties: builtInVarsAndProperties,
-            indexedBuiltInVariables: ["setup", "settings"],
+            indexedBuiltInVariables: storyDataObjects,
             message:
                 "This isn't set in any <<set>> macro, setter link, or JavaScript section; make sure you've spelled it correctly.",
         }),

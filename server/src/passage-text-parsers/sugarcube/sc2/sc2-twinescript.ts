@@ -17,6 +17,8 @@ import {
 import { StoryFormatParsingState, tokenizeWithScratchState } from "../../types";
 import {
     createTwineScriptExtractor,
+    isStoryDataObject,
+    storyDataObjects,
     sugarCubeBuiltInFunctions,
 } from "../sugarcube-script-symbols";
 
@@ -36,9 +38,11 @@ export const sugarCubeExcludedGlobals: ReadonlySet<string> = new Set([
 
 /**
  * Whether a bit of text starts with a variable sigil ($, _) or
- * is a settings or setup variable, and thus is a SugarCube variable.
+ * is a member of a story data object and thus is a SugarCube variable.
  */
-export const startIsVarRegexp = /^(\$|_|(set(tings|up))[.[])/;
+export const startIsVarRegexp = new RegExp(
+    `^(?:\\$|_|(?:${storyDataObjects.join("|")})[.[])`,
+);
 
 /**
  * Mapping of TwineScript sugaring to replacements.
@@ -274,8 +278,7 @@ function resugarShapeSources(
             if (
                 root.startsWith("$") ||
                 root.startsWith("_") ||
-                root === "setup" ||
-                root === "settings"
+                isStoryDataObject(root)
             ) {
                 sources.push(source);
                 continue;

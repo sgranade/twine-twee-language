@@ -117,9 +117,12 @@ function sigilForRootName(name: string | undefined): Sigil | undefined {
     return undefined;
 }
 
-// SugarCube globals whose properties are indexed in script code
-export const objectRoots = ["setup", "settings"] as const;
-type ObjectRoot = (typeof objectRoots)[number];
+// SugarCube globals whose properties are indexed in script code.
+export const storyDataObjects = ["setup", "settings"] as const;
+type StoryDataObject = (typeof storyDataObjects)[number];
+export function isStoryDataObject(name: string): name is StoryDataObject {
+    return (storyDataObjects as readonly string[]).includes(name);
+}
 
 // How a `Setting` method uses the setting its first argument names: `define`
 // creates it w/a known value, `set` writes its second argument, and `read`
@@ -632,15 +635,19 @@ function createRootTracer(
         return undefined;
     };
 
-    // The object root an expression is, if it's SugarCube's `setup` or
+    // The story data object an expression is, if it's SugarCube's `setup` or
     // `settings` or a never-reassigned alias of one.
-    const objectRootPath = (node: acorn.Node): ObjectRoot | undefined => {
-        const root = objectRoots.find((name) => isSugarCubeGlobal(node, name));
+    const storyDataObjectOf = (
+        node: acorn.Node,
+    ): StoryDataObject | undefined => {
+        const root = storyDataObjects.find((name) =>
+            isSugarCubeGlobal(node, name),
+        );
         if (root) return root;
         // This doesn't include `window.setup` or `window.settings`, since
         // SugarCube doesn't add them there
         return node.type === "Identifier"
-            ? aliasRoot(node as acorn.Identifier, objectRootPath)
+            ? aliasRoot(node as acorn.Identifier, storyDataObjectOf)
             : undefined;
     };
 
@@ -710,8 +717,8 @@ function createRootTracer(
         sugarCubeApiChain,
         rootSigil,
         statePathOf: pathThrough(stateRootPath),
-        objectPathOf: pathThrough(objectRootPath),
-        objectRootPath,
+        storyDataPathOf: pathThrough(storyDataObjectOf),
+        storyDataObjectOf,
         settingCall,
         stateVarCall,
         staticKeyName,
@@ -1104,7 +1111,7 @@ export function createSugarCubeScriptExtractor({
          */
         const tracer = createRootTracer(text, scopeManager);
         const pathOf: StaticPathOf = (node) =>
-            tracer.statePathOf(node) ?? tracer.objectPathOf(node);
+            tracer.statePathOf(node) ?? tracer.storyDataPathOf(node);
         const stateRooted = extractStateRootSymbols(ast, tracer, pathOf);
         const scriptLocalNames =
             scriptLocal === "declarations"
@@ -1133,7 +1140,11 @@ export function createSugarCubeScriptExtractor({
             ),
             properties: [
                 ...stateRooted.properties,
-                ...extractObjectRootAndAssignedProperties(ast, tracer, pathOf),
+                ...extractStoryDataObjectAndAssignedProperties(
+                    ast,
+                    tracer,
+                    pathOf,
+                ),
             ].sort((a, b) => a.at - b.at),
             diagnostics: findScriptDiagnostics(ast, tracer, formatVersion),
         };
@@ -1150,11 +1161,11 @@ export function createSugarCubeScriptExtractor({
  * shape sources and recognize a self-reference.
  * @returns Property occurrences.
  */
-function extractObjectRootAndAssignedProperties(
+function extractStoryDataObjectAndAssignedProperties(
     ast: acorn.Node,
     {
-        objectRootPath,
-        objectPathOf,
+        storyDataObjectOf,
+        storyDataPathOf,
         settingCall,
         memberName,
         staticKeyName,
@@ -1170,7 +1181,7 @@ function extractObjectRootAndAssignedProperties(
         pattern: acorn.ObjectPattern,
         source: acorn.AnyNode,
     ) => {
-        const path = objectPathOf(source);
+        const path = storyDataPathOf(source);
         if (!path) return;
         for (const prop of pattern.properties) {
             if (prop.type !== "Property") continue;
@@ -1191,7 +1202,7 @@ function extractObjectRootAndAssignedProperties(
         const node = rawNode as acorn.AnyNode;
         switch (node.type) {
             case "MemberExpression": {
-                const root = objectRootPath(node.object);
+                const root = storyDataObjectOf(node.object);
                 if (!root) break;
                 properties.push(
                     ...memberChainProperties(
@@ -1283,7 +1294,7 @@ export function createTwineScriptExtractor({
         const defaultPathOf = storyPathOf(isGlobalName);
         const pathOf: StaticPathOf = (node) =>
             tracer.statePathOf(node) ??
-            tracer.objectPathOf(node) ??
+            tracer.storyDataPathOf(node) ??
             defaultPathOf(node);
         const sigiled = extractSymbols(ast, isGlobalName, {
             isAssignmentContext,
