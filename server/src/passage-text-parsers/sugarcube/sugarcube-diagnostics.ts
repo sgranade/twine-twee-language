@@ -13,9 +13,12 @@ import { ProjectIndex } from "../../project-index";
 import { generateNeverAssignedToDiagnostics } from "../assignments";
 import { generateScriptLocalDeclarationDiagnostics } from "../script-local-declarations";
 import { allBuiltInMacros, allMacros } from "./macros";
+import {
+    builtinVars,
+    builtInVarsAndProperties,
+    storyDataObjects,
+} from "./sugarcube-api";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
-import { storyDataObjects } from "./sugarcube-script-symbols";
-import { builtinVars, builtInVarsAndProperties } from "./sugarcube-variables";
 import { OSugarCubeSymbolKind } from "./types";
 
 /**

@@ -16,11 +16,11 @@ import {
 } from "../../host-globals";
 import { StoryFormatParsingState, tokenizeWithScratchState } from "../../types";
 import {
-    createTwineScriptExtractor,
     isStoryDataObject,
     storyDataObjects,
     sugarCubeBuiltInFunctions,
-} from "../sugarcube-script-symbols";
+} from "../sugarcube-api";
+import { createTwineScriptExtractor } from "../sugarcube-script-symbols";
 
 /**
  * Globals that are never SugarCube story variables.

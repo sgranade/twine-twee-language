@@ -901,5 +901,16 @@ describe("SugarCube Completions", () => {
                 "Config.ui.updateStoryElements",
             ]);
         });
+
+        for (const [text, label, before, since] of [
+            ["Engine.st", "Engine.state", "2.6.0", "2.7.0"],
+            ["Engine.S", "Engine.State", "2.36.0", "2.37.0"],
+            ["Config.saves.me", "Config.saves.metadata", "2.36.0", "2.37.0"],
+        ]) {
+            it(`should suggest ${label} as of ${since} but not at ${before}`, () => {
+                expect(apiCompletionLabels(text, before)).to.be.undefined;
+                expect(apiCompletionLabels(text, since)).to.eql([label]);
+            });
+        }
     });
 });

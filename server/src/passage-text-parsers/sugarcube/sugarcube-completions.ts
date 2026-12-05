@@ -15,16 +15,16 @@ import { isVersionAtLeast } from "../../utilities";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
 import {
     apiIntroducedIn,
-    isSigil,
+    deprecatedApis,
     storyDataObjects,
     sugarCubeBuiltInFunctions,
-} from "./sugarcube-script-symbols";
+} from "./sugarcube-api";
+import { isSigil } from "./sugarcube-script-symbols";
 import {
     OSugarCubeSymbolKind,
     SugarCubeParserAPI,
     SugarCubeSymbol,
 } from "./types";
-import { deprecatedApis } from "./sugarcube-deprecations";
 import * as SC2Patterns from "./sc2/sc2-patterns";
 
 const sigiledVarOrStoryDataObjectRegex = new RegExp(

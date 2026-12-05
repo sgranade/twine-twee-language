@@ -10,7 +10,7 @@ import {
 } from "../../project-index";
 import { positionInRange } from "../../utilities";
 import { ParsingState } from "../types";
-import { builtinVars, builtInVarsAndProperties } from "./sugarcube-variables";
+import { builtinVars, builtInVarsAndProperties } from "./sugarcube-api";
 import {
     OSugarCubeSymbolKind,
     scriptLocalKinds,
