@@ -50,57 +50,150 @@ export const startIsVarRegexp = new RegExp(
  *
  * Adapted from SugarCube's `scripting.js`
  */
-const desugarMap: { [key: string]: string } = {
+const desugarMap: ReadonlyMap<string, string> = new Map([
     // We replace variable sigils with a letter so that later tokenizing works
     // properly
     // Story $variable sigil-prefix.
-    $: "X",
+    ["$", "X"],
     // Temporary _variable sigil-prefix.
-    _: "Y",
+    ["_", "Y"],
     // Assignment operator.
-    to: "=",
+    ["to", "="],
     // Equality operators.
-    eq: "==",
-    neq: "!=",
-    is: "===",
-    isnot: "!==",
+    ["eq", "=="],
+    ["neq", "!="],
+    ["is", "==="],
+    ["isnot", "!=="],
     // Relational operators.
-    gt: ">",
-    gte: ">=",
-    lt: "<",
-    lte: "<=",
+    ["gt", ">"],
+    ["gte", ">="],
+    ["lt", "<"],
+    ["lte", "<="],
     // Logical operators.
-    and: "&&",
-    or: "||",
+    ["and", "&&"],
+    ["or", "||"],
     // Unary operators.
-    not: "!",
+    ["not", "!"],
     // `def` and `ndef` expand to multi-element expressions like `"undefined" !== typeof`.
     // Since we're only desugaring TwineScript to create semantic tokens, we'll fake the
     // funk and swap them out with a single unary operator so we get the right semantic token
-    def: "!",
-    ndef: "!",
-};
+    ["def", "!"],
+    ["ndef", "!"],
+]);
 /**
- * A character that can be part of a TwineScript bareword.
+ * RegExp that splits TwineScript into SugarCube's desugaring tokens.
+ *
+ * Matches `desugarRE` in SugarCube's `src/markup/scripting.js`.
+ * Only template literals and barewords can hold sugar. Characters like
+ * whitespace or a quote with no closing quote are skipped. A template
+ * literal ends at its first unescaped backtick, so SugarCube doesn't
+ * handle nested template literals, and an unterminated
+ * template literal's backtick is part of a bareword.
  */
-const barewordChar = "[^\\s\"'=+\\-*/%<>&|^~!?:,;()[\\]{}]";
-/**
- * RegExp to find keys in the desugarMap
- */
-const desugarRegExp = new RegExp(
+const desugarTokenRegExp = new RegExp(
     [
-        // Variable sigils. A bareword that matches SugarCube's
-        // `Patterns.variable` has only its first character desugared, so
-        // `$$x` is the story variable `$x`. SugarCube splits spread syntax
-        // (`...`) off before barewords, so `...$x` desugars too
-        `(?:(?<!${barewordChar})|(?<=(?<!${barewordChar})\\.{3}))(?=${twineScriptVariable})[$_]`,
-        // Word operators when they're a whole bareword
-        `(?<!${barewordChar})(?:to|n?eq|is(?:not)?|gte?|lte?|and|or|not|n?def)(?!${barewordChar})`,
-        '(?:"(?:\\\\.|[^"\\\\])+")', // Double quoted string
-        "(?:'(?:\\\\.|[^'\\\\])+')", // Single quoted string
+        "(?:\"\"|''|``)", // Empty quotes (incl. template literal)
+        '(?:"(?:\\\\.|[^"\\\\])+")', // Double quoted, non-empty
+        "(?:'(?:\\\\.|[^'\\\\])+')", // Single quoted, non-empty
+        "(`(?:\\\\.|[^`\\\\])+`)", // 1=Template literal, non-empty
+        "(?:[=+\\-*/%<>&|^~!?:,;()[\\]{}]+)", // Operator characters
+        "(?:\\.{3})", // Spread/rest syntax
+        "([^\"'=+\\-*/%<>&|^~!?:,;()[\\]{}\\s]+)", // 2=Barewords
     ].join("|"),
     "g",
 );
+
+/**
+ * RegExp that finds the end of a template literal's `${…}` group.
+ *
+ * Matches `templateGroupParseRE` in SugarCube's `src/markup/scripting.js`.
+ */
+const templateGroupTokenRegExp = new RegExp(
+    [
+        "(?:\"\"|'')", // Empty quotes
+        '(?:"(?:\\\\.|[^"\\\\])+")', // Double quoted, non-empty
+        "(?:'(?:\\\\.|[^'\\\\])+')", // Single quoted, non-empty
+        "(\\{)", // 1=Opening curly brace
+        "(\\})", // 2=Closing curly brace
+    ].join("|"),
+    "g",
+);
+
+/**
+ * RegExp that tests whether a bareword starts with a variable.
+ */
+const barewordStartsWithVariableRegExp = new RegExp(`^${twineScriptVariable}`);
+
+/**
+ * Find the sugar in a span of TwineScript.
+ *
+ * Matches `desugar()` in SugarCube's `src/markup/scripting.js`.
+ *
+ * @param str TwineScript expression.
+ * @param start Start of the span.
+ * @param end End of the span.
+ * @param found Sugar found so far, by offset in `str`; found sugar is added.
+ */
+function findSugar(
+    str: string,
+    start: number,
+    end: number,
+    found: Map<number, string>,
+): void {
+    // A bareword that starts with a variable has only its sigil desugared, so
+    // `$$x` is the story variable `$x` and the `to` in `$p.to` is a property.
+    // Other barewords are desugared only when the whole bareword is sugar.
+
+    for (const m of str.slice(start, end).matchAll(desugarTokenRegExp)) {
+        const index = start + m.index;
+        if (m[1] !== undefined) {
+            findTemplateSugar(str, index, index + m[1].length, found);
+        } else if (m[2] !== undefined) {
+            let token = m[2];
+            // A lone sigil is the raw character or a function alias
+            if (token === "$" || token === "_") continue;
+            if (barewordStartsWithVariableRegExp.test(token)) token = token[0];
+            if (desugarMap.has(token)) found.set(index, token);
+        }
+    }
+}
+
+/**
+ * Find the sugar in a template literal's `${…}` groups the way SugarCube's
+ * `desugarTemplate()` does (`src/markup/scripting.js`).
+ *
+ * @param str TwineScript expression.
+ * @param start Offset of the template literal's opening backtick.
+ * @param end Offset just past its closing backtick.
+ * @param found Sugar found so far, by offset in `str`; found sugar is added.
+ */
+function findTemplateSugar(
+    str: string,
+    start: number,
+    end: number,
+    found: Map<number, string>,
+): void {
+    // Every `${` starts a group, even an escaped one, and a group with no
+    // closing brace is skipped. The search for the next `${` resumes at the
+    // start of the group just desugared, so a `${` inside that group (in one of
+    // its strings, say) starts a group too. SugarCube resumes there plus the
+    // desugared group's change in length, which depends on its replacements
+    // (`$` becomes `State.variables.`); we don't model that offset.
+    for (const groupMatch of str.slice(start, end).matchAll(/\$\{/g)) {
+        const groupStart = start + groupMatch.index + 2;
+        let depth = 1;
+        for (const m of str
+            .slice(groupStart, end)
+            .matchAll(templateGroupTokenRegExp)) {
+            if (m[1] !== undefined) depth++;
+            else if (m[2] !== undefined) depth--;
+            if (depth === 0) {
+                findSugar(str, groupStart, groupStart + m.index, found);
+                break;
+            }
+        }
+    }
+}
 
 /**
  * Position mapping for position-preserving substitution.
@@ -139,24 +232,21 @@ export function desugar(str: string): DesugarResult {
     // using position-preserving substitution.
     let sliceStart = 0;
     let runningDelta = 0;
-    desugarRegExp.lastIndex = 0;
-    for (const m of str.matchAll(desugarRegExp)) {
-        const foundString =
-            (m[0].startsWith('"') && m[0].endsWith('"')) ||
-            (m[0].startsWith("'") && m[0].endsWith("'"));
-        let replacement = m[0];
-        if (!foundString) {
-            replacement = desugarMap[m[0]] || "";
-            result.positionMapping.push({
-                originalStart: m.index,
-                originalString: m[0],
-                newStart: m.index + runningDelta,
-                newEnd: m.index + runningDelta + replacement.length,
-            });
-            runningDelta += replacement.length - m[0].length;
-        }
-        desugaredSubstrs.push(str.slice(sliceStart, m.index), replacement);
-        sliceStart = m.index + m[0].length;
+    // SugarCube can reach the same sugar twice (see `findTemplateSugar()`),
+    // so sugar is keyed by its offset
+    const found = new Map<number, string>();
+    findSugar(str, 0, str.length, found);
+    for (const [index, sugar] of [...found].sort(([a], [b]) => a - b)) {
+        const replacement = desugarMap.get(sugar) ?? "";
+        result.positionMapping.push({
+            originalStart: index,
+            originalString: sugar,
+            newStart: index + runningDelta,
+            newEnd: index + runningDelta + replacement.length,
+        });
+        runningDelta += replacement.length - sugar.length;
+        desugaredSubstrs.push(str.slice(sliceStart, index), replacement);
+        sliceStart = index + sugar.length;
     }
     desugaredSubstrs.push(str.slice(sliceStart));
 

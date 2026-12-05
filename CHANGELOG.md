@@ -69,7 +69,8 @@ Four big changes:
 - SugarCube: Now properly handles comma-separated lists in `<<unset>>`.
 - SugarCube: The `<<choice>>` macro is now named "choice" and not "actions", whoops.
 - SugarCube: Variables with multiple sigils now index properly, for those of you using `$$cashmoney` as a variable name or accessors like `$x[$$key]` in passage text.
-- SugarCube: Properties that contain word operators like `$p.to` no longer raise wrong errors.
+- SugarCube: Properties that contain word operators like `$p.to` no longer cause wrong errors.
+- SugarCube: Quotes or word operators in TwineScript template literals like ``<<set $m to `it's ${$x to 1}` + 'a'>>`` no longer cause wrong errors.
 
 ## [1.1.5] - 2026 04 12
 
