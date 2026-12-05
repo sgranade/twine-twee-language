@@ -94,7 +94,8 @@ const desugarRegExp = new RegExp(
         // `$$x` is the story variable `$x`. SugarCube splits spread syntax
         // (`...`) off before barewords, so `...$x` desugars too
         `(?:(?<!${barewordChar})|(?<=(?<!${barewordChar})\\.{3}))(?=${twineScriptVariable})[$_]`,
-        "\\b(?:to|n?eq|is(?:not)?|gte?|lte?|and|or|not|n?def)\\b", // Word operators
+        // Word operators when they're a whole bareword
+        `(?<!${barewordChar})(?:to|n?eq|is(?:not)?|gte?|lte?|and|or|not|n?def)(?!${barewordChar})`,
         '(?:"(?:\\\\.|[^"\\\\])+")', // Double quoted string
         "(?:'(?:\\\\.|[^'\\\\])+')", // Single quoted string
     ].join("|"),

@@ -4344,6 +4344,90 @@ describe("SugarCube Parser", () => {
             expect(errors).to.be.empty;
         });
 
+        describe("word operators", () => {
+            it("should leave a property named like a word operator alone", () => {
+                const { references, errors } = parse("<<set $o to $p.to>>");
+
+                expect(errors).to.be.empty;
+                expect(references.map((r) => r.contents)).to.have.members([
+                    "$o",
+                    "$p",
+                    "$p.to",
+                ]);
+            });
+
+            for (const passage of [
+                "<<if $item.is and $x.not>><</if>>",
+                "<<run $list.and()>>",
+            ]) {
+                it(`should report no errors for properties named like word operators in ${passage}`, () => {
+                    const { errors } = parse(passage);
+
+                    expect(errors).to.be.empty;
+                });
+            }
+
+            it("should desugar standalone word operators", () => {
+                const { references, tokens, errors } = parse(
+                    "<<if $a is $b and not $c>><</if>>",
+                );
+
+                expect(errors).to.be.empty;
+                expect(references.map((r) => r.contents)).to.eql([
+                    "$a",
+                    "$b",
+                    "$c",
+                ]);
+                expect(
+                    tokens
+                        .filter((t) => t.tokenType === ETokenType.operator)
+                        .map((t) => [t.char, t.length]),
+                ).to.eql([
+                    [8, 2], // is
+                    [14, 3], // and
+                    [18, 3], // not
+                ]);
+            });
+
+            for (const [passage, kind, operator] of [
+                ["<<set $x to 1>>", OSugarCubeSymbolKind.VariableSet, [9, 2]], // to
+                ["<<if def $x>><</if>>", OSugarCubeSymbolKind.Variable, [5, 3]], // def
+            ] as const) {
+                it(`should desugar the standalone word operator in ${passage}`, () => {
+                    const { references, tokens, errors } = parse(passage);
+
+                    expect(errors).to.be.empty;
+                    expect(references.map((r) => [r.contents, r.kind])).to.eql([
+                        ["$x", kind],
+                    ]);
+                    expect(
+                        tokens
+                            .filter((t) => t.tokenType === ETokenType.operator)
+                            .map((t) => [t.char, t.length]),
+                    ).to.eql([operator]);
+                });
+            }
+
+            it("should leave a variable named like a word operator alone", () => {
+                const { references, errors } = parse("<<set $to to 1>>");
+
+                expect(errors).to.be.empty;
+                expect(references.map((r) => [r.contents, r.kind])).to.eql([
+                    ["$to", OSugarCubeSymbolKind.VariableSet],
+                ]);
+            });
+
+            it("should desugar a word operator next to a quote", () => {
+                const { tokens } = parse("<<if \"a\"is'a'>><</if>>");
+
+                expect(
+                    tokens
+                        .filter((t) => t.tokenType === ETokenType.operator)
+                        .map((t) => [t.char, t.length]),
+                ).to.eql([[8, 2]]);
+            });
+        });
+
         describe("sigils", () => {
             it("should name a story variable with a doubled sigil as SugarCube does", () => {
                 const { references, errors } = parse("<<set $$x to 1>>");
