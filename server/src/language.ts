@@ -9,6 +9,11 @@ export const tagRegex = /\[(.*?)((?<!\\)\])\s*/;
 export const openMetaCharRegex = /(?<!\\)(\{|\[)/;
 
 /**
+ * Regex to find the unescaped `]` that closes a Twee 3 header's tags.
+ */
+export const closeTagListRegex = /(?<!\\)\]/;
+
+/**
  * Regex to find all closing meta characters in a Twee 3 header.
  *
  * The regex is global and multi-line.

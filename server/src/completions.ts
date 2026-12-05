@@ -18,6 +18,7 @@ import {
     storyDataJSONUri,
     updateEmbeddedDocument,
 } from "./embedded-languages";
+import { closeTagListRegex, openMetaCharRegex } from "./language";
 import { getStoryFormatParser } from "./passage-text-parsers";
 import { Passage, ProjectIndex } from "./project-index";
 import { containingRange, positionInRange } from "./utilities";
@@ -433,61 +434,51 @@ function generatePassageTagCompletions(
     )
         return;
 
+    // Follow the parser's header structure (`parsePassageHeader`): after the
+    // name, the first unescaped [ or { decides whether there's a tag list,
+    // and the list runs to the next unescaped ]. A [ or ] inside metadata
+    // isn't part of it, and a { inside the list is part of a tag.
     const completionOffset = document.offsetAt(position);
     const text = document.getText();
-    let tagBeginOffset: number | undefined;
-    let bracketOffset: number | undefined;
-    let spaceOffset: number | undefined;
-    let commaOffset: number | undefined;
-    // Find where the tags begin and note if there's a space before us
-    for (let i = completionOffset - 1; i >= 0; i--) {
-        // Don't go further back than the current line
-        if (text[i] === "\n") break;
-        // A ] before us means we're past the tags
-        if (text[i] === "]") return;
 
-        // Go until we find a leading [, but note if we find a space or a comma (prior to a space)
-        if (text[i] === "[") {
-            bracketOffset = i;
-            tagBeginOffset = i + 1;
-            break;
-        } else if (
-            text[i] === "," &&
-            spaceOffset === undefined &&
-            commaOffset === undefined
-        ) {
-            commaOffset = i;
-        } else if (text[i] === " " && spaceOffset === undefined) {
-            spaceOffset = i;
-        }
-    }
-    if (tagBeginOffset === undefined) return;
+    const nameEndOffset = document.offsetAt(passage.name.location.range.end);
+    const lineBreak = text.slice(nameEndOffset).search(/[\r\n]/);
+    const lineEndOffset =
+        lineBreak === -1 ? text.length : nameEndOffset + lineBreak;
+    const afterName = text.slice(nameEndOffset, lineEndOffset);
+    const openMatch = openMetaCharRegex.exec(afterName);
+    if (openMatch === null || openMatch[0] !== "[") return;
+    const bracketOffset = nameEndOffset + openMatch.index;
+    if (completionOffset <= bracketOffset) return;
+    const closeMatch = closeTagListRegex.exec(
+        text.slice(bracketOffset + 1, lineEndOffset),
+    );
+    const tagListEndOffset =
+        closeMatch === null
+            ? lineEndOffset
+            : bracketOffset + 1 + closeMatch.index;
+    if (completionOffset > tagListEndOffset) return;
 
-    // If we found a space, that's where the tag should begin
-    if (spaceOffset !== undefined) {
-        tagBeginOffset = spaceOffset + 1;
-    }
-
-    // Find where the tag should end: ], { (for metadata), a space, or EOL
-    let tagEndOffset: number | undefined;
-    for (
-        tagEndOffset = completionOffset;
-        tagEndOffset < text.length;
-        tagEndOffset++
-    ) {
-        // Don't go further than the current line, ], {, or a space
-        if (
-            text[tagEndOffset] === "]" ||
-            text[tagEndOffset] === "{" ||
-            text[tagEndOffset] === " " ||
-            text[tagEndOffset] === "\r" ||
-            text[tagEndOffset] === "\n"
-        ) {
-            break;
-        }
-    }
-    // Handle the case where the tag is empty []
-    if (tagEndOffset < tagBeginOffset) tagEndOffset = tagBeginOffset;
+    // Tags are separated by whitespace
+    const beforeCursor = text.slice(bracketOffset + 1, completionOffset);
+    const lastWhitespace = beforeCursor.search(/\s\S*$/);
+    // beforeCursor starts one past the [; the tag starts one past the whitespace
+    let tagBeginOffset =
+        lastWhitespace === -1
+            ? bracketOffset + 1
+            : bracketOffset + 1 + lastWhitespace + 1;
+    const afterCursor = text.slice(completionOffset, tagListEndOffset);
+    const nextWhitespace = afterCursor.search(/\s/);
+    let tagEndOffset =
+        nextWhitespace === -1
+            ? tagListEndOffset
+            : completionOffset + nextWhitespace;
+    // A comma in the tag being typed separates `tt3-disable` codes
+    const lastComma = text
+        .slice(tagBeginOffset, completionOffset)
+        .lastIndexOf(",");
+    const commaOffset =
+        lastComma === -1 ? undefined : tagBeginOffset + lastComma;
 
     let tags: Set<string>;
     // If the tag `tt3-disable` is before the current one, we need to suggest diagnostics

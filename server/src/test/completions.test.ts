@@ -960,6 +960,120 @@ describe("Completions", () => {
             expect(results).to.be.null;
         });
 
+        describe("in a header with metadata", () => {
+            /**
+             * Complete in passage P's header with another passage tagged
+             * `wide`.
+             *
+             * @param header Header line.
+             * @param character Character on the header line to complete at.
+             * @returns The completions.
+             */
+            const completeInHeader = (header: string, character: number) => {
+                const doc = TextDocument.create(
+                    "fake-uri",
+                    "",
+                    0,
+                    `${header}\nContents`,
+                );
+                const passage = buildPassage({
+                    label: "P",
+                    location: {
+                        uri: "fake-uri",
+                        range: Range.create(0, 3, 0, 4),
+                    },
+                    scope: Range.create(0, 0, 1, 8),
+                });
+                const other = buildPassage({
+                    label: "Other",
+                    scope: Range.create(3, 0, 4, 10),
+                });
+                other.tags = [
+                    buildTag(
+                        "wide",
+                        Location.create("fake-uri", Range.create(3, 10, 3, 14)),
+                    ),
+                ];
+                const index = new Index();
+                index.setPassages("fake-uri", [passage, other]);
+                return uut.generateCompletions(
+                    doc,
+                    Position.create(0, character),
+                    index,
+                    true,
+                );
+            };
+
+            it("should not suggest tags after a [ in metadata", async () => {
+                const results = await completeInHeader(':: P {"p":"["}', 12);
+
+                expect(results).to.be.null;
+            });
+
+            it("should not suggest tags after a [ and a space in metadata", async () => {
+                const results = await completeInHeader(':: P {"p":"[a b"}', 15);
+
+                expect(results).to.be.null;
+            });
+
+            it("should not suggest tags after a [ in metadata that follows the tags", async () => {
+                const results = await completeInHeader(
+                    ':: P [tag] {"p":"["}',
+                    18,
+                );
+
+                expect(results).to.be.null;
+            });
+
+            it("should suggest tags in a tag list followed by metadata", async () => {
+                const results = await completeInHeader(':: P [t] {"p":1}', 7);
+
+                expect(results?.items.map((i) => i.label)).to.have.members([
+                    "wide",
+                    DisableDiagnosticTag,
+                ]);
+                expect(results?.itemDefaults?.editRange).to.eql(
+                    Range.create(0, 6, 0, 7),
+                );
+            });
+
+            it("should suggest tags for a tag that contains a {", async () => {
+                const results = await completeInHeader(":: P [a{b]", 9);
+
+                expect(results?.items.map((i) => i.label)).to.have.members([
+                    "wide",
+                    DisableDiagnosticTag,
+                ]);
+                expect(results?.itemDefaults?.editRange).to.eql(
+                    Range.create(0, 6, 0, 9),
+                );
+            });
+
+            it("should not end the tag list at an escaped ]", async () => {
+                const results = await completeInHeader(":: P [a\\]b]", 10);
+
+                expect(results?.itemDefaults?.editRange).to.eql(
+                    Range.create(0, 6, 0, 10),
+                );
+            });
+
+            it("should end an unclosed tag list at a CRLF line ending", async () => {
+                const results = await completeInHeader(":: P [w\r", 7);
+
+                expect(results?.itemDefaults?.editRange).to.eql(
+                    Range.create(0, 6, 0, 7),
+                );
+            });
+
+            it("should cover the whole tag when the cursor is before a { in it", async () => {
+                const results = await completeInHeader(":: P [a{b]", 7);
+
+                expect(results?.itemDefaults?.editRange).to.eql(
+                    Range.create(0, 6, 0, 9),
+                );
+            });
+        });
+
         describe("At the end of the document", function () {
             // A hang here blocks the event loop, so mocha's timeout can't
             // fire. The calls run in a worker that the helper terminates.
