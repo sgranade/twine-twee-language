@@ -4364,7 +4364,7 @@ describe("SugarCube Parser", () => {
                 ]);
             });
 
-            it("should name a story variable reached through a state root with a sigiled key the same as its doubled-sigil form", () => {
+            it("should name State.variables.$x as $$x", () => {
                 const { references } = parse("<<run State.variables.$x = 1>>");
 
                 expect(references.map((r) => r.contents)).to.eql(["$$x"]);

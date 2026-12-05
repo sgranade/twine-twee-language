@@ -357,6 +357,63 @@ describe("SugarCube Macros", () => {
                 ]);
             });
 
+            it("should capture TwineScript variables with doubled sigils in the range format", () => {
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: "0123456789\n123456789\n12345678901234",
+                    callbacks: callbacks,
+                });
+                state.currentPassage = buildPassage({
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(1, 2, 3, 4),
+                    ),
+                });
+                const storyFormatState = {
+                    passageTokens: {},
+                    unclosedMacros: [],
+                    widgetMacroRanges: [],
+                    api,
+                };
+                const macro = uut.allMacros()["for"];
+
+                macro.parseArgs!(
+                    "__i, $$v range $l",
+                    12,
+                    state,
+                    storyFormatState,
+                );
+
+                expect(callbacks.errors).to.be.empty;
+                expect(callbacks.references).to.eql([
+                    {
+                        contents: "__i",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 1, 1, 4),
+                        ),
+                        kind: OSugarCubeSymbolKind.VariableSet,
+                    },
+                    {
+                        contents: "$$v",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, 6, 1, 9),
+                        ),
+                        kind: OSugarCubeSymbolKind.VariableSet,
+                        opaque: true,
+                    },
+                    {
+                        contents: "$l",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(2, 6, 2, 8),
+                        ),
+                        kind: OSugarCubeSymbolKind.Variable,
+                    },
+                ]);
+            });
+
             it("should error on invalid range form syntax", () => {
                 const callbacks = new MockCallbacks();
                 const state = buildParsingState({

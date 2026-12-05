@@ -33,6 +33,10 @@ const anyChar = `(?:.|${lineTerminator})`;
  */
 export const nakedVariable = "(?:(?<!\\$)\\$[A-Za-z_]|_[A-Za-z$_])[\\w$]*";
 /**
+ * A sigiled variable in TwineScript.
+ */
+export const twineScriptVariable = "[$_][$A-Za-z_][\\w$]*";
+/**
  * TwineScript variable identifier.
  */
 export const identifier = "[A-Za-z$_][\\w$]*";
@@ -133,7 +137,7 @@ export const forMacroIsRange = `^(?:\\S${anyChar}*?\\s+)?range\\s+\\S${anyChar}*
 /**
  * The separated internals of a for macro that's using the range format.
  */
-export const forMacroRangeFormat = `^(?:(?:(${nakedVariable})\\s*,\\s*)?(${nakedVariable})\\s+)?range\\s+(\\S.*?)$`;
+export const forMacroRangeFormat = `^(?:(?:(${twineScriptVariable})\\s*,\\s*)?(${twineScriptVariable})\\s+)?range\\s+(\\S.*?)$`;
 
 // Most of the macro regexes are in `client-server.ts` because the client
 // needs access to them

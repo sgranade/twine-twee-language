@@ -27,8 +27,11 @@ import {
 } from "./types";
 import * as SC2Patterns from "./sc2/sc2-patterns";
 
+// Right now we can't tell if we're in a macro (TwineScript) or passage
+// text (barewords), so this uses the looser twineScriptVariable. We need
+// to take advantage of parsing information to improve completions overall.
 const sigiledVarOrStoryDataObjectRegex = new RegExp(
-    `^(?:(?:${SC2Patterns.nakedVariable})|${storyDataObjects.join("|")})`,
+    `^(?:(?:${SC2Patterns.twineScriptVariable})|${storyDataObjects.join("|")})`,
 );
 
 /**

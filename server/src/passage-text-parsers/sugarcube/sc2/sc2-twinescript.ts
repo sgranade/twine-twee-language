@@ -21,6 +21,7 @@ import {
     sugarCubeBuiltInFunctions,
 } from "../sugarcube-api";
 import { createTwineScriptExtractor } from "../sugarcube-script-symbols";
+import { twineScriptVariable } from "./sc2-patterns";
 
 /**
  * Globals that are never SugarCube story variables.
@@ -92,7 +93,7 @@ const desugarRegExp = new RegExp(
         // `Patterns.variable` has only its first character desugared, so
         // `$$x` is the story variable `$x`. SugarCube splits spread syntax
         // (`...`) off before barewords, so `...$x` desugars too
-        `(?:(?<!${barewordChar})|(?<=(?<!${barewordChar})\\.{3}))[$_](?=[A-Za-z$_])`,
+        `(?:(?<!${barewordChar})|(?<=(?<!${barewordChar})\\.{3}))(?=${twineScriptVariable})[$_]`,
         "\\b(?:to|n?eq|is(?:not)?|gte?|lte?|and|or|not|n?def)\\b", // Word operators
         '(?:"(?:\\\\.|[^"\\\\])+")', // Double quoted string
         "(?:'(?:\\\\.|[^'\\\\])+')", // Single quoted string

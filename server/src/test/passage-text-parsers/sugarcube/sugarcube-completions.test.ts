@@ -63,6 +63,46 @@ describe("SugarCube Completions", () => {
             );
         });
 
+        it("should suggest variables after a $$ in TwineScript", () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage\n<<set $$",
+            );
+            const position = Position.create(1, 8);
+            const index = new Index();
+            index.setReferences("fake-uri", [
+                {
+                    contents: "$$var1",
+                    locations: [
+                        Location.create("fake-uri", Range.create(1, 2, 3, 4)),
+                    ],
+                    kind: OSugarCubeSymbolKind.VariableSet,
+                },
+                {
+                    contents: "$var2",
+                    locations: [
+                        Location.create("fake-uri", Range.create(5, 6, 7, 8)),
+                    ],
+                    kind: OSugarCubeSymbolKind.Variable,
+                },
+            ]);
+            const parser = uut.getSugarCubeParser(undefined);
+
+            const results = parser?.generateCompletions(
+                doc,
+                position,
+                [],
+                index,
+            );
+
+            expect(results?.items.map((i) => i.label)).to.eql(["$$var1"]);
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(1, 6, 1, 8),
+            );
+        });
+
         it("should suggest variables after a _", () => {
             const doc = TextDocument.create(
                 "fake-uri",
