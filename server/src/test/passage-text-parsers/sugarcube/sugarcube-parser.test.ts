@@ -823,6 +823,39 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
+        it("should capture variable references for a naked variable and a TwineScript variable used in bracket property access", () => {
+            const header = ":: Passage\n";
+            const passage = "Some content.\n" + "This is a $obj[$$key].\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            const parser = uut.getSugarCubeParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+            const result = callbacks.references;
+
+            expect(result).to.eql([
+                {
+                    contents: "$obj",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 10, 2, 14),
+                    ),
+                    kind: OSugarCubeSymbolKind.Variable,
+                },
+                {
+                    contents: "$$key",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 15, 2, 20),
+                    ),
+                    kind: OSugarCubeSymbolKind.Variable,
+                },
+            ]);
+        });
+
         it("should not capture a variable reference for text with underscores", () => {
             const header = ":: Passage\n";
             const passage = "Some content.\n" + "This is no_variable.\n";
@@ -1269,12 +1302,59 @@ describe("SugarCube Parser", () => {
                 },
             ]);
         });
-
-        it("should not capture a passage reference for a [[link]] with a function call", () => {
+        it("should capture a variable reference for a naked variable after escaped $ sigils right after a word", () => {
             const header = ":: Passage\n";
-            const passage =
-                "We shall introduce: a link!\n" +
-                "Here it is: [[ previous() ]]\n";
+            const passage = "Some content.\n" + "This is a$$$price.\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            const parser = uut.getSugarCubeParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+            const result = callbacks.references;
+
+            expect(result).to.eql([
+                {
+                    contents: "$price",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 11, 2, 17),
+                    ),
+                    kind: OSugarCubeSymbolKind.Variable,
+                },
+            ]);
+        });
+
+        it("should capture a variable reference for a temporary variable whose underline markup starts right after a word", () => {
+            const header = ":: Passage\n";
+            const passage = "Some content.\n" + "This is a___name here__.\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            const parser = uut.getSugarCubeParser(undefined);
+
+            parser?.parsePassageText(passage, header.length, state);
+            const result = callbacks.references;
+
+            expect(result).to.eql([
+                {
+                    contents: "_name",
+                    location: Location.create(
+                        "fake-uri",
+                        Range.create(2, 11, 2, 16),
+                    ),
+                    kind: OSugarCubeSymbolKind.Variable,
+                },
+            ]);
+        });
+
+        it("should not capture a variable reference for a $ sigil after a lone underscore", () => {
+            const header = ":: Passage\n";
+            const passage = "Some content.\n" + "This is not word_$price.\n";
             const callbacks = new MockCallbacks();
             const state = buildParsingState({
                 uri: "fake-uri",

@@ -102,13 +102,13 @@ export function getSugarCubeDefinitions(
  */
 const nakedVariableRegex = new RegExp(
     [
-        `(?:(?<!\\w)${SC2Patterns.nakedVariable})`, // variable
+        `(?:(?:(?<!\\w)|(?<=(?<!_)(?:__)+))${SC2Patterns.nakedVariable})`, // variable
         `(?:`,
         [
             `(?:\\.(?:${SC2Patterns.identifier}))`, // property
             `(?:\\[(?:\\d+)\\])`, // numeric accessor
             `(?:\\[(?:("|')(?:\\\\.|(?!\\\\|\\1).)+\\1)\\])`, // string accessor
-            `(?:\\[(?:${SC2Patterns.nakedVariable})\\])`, // variable accessor
+            `(?:\\[(?:${SC2Patterns.twineScriptVariable})\\])`, // variable accessor
         ].join("|"),
         `)*`,
     ].join(""),

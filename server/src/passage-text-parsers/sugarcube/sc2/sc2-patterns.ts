@@ -26,12 +26,11 @@ const lineTerminator = "[\\n\\r\\u2028\\u2029]";
  */
 const anyChar = `(?:.|${lineTerminator})`;
 /**
- * Naked variable with a single `$` (with no `$` before it) or `_` sigil in a
- * passage outside of TwineScript. Separate from the `variable` pattern b/c
- * naked variables don't accept `$$var` (that escapes a dollar sign) but do
- * accept `_$var`.
+ * Naked variable with a `$` or `_` sigil in passage text outside of
+ * TwineScript.
  */
-export const nakedVariable = "(?:(?<!\\$)\\$[A-Za-z_]|_[A-Za-z$_])[\\w$]*";
+export const nakedVariable =
+    "(?:(?<=(?<!\\$)(?:\\$\\$)*)\\$[A-Za-z_]|(?<=(?<!_)(?:__)*)_[A-Za-z$])[\\w$]*";
 /**
  * A sigiled variable in TwineScript.
  */
