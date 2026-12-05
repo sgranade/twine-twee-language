@@ -660,6 +660,14 @@ export const apiObjectIntroducedIn: ReadonlyMap<string, string> = new Map(
 );
 
 /**
+ * Kind of each SugarCube API, including namespaces
+ * (`Save`, `Save.browser`, `Save.browser.slot.save`).
+ */
+export const apiKinds: ReadonlyMap<string, SugarCubeApiKind> = new Map(
+    sugarCubeApis.map((api) => [api.path, api.kind]),
+);
+
+/**
  * The members of `window.SugarCube` that are story-format built-ins.
  */
 export const sugarCubeExports: ReadonlySet<string> = new Set(

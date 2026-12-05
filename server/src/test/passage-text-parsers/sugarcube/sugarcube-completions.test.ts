@@ -1,6 +1,12 @@
 import "mocha";
 import { expect } from "chai";
-import { Location, Position, Range, TextEdit } from "vscode-languageserver";
+import {
+    CompletionItemKind,
+    Location,
+    Position,
+    Range,
+    TextEdit,
+} from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { Index } from "../../../project-index";
@@ -895,12 +901,12 @@ describe("SugarCube Completions", () => {
             );
         });
 
-        // Labels of the API completions for the text after `<<= ` in a
-        // project at `formatVersion`
-        const apiCompletionLabels = (
+        // API completions for the text after `<<= ` in a project at
+        // `formatVersion`
+        const apiCompletions = (
             text: string,
             formatVersion: string,
-        ): string[] | undefined => {
+        ): [string, CompletionItemKind | undefined][] | undefined => {
             const doc = TextDocument.create(
                 "fake-uri",
                 "",
@@ -923,8 +929,16 @@ describe("SugarCube Completions", () => {
                     [],
                     index,
                 )
-                ?.items.map((item) => item.label);
+                ?.items.map((item) => [item.label, item.kind]);
         };
+
+        // Labels of the API completions for the text after `<<= ` in a
+        // project at `formatVersion`
+        const apiCompletionLabels = (
+            text: string,
+            formatVersion: string,
+        ): string[] | undefined =>
+            apiCompletions(text, formatVersion)?.map(([label]) => label);
 
         it("should not suggest Config.debug before 2.2.0", () => {
             expect(apiCompletionLabels("Config.d", "2.1.0")).to.be.undefined;
@@ -997,10 +1011,51 @@ describe("SugarCube Completions", () => {
             ]);
         });
 
+        it("should suggest a namespace from a partial path as a module", () => {
+            expect(apiCompletions("Save.br", "2.37.0")).to.eql([
+                ["Save.browser", CompletionItemKind.Module],
+            ]);
+        });
+
+        it("should give each member after a trailing dot its own kind", () => {
+            expect(apiCompletions("Save.", "2.37.0")).to.have.deep.members([
+                ["Save.Type", CompletionItemKind.Property],
+                ["Save.base64", CompletionItemKind.Module],
+                ["Save.browser", CompletionItemKind.Module],
+                ["Save.disk", CompletionItemKind.Module],
+                ["Save.onLoad", CompletionItemKind.Module],
+                ["Save.onSave", CompletionItemKind.Module],
+            ]);
+        });
+
+        for (const [text, version, label, kindName] of [
+            ["Sa", "2.37.0", "Save", "Module"],
+            ["Config.u", "2.0.0", "Config.ui", "Module"],
+            ["Save.browser.sl", "2.37.0", "Save.browser.slot", "Module"],
+            ["Save.browser.cl", "2.37.0", "Save.browser.clear", "Method"],
+            ["Save.browser.si", "2.37.0", "Save.browser.size", "Property"],
+            [
+                "Config.ui.u",
+                "2.0.0",
+                "Config.ui.updateStoryElements",
+                "Property",
+            ],
+            ["clon", "2.37.0", "clone", "Function"],
+            ["setu", "2.37.0", "setup", "Variable"],
+            ["settin", "2.37.0", "settings", "Variable"],
+        ] as const) {
+            it(`should suggest ${label} as a ${kindName}`, () => {
+                expect(apiCompletions(text, version)).to.eql([
+                    [label, CompletionItemKind[kindName]],
+                ]);
+            });
+        }
+
         for (const [text, label, before, since] of [
             ["Engine.st", "Engine.state", "2.6.0", "2.7.0"],
             ["Engine.S", "Engine.State", "2.36.0", "2.37.0"],
             ["Config.saves.me", "Config.saves.metadata", "2.36.0", "2.37.0"],
+            ["Config.n", "Config.navigation", "2.12.0", "2.13.0"],
         ]) {
             it(`should suggest ${label} as of ${since} but not at ${before}`, () => {
                 expect(apiCompletionLabels(text, before)).to.be.undefined;
