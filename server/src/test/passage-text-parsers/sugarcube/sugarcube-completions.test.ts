@@ -10,6 +10,7 @@ import {
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { Index } from "../../../project-index";
+import { MacroInfo } from "../../../passage-text-parsers/sugarcube/macros";
 import { OSugarCubeSymbolKind } from "../../../passage-text-parsers/sugarcube/types";
 import { buildMacroInfo } from "./macros/macro-builders";
 
@@ -689,6 +690,113 @@ describe("SugarCube Completions", () => {
 
             expect(results?.items[0].label).to.eql("<</testy>>");
         });
+
+        // Labels of the macro name completions for the text after `<<` in a
+        // project at `formatVersion` (which can be undefined), with
+        // any `widgets` defined in the project.
+        const macroNameLabels = (
+            text: string,
+            formatVersion: string | undefined,
+            {
+                widgets = [],
+                macros,
+            }: { widgets?: string[]; macros?: MacroInfo[] } = {},
+        ): string[] | undefined => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                `:: Passage\n<<${text}`,
+            );
+            const index = new Index();
+            index.setStoryData(
+                {
+                    ifid: "ifid",
+                    storyFormat: { format: "SugarCube", formatVersion },
+                },
+                "file:///story.tw",
+            );
+            index.setDefinitions(
+                "file:///widgets.tw",
+                widgets.map((name) => ({
+                    contents: name,
+                    location: Location.create(
+                        "file:///widgets.tw",
+                        Range.create(1, 0, 1, 0),
+                    ),
+                    kind: OSugarCubeSymbolKind.KnownMacro,
+                })),
+            );
+            const parser = uut.getSugarCubeParser(
+                formatVersion,
+                macros === undefined
+                    ? undefined
+                    : {
+                          allMacros: () =>
+                              Object.fromEntries(
+                                  macros.map((info) => [info.name, info]),
+                              ),
+                          allMacroEnums: () => ({}),
+                      },
+            );
+            return parser
+                ?.generateCompletions(
+                    doc,
+                    Position.create(1, 2 + text.length),
+                    [],
+                    index,
+                )
+                ?.items.map((item) => item.label);
+        };
+
+        for (const [text, version, labels] of [
+            ["do", "2.36.0", ["done"]],
+            ["do", "2.37.3", ["do", "done"]],
+            ["act", "2.37.3", undefined],
+            ["act", "2.36.0", ["actions"]],
+            ["do", undefined, ["do", "done"]],
+            ["act", undefined, ["actions"]],
+        ] as const) {
+            it(`should suggest ${labels?.join(", ") ?? "no macros"} for <<${text} at ${version ?? "no format version"}`, () => {
+                const results = macroNameLabels(text, version);
+                if (labels === undefined) expect(results).to.be.undefined;
+                else expect(results).to.have.members(labels);
+            });
+        }
+
+        for (const version of ["2.0.0", "2.37.3"]) {
+            it(`should suggest a widget defined in the project at ${version}`, () => {
+                expect(
+                    macroNameLabels("myW", version, { widgets: ["myWidget"] }),
+                ).to.eql(["myWidget"]);
+            });
+        }
+
+        // T3LT custom macros, w/ `deprecated: true` read in as "0.1" (which acts as
+        // being deprecated in every version)
+        const customMacros: MacroInfo[] = [
+            buildMacroInfo({ name: "customPlain" }),
+            { ...buildMacroInfo({ name: "customSince" }), since: "2.37.0" },
+            { ...buildMacroInfo({ name: "customRemoved" }), removed: "2.37.0" },
+            {
+                ...buildMacroInfo({ name: "customDeprecated" }),
+                deprecated: "0.1",
+            },
+        ];
+
+        for (const [version, labels] of [
+            ["2.36.0", ["customPlain", "customRemoved"]],
+            ["2.37.0", ["customPlain", "customSince"]],
+            [undefined, ["customPlain", "customSince", "customRemoved"]],
+        ] as const) {
+            it(`should suggest the custom macros ${labels.join(", ")} at ${version ?? "no format version"}`, () => {
+                expect(
+                    macroNameLabels("custom", version, {
+                        macros: customMacros,
+                    }),
+                ).to.have.members(labels);
+            });
+        }
     });
 
     describe("API", () => {
@@ -1066,23 +1174,23 @@ describe("SugarCube Completions", () => {
             });
         }
 
-    // Without a format version, completions don't gate by version or
-    // drop deprecated APIs
-    for (const [text, labels] of [
-        ["Save.o", ["Save.ok", "Save.onLoad", "Save.onSave"]],
-        ["Save.b", ["Save.base64", "Save.browser"]],
+        // Without a format version, completions don't gate by version or
+        // drop deprecated APIs
+        for (const [text, labels] of [
+            ["Save.o", ["Save.ok", "Save.onLoad", "Save.onSave"]],
+            ["Save.b", ["Save.base64", "Save.browser"]],
             [
                 "Config.saves.a",
                 ["Config.saves.autoload", "Config.saves.autosave"],
             ],
-        ["Story.t", ["Story.title"]],
-        ["trig", ["triggerEvent"]],
-    ] as const) {
-        it(`should suggest ${labels.join(", ")} for ${text} without a format version`, () => {
-            expect(apiCompletionLabels(text, undefined)).to.have.members(
-                labels,
-            );
-        });
-    }
+            ["Story.t", ["Story.title"]],
+            ["trig", ["triggerEvent"]],
+        ] as const) {
+            it(`should suggest ${labels.join(", ")} for ${text} without a format version`, () => {
+                expect(apiCompletionLabels(text, undefined)).to.have.members(
+                    labels,
+                );
+            });
+        }
     });
 });

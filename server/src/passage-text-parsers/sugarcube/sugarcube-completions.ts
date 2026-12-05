@@ -11,7 +11,8 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { EmbeddedDocument } from "../../embedded-languages";
 import { ProjectIndex } from "../../project-index";
-import { isVersionAtLeast } from "../../utilities";
+import { isVersionAtLeast, isVersionBefore } from "../../utilities";
+import { MacroInfo } from "./macros";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
 import {
     apiIntroducedIn,
@@ -167,6 +168,40 @@ function generateMacroContainerCloseCompletions(
     ]);
 }
 
+// Earliest SugarCube version we deal with
+const firstSugarCubeVersion = "2.0.0";
+
+/**
+ * Should macro name completions offer a macro?
+ *
+ * @param info Macro information.
+ * @param formatVersion Project's SugarCube version.
+ * @returns False if the macro isn't available yet, has been removed, or is
+ * deprecated in `formatVersion`; true otherwise, including when
+ * `formatVersion` is missing or doesn't parse.
+ */
+function isMacroOffered(
+    info: MacroInfo,
+    formatVersion: string | undefined,
+): boolean {
+    if (info.since !== undefined && isVersionBefore(formatVersion, info.since))
+        return false;
+    if (
+        info.removed !== undefined &&
+        isVersionAtLeast(formatVersion, info.removed)
+    )
+        return false;
+    if (
+        info.deprecated !== undefined &&
+        (isVersionAtLeast(formatVersion, info.deprecated) ||
+            // Deprecated in every SugarCube version, as a T3LT custom macro
+            // marked `deprecated: true` is, so drop it even without a version
+            isVersionAtLeast(firstSugarCubeVersion, info.deprecated))
+    )
+        return false;
+    return true;
+}
+
 /**
  * Generate completions for a SugarCube <<macro>>.
  *
@@ -218,10 +253,15 @@ function generateMacroNameCompletions(
         }
     }
 
-    // Add known macros
+    // Add known macros that are available in the story's version of SugarCube
+    const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
     completions.push(
         ...Object.values(api.allMacros())
-            .filter((info) => info.name.startsWith(partialMacroName))
+            .filter(
+                (info) =>
+                    info.name.startsWith(partialMacroName) &&
+                    isMacroOffered(info, formatVersion),
+            )
             .map((info) => {
                 const completionItem: CompletionItem = {
                     label: info.name,
