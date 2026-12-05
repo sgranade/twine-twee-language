@@ -190,6 +190,14 @@ describe("SugarCube TwineScript", () => {
             expect(result).to.be.true;
         });
 
+        it("should return true for a story variable with a doubled sigil", () => {
+            // No arrange
+
+            const result = uut.isTwineScriptExpression("$$x");
+
+            expect(result).to.be.true;
+        });
+
         it("should return false for bare words", () => {
             // No arrange
 

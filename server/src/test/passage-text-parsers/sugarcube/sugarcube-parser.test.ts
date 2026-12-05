@@ -4344,6 +4344,88 @@ describe("SugarCube Parser", () => {
             expect(errors).to.be.empty;
         });
 
+        describe("sigils", () => {
+            it("should name a story variable with a doubled sigil as SugarCube does", () => {
+                const { references, errors } = parse("<<set $$x to 1>>");
+
+                expect(errors).to.be.empty;
+                expect(
+                    references.map((r) => [
+                        r.contents,
+                        r.kind,
+                        r.location.range,
+                    ]),
+                ).to.eql([
+                    [
+                        "$$x",
+                        OSugarCubeSymbolKind.VariableSet,
+                        Range.create(1, 6, 1, 9),
+                    ],
+                ]);
+            });
+
+            it("should name a story variable reached through a state root with a sigiled key the same as its doubled-sigil form", () => {
+                const { references } = parse("<<run State.variables.$x = 1>>");
+
+                expect(references.map((r) => r.contents)).to.eql(["$$x"]);
+            });
+
+            for (const [passage, name] of [
+                ["<<set $_x to 1>>", "$_x"],
+                ["<<set _$x to 1>>", "_$x"],
+            ]) {
+                it(`should index ${name} from ${passage}`, () => {
+                    const { references } = parse(passage);
+
+                    expect(references.map((r) => [r.contents, r.kind])).to.eql([
+                        [name, OSugarCubeSymbolKind.VariableSet],
+                    ]);
+                });
+            }
+
+            it("should leave a sigil after a period as part of a property name", () => {
+                const { references } = parse("<<set $o.$x to 1>>");
+
+                expect(references.map((r) => r.contents)).to.have.members([
+                    "$o",
+                    "$o.$x",
+                ]);
+            });
+
+            for (const passage of ['<<run "a"+$x>>', "<<run $o[$x]>>"]) {
+                it(`should desugar a sigil after a quote or operator in ${passage}`, () => {
+                    const { references } = parse(passage);
+
+                    expect(references.map((r) => r.contents)).to.include("$x");
+                });
+            }
+
+            it("should desugar a sigil after spread syntax", () => {
+                // Undesugared, `$x` is also reported as an unbound name,
+                // which this file's MockCallbacks would hide
+                const passage = "<<run $o.push(...$x)>>";
+                const header = ":: Passage\n";
+                const callbacks = new BaseMockCallbacks();
+                const state = buildParsingState({
+                    uri: "fake-uri",
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+
+                uut.getSugarCubeParser(undefined)?.parsePassageText(
+                    passage,
+                    header.length,
+                    state,
+                );
+
+                expect(
+                    callbacks.references
+                        .filter((r) => r.contents.includes("$x"))
+                        .map((r) => [r.contents, r.kind]),
+                ).to.eql([["$x", OSugarCubeSymbolKind.Variable]]);
+            });
+        });
+
         for (const passage of [
             "<<unset $a $b>>",
             "<<unset $a; $b>>",

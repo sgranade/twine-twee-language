@@ -68,6 +68,7 @@ Four big changes:
 - SugarCube: Now properly indexes image links.
 - SugarCube: Now properly handles comma-separated lists in `<<unset>>`.
 - SugarCube: The `<<choice>>` macro is now named "choice" and not "actions", whoops.
+- SugarCube: Variables with multiple sigils now index properly, for those of you using `$$cashmoney` as a variable name.
 
 ## [1.1.5] - 2026 04 12
 

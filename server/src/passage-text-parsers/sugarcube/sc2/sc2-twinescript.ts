@@ -80,11 +80,19 @@ const desugarMap: { [key: string]: string } = {
     ndef: "!",
 };
 /**
+ * A character that can be part of a TwineScript bareword.
+ */
+const barewordChar = "[^\\s\"'=+\\-*/%<>&|^~!?:,;()[\\]{}]";
+/**
  * RegExp to find keys in the desugarMap
  */
 const desugarRegExp = new RegExp(
     [
-        "(?<!\\w)[$_](?=[A-Za-z$_])", // Variable sigils
+        // Variable sigils. A bareword that matches SugarCube's
+        // `Patterns.variable` has only its first character desugared, so
+        // `$$x` is the story variable `$x`. SugarCube splits spread syntax
+        // (`...`) off before barewords, so `...$x` desugars too
+        `(?:(?<!${barewordChar})|(?<=(?<!${barewordChar})\\.{3}))[$_](?=[A-Za-z$_])`,
         "\\b(?:to|n?eq|is(?:not)?|gte?|lte?|and|or|not|n?def)\\b", // Word operators
         '(?:"(?:\\\\.|[^"\\\\])+")', // Double quoted string
         "(?:'(?:\\\\.|[^'\\\\])+')", // Single quoted string
