@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import "mocha";
+import { Worker } from "node:worker_threads";
 import * as uuid from "uuid";
 import {
     CompletionItem,
@@ -13,12 +14,59 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { diagnosticCodeSet, DisableDiagnosticTag } from "@tt3/shared";
 import type { StoryFormatParser } from "../passage-text-parsers/types";
-import { Index } from "../project-index";
+import { Index, Passage } from "../project-index";
 import { buildPassage, buildTag } from "./builders";
-import * as ptpModule from "../passage-text-parsers";
+import type { CompletionsWorkerData } from "./completions-worker";
 import * as embeddedLanguagesModule from "../embedded-languages";
 
 import * as uut from "../completions";
+
+const workerTimeoutMs = 10000;
+
+/**
+ * Call generateCompletions in a worker thread and fail if it doesn't return.
+ *
+ * @param text Document text, at URI "fake-uri".
+ * @param position Position to complete at.
+ * @param passages The document's passages.
+ * @returns The completions.
+ */
+function generateCompletionsInWorker(
+    text: string,
+    position: Position,
+    passages: Passage[],
+): Promise<CompletionList | null> {
+    const workerData: CompletionsWorkerData = {
+        uri: "fake-uri",
+        text,
+        position,
+        passages,
+    };
+    const worker = new Worker(
+        new URL("./completions-worker.ts", import.meta.url),
+        { workerData, execArgv: ["--require", "tsx"] },
+    );
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            void worker.terminate();
+            reject(
+                new Error(
+                    `generateCompletions didn't return within ${workerTimeoutMs} ms`,
+                ),
+            );
+        }, workerTimeoutMs);
+        worker.once("message", (result: CompletionList | null) => {
+            clearTimeout(timer);
+            void worker.terminate();
+            resolve(result);
+        });
+        worker.once("error", (err) => {
+            clearTimeout(timer);
+            void worker.terminate();
+            reject(err);
+        });
+    });
+}
 
 describe("Completions", () => {
     describe("Embedded Documents", () => {
@@ -770,6 +818,218 @@ describe("Completions", () => {
             expect(results?.itemDefaults?.editRange).to.eql(
                 Range.create(0, 38, 0, 38),
             );
+        });
+
+        it("should keep suggesting the diagnostic code being typed after a comma", async () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Testy [tt3-disable missing-passage,missing-close-paren]\nContents",
+            );
+            const position = Position.create(0, 57);
+            const passage1 = buildPassage({
+                label: "Testy",
+                location: {
+                    uri: "fake-uri",
+                    range: Range.create(0, 3, 0, 8),
+                },
+                scope: Range.create(0, 0, 1, 8),
+            });
+            const index = new Index();
+            index.setPassages("fake-uri", [passage1]);
+
+            const results = await uut.generateCompletions(
+                doc,
+                position,
+                index,
+                true,
+            );
+
+            expect(results?.items.map((i) => i.label)).to.eql(
+                [...diagnosticCodeSet].filter((c) => c !== "missing-passage"),
+            );
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(0, 38, 0, 57),
+            );
+        });
+
+        it("should set the edit range to cover a tag typed before a space", async () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Testy [ta other]\nContents",
+            );
+            const passage1 = buildPassage({
+                label: "Testy",
+                location: {
+                    uri: "fake-uri",
+                    range: Range.create(0, 3, 0, 8),
+                },
+                scope: Range.create(0, 0, 1, 8),
+            });
+            const position = Position.create(0, 12);
+            const index = new Index();
+            index.setPassages("fake-uri", [passage1]);
+
+            const results = await uut.generateCompletions(
+                doc,
+                position,
+                index,
+                true,
+            );
+
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(0, 10, 0, 12),
+            );
+        });
+
+        it("should set the edit range to cover a partly typed tag", async () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Testy [ta]\nContents",
+            );
+            const passage1 = buildPassage({
+                label: "Testy",
+                location: {
+                    uri: "fake-uri",
+                    range: Range.create(0, 3, 0, 8),
+                },
+                scope: Range.create(0, 0, 1, 8),
+            });
+            const passage2 = buildPassage({
+                label: "Other",
+                scope: Range.create(3, 0, 4, 10),
+            });
+            passage2.tags = [
+                buildTag(
+                    "tag",
+                    Location.create("fake-uri", Range.create(3, 10, 3, 13)),
+                ),
+            ];
+            const position = Position.create(0, 12);
+            const index = new Index();
+            index.setPassages("fake-uri", [passage1, passage2]);
+
+            const results = await uut.generateCompletions(
+                doc,
+                position,
+                index,
+                true,
+            );
+
+            expect(results?.items.map((i) => i.label)).to.eql([
+                "tag",
+                DisableDiagnosticTag,
+            ]);
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(0, 10, 0, 12),
+            );
+        });
+
+        it("should not suggest tags in the metadata after the tags", async () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ':: Testy [tag] {"position":"1,1"}\nContents',
+            );
+            const passage1 = buildPassage({
+                label: "Testy",
+                location: {
+                    uri: "fake-uri",
+                    range: Range.create(0, 3, 0, 8),
+                },
+                scope: Range.create(0, 0, 1, 8),
+            });
+            const position = Position.create(0, 16);
+            const index = new Index();
+            index.setPassages("fake-uri", [passage1]);
+
+            const results = await uut.generateCompletions(
+                doc,
+                position,
+                index,
+                true,
+            );
+
+            expect(results).to.be.null;
+        });
+
+        describe("At the end of the document", function () {
+            // A hang here blocks the event loop, so mocha's timeout can't
+            // fire. The calls run in a worker that the helper terminates.
+            this.timeout(workerTimeoutMs + 1000);
+
+            const otherPassage = () => {
+                const passage = buildPassage({
+                    label: "Other",
+                    scope: Range.create(10, 0, 11, 1),
+                });
+                passage.tags = [
+                    buildTag(
+                        "wide",
+                        Location.create(
+                            "fake-uri",
+                            Range.create(10, 10, 10, 14),
+                        ),
+                    ),
+                    buildTag(
+                        "narrow",
+                        Location.create(
+                            "fake-uri",
+                            Range.create(10, 15, 10, 21),
+                        ),
+                    ),
+                ];
+                return passage;
+            };
+
+            /**
+             * Complete in a one-line document holding passage P's header.
+             */
+            const completeInWorker = (text: string, position: Position) => {
+                const passage = buildPassage({
+                    label: "P",
+                    location: {
+                        uri: "fake-uri",
+                        range: Range.create(0, 3, 0, 4),
+                    },
+                    scope: Range.create(0, 0, 0, text.length),
+                });
+                return generateCompletionsInWorker(text, position, [
+                    passage,
+                    otherPassage(),
+                ]);
+            };
+
+            it("should suggest tags in an unclosed tag list", async () => {
+                const results = await completeInWorker(
+                    ":: P [w",
+                    Position.create(0, 7),
+                );
+
+                expect(results?.items.map((i) => i.label)).to.have.members([
+                    "wide",
+                    "narrow",
+                    DisableDiagnosticTag,
+                ]);
+                expect(results?.itemDefaults?.editRange).to.eql(
+                    Range.create(0, 6, 0, 7),
+                );
+            });
+
+            it("should not suggest tags after the closing bracket", async () => {
+                const results = await completeInWorker(
+                    ":: P [w]",
+                    Position.create(0, 8),
+                );
+
+                expect(results).to.be.null;
+            });
         });
     });
 

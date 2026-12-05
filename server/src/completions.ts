@@ -385,9 +385,11 @@ function generatePassageTagCompletions(
     let spaceOffset: number | undefined;
     let commaOffset: number | undefined;
     // Find where the tags begin and note if there's a space before us
-    for (let i = completionOffset; i >= 0; i--) {
+    for (let i = completionOffset - 1; i >= 0; i--) {
         // Don't go further back than the current line
         if (text[i] === "\n") break;
+        // A ] before us means we're past the tags
+        if (text[i] === "]") return;
 
         // Go until we find a leading [, but note if we find a space or a comma (prior to a space)
         if (text[i] === "[") {
@@ -415,7 +417,7 @@ function generatePassageTagCompletions(
     let tagEndOffset: number | undefined;
     for (
         tagEndOffset = completionOffset;
-        tagBeginOffset < text.length;
+        tagEndOffset < text.length;
         tagEndOffset++
     ) {
         // Don't go further than the current line, ], {, or a space
@@ -429,7 +431,6 @@ function generatePassageTagCompletions(
             break;
         }
     }
-    tagEndOffset--;
     // Handle the case where the tag is empty []
     if (tagEndOffset < tagBeginOffset) tagEndOffset = tagBeginOffset;
 
@@ -438,8 +439,10 @@ function generatePassageTagCompletions(
     if (/tt3-disable\s+$/.test(text.slice(bracketOffset, tagBeginOffset))) {
         tags = new Set<string>(diagnosticCodeSet);
         if (commaOffset !== undefined) {
+            // Codes before the comma are already present; the one after it
+            // is the one being completed
             for (const code of text
-                .slice(tagBeginOffset, tagEndOffset)
+                .slice(tagBeginOffset, commaOffset)
                 .split(",")) {
                 tags.delete(code);
             }
