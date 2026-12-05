@@ -28,7 +28,7 @@ import {
 import * as SC2Patterns from "./sc2/sc2-patterns";
 
 const sigiledVarOrStoryDataObjectRegex = new RegExp(
-    `^(?:(?:${SC2Patterns.variableWithSigil})|${storyDataObjects.join("|")})`,
+    `^(?:(?:${SC2Patterns.nakedVariable})|${storyDataObjects.join("|")})`,
 );
 
 /**

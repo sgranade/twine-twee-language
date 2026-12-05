@@ -182,10 +182,10 @@ describe("SugarCube TwineScript", () => {
     });
 
     describe("is TwineScript", () => {
-        it("should return true for bare variables", () => {
+        it("should return true for sigiled variables", () => {
             // No arrange
 
-            const result = uut.isTwineScriptExpression("$bare_var");
+            const result = uut.isTwineScriptExpression("$sigiled_var");
 
             expect(result).to.be.true;
         });

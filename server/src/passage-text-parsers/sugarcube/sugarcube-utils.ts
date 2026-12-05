@@ -60,7 +60,7 @@ export function createVariableAndPropertyReferences(
         // Special case the built-in variables `$args`, `_args`, and `_contents`, which only
         // exist inside of a <<widget>> container macro. The vars can show up in child
         // macros (in which case there will be an open widget macro in the state) or
-        // as bare variables (which are parsed later and thus require checking the
+        // as naked variables (which are parsed later and thus require checking the
         // stored ranges of widget macros)
         if (
             v.contents === "$args" ||

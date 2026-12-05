@@ -314,10 +314,6 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
             "This special passage isn't supported in this version of SugarCube",
         severity: DiagnosticSeverity.Warning,
     },
-    [DiagnosticCodes.SugarCubeUnexpectedBareVariable]: {
-        message: "Non-string receivers are okay, but are often a mistake",
-        severity: DiagnosticSeverity.Warning,
-    },
     [DiagnosticCodes.SugarCubeUnexpectedWidgetVariable]: {
         message:
             "This variable name typically only exists inside <<widget>> macros; consider renaming it",
@@ -325,6 +321,10 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
     },
     [DiagnosticCodes.SugarCubeUnknownMacro]: {
         message: "Unrecognized macro",
+        severity: DiagnosticSeverity.Warning,
+    },
+    [DiagnosticCodes.SugarCubeUnquotedReceiver]: {
+        message: "Receivers take a variable's name as a quoted string",
         severity: DiagnosticSeverity.Warning,
     },
     [DiagnosticCodes.SugarCubeVariableNeverSet]: {

@@ -82,9 +82,9 @@ export const DiagnosticCodes = {
     SugarCubeTooManyChildMacros: "too-many-child-macros",
     SugarCubeUnsupporedMediaPassageTags: "unsupported-media-passage-tags",
     SugarCubeUnsupporedSpecialPassage: "unsupported-special-passage",
-    SugarCubeUnexpectedBareVariable: "unexpected-bare-variable",
     SugarCubeUnexpectedWidgetVariable: "unexpected-widget-variable",
     SugarCubeUnknownMacro: "unknown-macro",
+    SugarCubeUnquotedReceiver: "unquoted-receiver",
     SugarCubeVariableNeverSet: "sugarcube-variable-never-set",
 } as const;
 

@@ -728,7 +728,7 @@ describe("SugarCube Parser", () => {
     });
 
     describe("variables", () => {
-        it("should capture a variable reference for a bare variable", () => {
+        it("should capture a variable reference for a naked variable", () => {
             const header = ":: Passage\n";
             const passage = "Some content.\n" + "This is a $bare_variable.\n";
             const callbacks = new MockCallbacks();
@@ -753,7 +753,7 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
-        it("should capture a variable reference for a bare variable and its property", () => {
+        it("should capture a variable reference for a naked variable and its property", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" + "This is a $bareVariable.prop.\n";
@@ -788,7 +788,7 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
-        it("should capture a variable reference for a bare variable and a variable used in bracket property access", () => {
+        it("should capture a variable reference for a naked variable and a variable used in bracket property access", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" + "This is a $bareVariable[_otherVar].\n";
@@ -839,7 +839,7 @@ describe("SugarCube Parser", () => {
             expect(result).to.be.empty;
         });
 
-        it("should not capture a variable reference for a bare variable inside nowiki quote markup", () => {
+        it("should not capture a variable reference for a naked variable inside nowiki quote markup", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" + 'This is not a """$bareVariable""".\n';
@@ -856,7 +856,7 @@ describe("SugarCube Parser", () => {
             expect(result).to.be.empty;
         });
 
-        it("should not capture a variable reference for a bare variable inside nowiki tag markup", () => {
+        it("should not capture a variable reference for a naked variable inside nowiki tag markup", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" +
@@ -874,7 +874,7 @@ describe("SugarCube Parser", () => {
             expect(result).to.be.empty;
         });
 
-        it("should not capture a variable reference for a bare variable inside verbatim html markup", () => {
+        it("should not capture a variable reference for a naked variable inside verbatim html markup", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" +
@@ -892,7 +892,7 @@ describe("SugarCube Parser", () => {
             expect(result).to.be.empty;
         });
 
-        it("should not capture a variable reference for a bare variable preceded by a double $ sigil", () => {
+        it("should not capture a variable reference for a naked variable preceded by a double $ sigil", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" + "This is not a $$bareVariable.\n";
@@ -909,7 +909,7 @@ describe("SugarCube Parser", () => {
             expect(result).to.be.empty;
         });
 
-        it("should not capture a variable reference for a bare variable in inline {{{code markup}}}", () => {
+        it("should not capture a variable reference for a naked variable in inline {{{code markup}}}", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" + "This is not a {{{$bareVariable}}}.\n";
@@ -953,7 +953,7 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
-        it("should produce a semantic token for a bare variable", () => {
+        it("should produce a semantic token for a naked variable", () => {
             const header = ":: Passage\n";
             const passage = "Some content.\n" + "This is a $bareVariable.\n";
             const callbacks = new MockCallbacks();
@@ -977,7 +977,7 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
-        it("should produce a semantic token for a bare variable and its property", () => {
+        it("should produce a semantic token for a naked variable and its property", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" + "This is a $bareVariable.prop.\n";
@@ -1010,7 +1010,7 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
-        it("should produce a semantic token for a bare variable and a variable used in bracket property access", () => {
+        it("should produce a semantic token for a naked variable and a variable used in bracket property access", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" + "This is a $bareVariable[$otherVar].\n";
@@ -1043,7 +1043,7 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
-        it("should produce semantic tokens for a bare variable and a string (and its containing property) used in bracket property access", () => {
+        it("should produce semantic tokens for a naked variable and a string (and its containing property) used in bracket property access", () => {
             const header = ":: Passage\n";
             const passage =
                 "Some content.\n" + "This is a $bareVariable['string'].\n";
@@ -1083,7 +1083,7 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
-        it("should produce a semantic token for a bare variable and a number used in bracket property access", () => {
+        it("should produce a semantic token for a naked variable and a number used in bracket property access", () => {
             const header = ":: Passage\n";
             const passage = "Some content.\n" + "This is a $bareVariable[7].\n";
             const callbacks = new MockCallbacks();
@@ -5467,7 +5467,7 @@ describe("SugarCube Parser", () => {
 
             it("should not warn on the variable _args used inside of a <<widget>> macro", () => {
                 const header = ":: Passage [widget]\n";
-                // Test _args both in child macros and as a bare variable
+                // Test _args both in child macros and as a naked variable
                 const passage =
                     'Let\'s go: <<widget "name">><<if _args>>_args<</if>><</widget>>\n';
                 const callbacks = new MockCallbacks();
@@ -5485,7 +5485,7 @@ describe("SugarCube Parser", () => {
 
             it("should not warn on the variable _args used inside of an unclosed <<widget>> macro", () => {
                 const header = ":: Passage [widget]\n";
-                // Test _args both in child macros and as a bare variable
+                // Test _args both in child macros and as a naked variable
                 const passage =
                     'Let\'s go: <<widget "name">><<if _args>>_args<</if>>\n';
                 const callbacks = new MockCallbacks();
@@ -5507,7 +5507,7 @@ describe("SugarCube Parser", () => {
 
             it("should not warn on the variable State.variables.args used inside of a <<script>> inside a <<widget>> macro", () => {
                 const header = ":: Passage [widget]\n";
-                // Test _args both in child macros and as a bare variable
+                // Test _args both in child macros and as a naked variable
                 const passage =
                     'Let\'s go: <<widget "name">><<script>>const v = State.variables.args[0];<</script>><</widget>>\n';
                 const callbacks = new MockCallbacks();
@@ -6578,8 +6578,11 @@ describe("SugarCube Parser", () => {
 
                     expect(callbacks.errors.length).to.equal(1);
                     expect(result.severity).to.eql(DiagnosticSeverity.Warning);
-                    expect(result.message).to.include(
-                        "Do you mean for this receiver value to be a bare variable?",
+                    expect(result.code).to.equal("unquoted-receiver");
+                    expect(result.message).to.equal(
+                        'Receivers take a variable\'s name as a quoted string, like "$testy". ' +
+                            "If you mean for $testy's value to be the variable's name, " +
+                            "surround it with back-ticks: `$testy`",
                     );
                     expect(result.range).to.eql(Range.create(1, 19, 1, 25));
                 });

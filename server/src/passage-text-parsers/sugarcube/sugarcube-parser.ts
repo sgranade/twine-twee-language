@@ -88,7 +88,7 @@ export function getSugarCubeDefinitions(
 }
 
 /**
- * Regex to match bare SugarCube 2 variables.
+ * Regex to match SugarCube 2 naked variables in passage text.
  * Supported syntax:
  *   $variable
  *   $variable.property
@@ -100,15 +100,15 @@ export function getSugarCubeDefinitions(
  * In any of the above, the `$` sigil (for global variables) can be
  * replaced by `_` (for temporary variables).
  */
-const bareVariableRegex = new RegExp(
+const nakedVariableRegex = new RegExp(
     [
-        `(?:(?<!\\w)${SC2Patterns.variableWithSigil})`, // variable
+        `(?:(?<!\\w)${SC2Patterns.nakedVariable})`, // variable
         `(?:`,
         [
             `(?:\\.(?:${SC2Patterns.identifier}))`, // property
             `(?:\\[(?:\\d+)\\])`, // numeric accessor
             `(?:\\[(?:("|')(?:\\\\.|(?!\\\\|\\1).)+\\1)\\])`, // string accessor
-            `(?:\\[(?:${SC2Patterns.variableWithSigil})\\])`, // variable accessor
+            `(?:\\[(?:${SC2Patterns.nakedVariable})\\])`, // variable accessor
         ].join("|"),
         `)*`,
     ].join(""),
@@ -165,20 +165,20 @@ function parseAsJavaScript(
 }
 
 /**
- * Parse bare variables.
+ * Parse naked variables (i.e. sigiled variables in passage text).
  *
  * @param passageText Passage text to parse.
  * @param textIndex Index of the text in the document (zero-based).
  * @param state Parsing state.
  * @param sugarcubeState SugarCube-specific parsing state.
  */
-function parseBareVariables(
+function parseNakedVariables(
     passageText: string,
     textIndex: number,
     state: ParsingState,
     sugarcubeState: SugarCubeParsingState,
 ): void {
-    for (const m of passageText.matchAll(bareVariableRegex)) {
+    for (const m of passageText.matchAll(nakedVariableRegex)) {
         createVariableAndPropertyReferences(
             tokenizeTwineScript(
                 m[0],
@@ -538,12 +538,13 @@ function parseMacroArgs(
                         receiverAt++;
                     } else {
                         logDiagnosticFor(
-                            DiagnosticCodes.SugarCubeUnexpectedBareVariable,
+                            DiagnosticCodes.SugarCubeUnquotedReceiver,
                             sc2Token.text,
                             sc2Token.at,
                             state,
-                            "Do you mean for this receiver value to be a bare variable? " +
-                                `If so, consider surrounding it with back-ticks: \`${sc2Token.text}\``,
+                            `Receivers take a variable's name as a quoted string, like "${sc2Token.text}". ` +
+                                `If you mean for ${sc2Token.text}'s value to be the variable's name, ` +
+                                `surround it with back-ticks: \`${sc2Token.text}\``,
                         );
                     }
                     // The expression's value names the receiver at runtime,
@@ -1637,7 +1638,7 @@ export function parsePassageText(
 
         parseCustomStyles(passageText, textIndex, state, sugarcubeState);
 
-        parseBareVariables(passageText, textIndex, state, sugarcubeState);
+        parseNakedVariables(passageText, textIndex, state, sugarcubeState);
     }
 
     // Submit semantic tokens in document order

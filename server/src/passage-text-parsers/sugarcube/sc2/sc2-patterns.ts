@@ -26,10 +26,12 @@ const lineTerminator = "[\\n\\r\\u2028\\u2029]";
  */
 const anyChar = `(?:.|${lineTerminator})`;
 /**
- * TwineScript variables with a single `$` (with no `$` before it) or `_` sigil.
- * Separate from the `variable` pattern b/c we don't accept `$$var` but do accept `_$var`.
+ * Naked variable with a single `$` (with no `$` before it) or `_` sigil in a
+ * passage outside of TwineScript. Separate from the `variable` pattern b/c
+ * naked variables don't accept `$$var` (that escapes a dollar sign) but do
+ * accept `_$var`.
  */
-export const variableWithSigil = "(?:(?<!\\$)\\$[A-Za-z_]|_[A-Za-z$_])[\\w$]*";
+export const nakedVariable = "(?:(?<!\\$)\\$[A-Za-z_]|_[A-Za-z$_])[\\w$]*";
 /**
  * TwineScript variable identifier.
  */
@@ -131,7 +133,7 @@ export const forMacroIsRange = `^(?:\\S${anyChar}*?\\s+)?range\\s+\\S${anyChar}*
 /**
  * The separated internals of a for macro that's using the range format.
  */
-export const forMacroRangeFormat = `^(?:(?:(${variableWithSigil})\\s*,\\s*)?(${variableWithSigil})\\s+)?range\\s+(\\S.*?)$`;
+export const forMacroRangeFormat = `^(?:(?:(${nakedVariable})\\s*,\\s*)?(${nakedVariable})\\s+)?range\\s+(\\S.*?)$`;
 
 // Most of the macro regexes are in `client-server.ts` because the client
 // needs access to them
