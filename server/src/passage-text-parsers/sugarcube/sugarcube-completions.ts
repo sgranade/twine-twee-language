@@ -19,7 +19,6 @@ import {
     deprecatedApis,
     storyDataObjects,
     SugarCubeApiKind,
-    sugarCubeBuiltInFunctions,
 } from "./sugarcube-api";
 import { isSigil } from "./sugarcube-script-symbols";
 import {
@@ -322,7 +321,7 @@ const apiCompletionKinds: Record<
  * @param index Project index.
  * @returns Completions list.
  */
-function generateApiAndFunctionCompletions(
+function generateApiCompletions(
     document: TextDocument,
     text: string,
     textOffset: number,
@@ -350,10 +349,6 @@ function generateApiAndFunctionCompletions(
                 else completions.push(path.slice(0, ndx));
             }
         }
-    }
-    // Add in functions
-    for (const fn of sugarCubeBuiltInFunctions) {
-        if (fn.startsWith(text)) completions.push(fn);
     }
     // Add in SugarCube objects
     for (const o of storyDataObjects) {
@@ -462,7 +457,7 @@ export function generateCompletions(
                         index,
                     );
                     if (completions !== null) return completions;
-                    return generateApiAndFunctionCompletions(
+                    return generateApiCompletions(
                         document,
                         subLine,
                         subLineOffset,

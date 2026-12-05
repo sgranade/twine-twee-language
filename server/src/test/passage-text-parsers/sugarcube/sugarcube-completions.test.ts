@@ -1040,6 +1040,7 @@ describe("SugarCube Completions", () => {
                 "Config.ui.updateStoryElements",
                 "Property",
             ],
+            ["clon", "2.0.0", "clone", "Function"],
             ["clon", "2.37.0", "clone", "Function"],
             ["setu", "2.37.0", "setup", "Variable"],
             ["settin", "2.37.0", "settings", "Variable"],
@@ -1056,6 +1057,8 @@ describe("SugarCube Completions", () => {
             ["Engine.S", "Engine.State", "2.36.0", "2.37.0"],
             ["Config.saves.me", "Config.saves.metadata", "2.36.0", "2.37.0"],
             ["Config.n", "Config.navigation", "2.12.0", "2.13.0"],
+            ["trig", "triggerEvent", "2.36.0", "2.37.0"],
+            ["forg", "forget", "2.28.0", "2.29.0"],
         ]) {
             it(`should suggest ${label} as of ${since} but not at ${before}`, () => {
                 expect(apiCompletionLabels(text, before)).to.be.undefined;
