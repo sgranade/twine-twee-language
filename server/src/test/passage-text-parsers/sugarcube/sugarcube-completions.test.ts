@@ -942,6 +942,61 @@ describe("SugarCube Completions", () => {
             ]);
         });
 
+        it("should suggest an API object's available members after its name and a trailing dot", () => {
+            expect(apiCompletionLabels("Save.", "2.36.0")).to.have.members([
+                "Save.Type",
+                "Save.clear",
+                "Save.deserialize",
+                "Save.export",
+                "Save.get",
+                "Save.import",
+                "Save.ok",
+                "Save.serialize",
+                "Save.autosave",
+                "Save.onLoad",
+                "Save.onSave",
+                "Save.slots",
+            ]);
+        });
+
+        it("should suggest only an API object's non-deprecated members after its name and a trailing dot", () => {
+            // The deprecated `clear`, `deserialize`, `export`, `get`, `import`,
+            // `ok` and `serialize` drop out, as do `autosave` and `slots`,
+            // whose members are all deprecated
+            expect(apiCompletionLabels("Save.", "2.37.0")).to.have.members([
+                "Save.Type",
+                "Save.base64",
+                "Save.browser",
+                "Save.disk",
+                "Save.onLoad",
+                "Save.onSave",
+            ]);
+        });
+
+        it("should suggest a namespace's members after its path and a trailing dot", () => {
+            expect(
+                apiCompletionLabels("Save.browser.", "2.37.0"),
+            ).to.have.members([
+                "Save.browser.size",
+                "Save.browser.clear",
+                "Save.browser.continue",
+                "Save.browser.isEnabled",
+                "Save.browser.auto",
+                "Save.browser.slot",
+            ]);
+        });
+
+        it("should suggest top-level API objects from a partial name", () => {
+            expect(apiCompletionLabels("Sa", "2.37.0")).to.eql(["Save"]);
+        });
+
+        it("should suggest an API object's members from a partial member name", () => {
+            expect(apiCompletionLabels("Save.b", "2.37.0")).to.have.members([
+                "Save.base64",
+                "Save.browser",
+            ]);
+        });
+
         for (const [text, label, before, since] of [
             ["Engine.st", "Engine.state", "2.6.0", "2.7.0"],
             ["Engine.S", "Engine.State", "2.36.0", "2.37.0"],

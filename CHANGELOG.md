@@ -60,7 +60,7 @@ Four big changes:
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.
 - SugarCube: Now includes story variables and properties only assigned to in e.g. `<<set>>` macros in completions.
-- SugarCube: Completions no longer miss variables like `$_variable` or `_$variable`
+- SugarCube: Completions no longer miss variables like `$_variable` or `_$variable` or properties after an API object's name like `Save.browser`.
 - SugarCube: No longer incorrectly indexes apparent story variables in non-data HTML attributes.
 - SugarCube: Now correctly places the end of diagnostic squiggles on TwineScript expressions.
 - SugarCube: Now indexes variables and expressions used in passage parameters (e.g. `<<goto $q>>`).

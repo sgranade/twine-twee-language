@@ -329,7 +329,7 @@ function generateApiAndFunctionCompletions(
                 !isVersionAtLeast(formatVersion, deprecatedSince)
             ) {
                 // Only complete to the next period after the starting text
-                const ndx = path.indexOf(".", text.length - 1);
+                const ndx = path.indexOf(".", text.length);
                 if (ndx === -1) completions.push(path);
                 else completions.push(path.slice(0, ndx));
             }
