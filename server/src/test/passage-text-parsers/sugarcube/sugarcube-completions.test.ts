@@ -902,10 +902,10 @@ describe("SugarCube Completions", () => {
         });
 
         // API completions for the text after `<<= ` in a project at
-        // `formatVersion`
+        // `formatVersion` (which can be undefined)
         const apiCompletions = (
             text: string,
-            formatVersion: string,
+            formatVersion: string | undefined,
         ): [string, CompletionItemKind | undefined][] | undefined => {
             const doc = TextDocument.create(
                 "fake-uri",
@@ -933,10 +933,10 @@ describe("SugarCube Completions", () => {
         };
 
         // Labels of the API completions for the text after `<<= ` in a
-        // project at `formatVersion`
+        // project at `formatVersion` (which can be undefined)
         const apiCompletionLabels = (
             text: string,
-            formatVersion: string,
+            formatVersion: string | undefined,
         ): string[] | undefined =>
             apiCompletions(text, formatVersion)?.map(([label]) => label);
 
@@ -950,7 +950,7 @@ describe("SugarCube Completions", () => {
             ]);
         });
 
-        it("should suggest Config.ui.updateStoryElements as  of 2.0.0", () => {
+        it("should suggest Config.ui.updateStoryElements as of 2.0.0", () => {
             expect(apiCompletionLabels("Config.ui.u", "2.0.0")).to.eql([
                 "Config.ui.updateStoryElements",
             ]);
@@ -1065,5 +1065,24 @@ describe("SugarCube Completions", () => {
                 expect(apiCompletionLabels(text, since)).to.eql([label]);
             });
         }
+
+    // Without a format version, completions don't gate by version or
+    // drop deprecated APIs
+    for (const [text, labels] of [
+        ["Save.o", ["Save.ok", "Save.onLoad", "Save.onSave"]],
+        ["Save.b", ["Save.base64", "Save.browser"]],
+            [
+                "Config.saves.a",
+                ["Config.saves.autoload", "Config.saves.autosave"],
+            ],
+        ["Story.t", ["Story.title"]],
+        ["trig", ["triggerEvent"]],
+    ] as const) {
+        it(`should suggest ${labels.join(", ")} for ${text} without a format version`, () => {
+            expect(apiCompletionLabels(text, undefined)).to.have.members(
+                labels,
+            );
+        });
+    }
     });
 });
