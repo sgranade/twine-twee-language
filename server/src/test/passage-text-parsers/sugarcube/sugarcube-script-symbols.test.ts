@@ -1238,6 +1238,7 @@ describe("SugarCube Deprecated API Quick Fixes", () => {
 
     for (const text of [
         'Story.lookup("tags", "x");',
+        'Dialog.setup("Title");',
         "Save.slots.load(0);",
         "Save.autosave.has();",
         "UI.jumpto();",

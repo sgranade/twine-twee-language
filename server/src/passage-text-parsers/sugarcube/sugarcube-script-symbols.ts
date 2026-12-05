@@ -171,7 +171,6 @@ export const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
                         "Config",
                         "addVisitedLinkClass",
                         "cleanupWikifierOutput",
-                        "debug",
                         "loadDelay",
                         "navigation",
                         "passages",
@@ -202,7 +201,7 @@ export const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
                         "onSave",
                         "slots",
                     ),
-                    "Config.ui.updaetStoryElements",
+                    "Config.ui.updateStoryElements",
                     ...members(
                         "Dialog",
                         "body",
@@ -364,15 +363,6 @@ export const apiIntroducedIn: ReadonlyMap<string, string> = new Map(
                         "isEnabled",
                         "pull",
                         "seed",
-                    ),
-                    ...members("Template", "add", "delete", "get", "has"),
-                    ...members(
-                        "UIBar",
-                        "hide",
-                        "isHidden",
-                        "isStowed",
-                        "show",
-                        "update",
                     ),
                     ...members(
                         "Template",

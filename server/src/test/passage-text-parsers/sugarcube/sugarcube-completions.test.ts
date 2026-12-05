@@ -854,5 +854,52 @@ describe("SugarCube Completions", () => {
                 Range.create(1, 4, 1, 10),
             );
         });
+
+        // Labels of the API completions for the text after `<<= ` in a
+        // project at `formatVersion`
+        const apiCompletionLabels = (
+            text: string,
+            formatVersion: string,
+        ): string[] | undefined => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                `:: Passage\n<<= ${text}\n`,
+            );
+            const index = new Index();
+            index.setStoryData(
+                {
+                    ifid: "ifid",
+                    storyFormat: { format: "SugarCube", formatVersion },
+                },
+                "file:///story.tw",
+            );
+            const parser = uut.getSugarCubeParser(formatVersion);
+            return parser
+                ?.generateCompletions(
+                    doc,
+                    Position.create(1, 4 + text.length),
+                    [],
+                    index,
+                )
+                ?.items.map((item) => item.label);
+        };
+
+        it("should not suggest Config.debug before 2.2.0", () => {
+            expect(apiCompletionLabels("Config.d", "2.1.0")).to.be.undefined;
+        });
+
+        it("should suggest Config.debug as of 2.2.0", () => {
+            expect(apiCompletionLabels("Config.d", "2.2.0")).to.eql([
+                "Config.debug",
+            ]);
+        });
+
+        it("should suggest Config.ui.updateStoryElements as  of 2.0.0", () => {
+            expect(apiCompletionLabels("Config.ui.u", "2.0.0")).to.eql([
+                "Config.ui.updateStoryElements",
+            ]);
+        });
     });
 });
