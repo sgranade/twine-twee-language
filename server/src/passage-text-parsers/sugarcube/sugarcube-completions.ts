@@ -12,7 +12,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { EmbeddedDocument } from "../../embedded-languages";
 import { ProjectIndex } from "../../project-index";
 import { isVersionAtLeast, isVersionBefore } from "../../utilities";
-import { MacroInfo } from "./macros";
+import { MacroInfo, MacroParent } from "./macros";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
 import {
     apiIntroducedIn,
@@ -27,6 +27,7 @@ import {
 import {
     classifyCompletionContext,
     MacroRef,
+    OpenContainer,
     Path,
     pathEndingAt,
 } from "./sugarcube-completion-context";
@@ -222,11 +223,32 @@ function isMacroOffered(
 }
 
 /**
+ * Can a macro be used where some container macros are open?
+ *
+ * As in the parser, a child macro can be used inside any open parent, not
+ * only the innermost container.
+ *
+ * @param info Macro information.
+ * @param openContainers Open container macros.
+ * @returns True if the macro isn't a child macro or one of its parents is
+ * open.
+ */
+function isMacroUsableIn(
+    info: MacroInfo,
+    openContainers: readonly OpenContainer[],
+): boolean {
+    if (info.parents === undefined) return true;
+    const parentNames = MacroParent.namesOf(info.parents);
+    return openContainers.some((c) => parentNames.includes(c.name));
+}
+
+/**
  * Generate completions for a SugarCube <<macro>>.
  *
  * @param document Document in which to generate the completions.
  * @param nameStart Document offset of the macro's name (inside the <<).
  * @param nameEnd Document offset of the end of the macro's name.
+ * @param openContainers Container macros open around the macro.
  * @param index Project index.
  * @param api SugarCube parser API.
  * @returns Completions list, or null if there are none.
@@ -235,6 +257,7 @@ function generateMacroNameCompletions(
     document: TextDocument,
     nameStart: number,
     nameEnd: number,
+    openContainers: readonly OpenContainer[],
     index: ProjectIndex,
     api: SugarCubeParserAPI,
 ): GeneratedCompletions | null {
@@ -277,7 +300,8 @@ function generateMacroNameCompletions(
             .filter(
                 (info) =>
                     info.name.startsWith(partialMacroName) &&
-                    isMacroOffered(info, formatVersion),
+                    isMacroOffered(info, formatVersion) &&
+                    isMacroUsableIn(info, openContainers),
             )
             .map((info) => {
                 const completionItem: CompletionCandidate = {
@@ -483,7 +507,7 @@ export function generateCompletions(
     index: ProjectIndex,
     api: SugarCubeParserAPI,
 ): CompletionList | null {
-    const { site } = classifyCompletionContext(
+    const { site, openContainers } = classifyCompletionContext(
         document,
         position,
         api.allMacros(),
@@ -504,6 +528,7 @@ export function generateCompletions(
                 document,
                 site.nameStart,
                 site.nameEnd,
+                openContainers,
                 index,
                 api,
             );

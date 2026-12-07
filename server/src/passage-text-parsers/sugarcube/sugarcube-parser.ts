@@ -1065,9 +1065,7 @@ function parseAndRemoveMacros(
             // Handle child macros
             if (macroInfo.parents) {
                 // Make sure we're within our parent
-                const parentNames = macroInfo.parents.map((p) =>
-                    MacroParent.is(p) ? p.name : p,
-                );
+                const parentNames = MacroParent.namesOf(macroInfo.parents);
                 let parentMacroInfo: MacroLocationInfo | undefined;
                 for (
                     let i = sugarcubeState.unclosedMacros.length - 1;

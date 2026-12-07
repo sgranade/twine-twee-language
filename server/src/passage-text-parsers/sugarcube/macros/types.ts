@@ -27,6 +27,17 @@ export namespace MacroParent {
         const p = val as MacroParent;
         return p.name !== undefined && p.max !== undefined;
     }
+    /**
+     * Get the names of a child macro's parents.
+     *
+     * @param parents The child macro's parents.
+     * @returns The parents' names.
+     */
+    export function namesOf(
+        parents: readonly (string | MacroParent)[],
+    ): string[] {
+        return parents.map((p) => (is(p) ? p.name : p));
+    }
 }
 
 // Note on macro argument parsing order:

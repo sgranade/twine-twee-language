@@ -740,6 +740,19 @@ describe("SugarCube Completions", () => {
             ["<<set $x to 1>>|", undefined],
             ["<<if $x>><</if>>|", undefined],
             ["<<if $x>><<endif>>|", undefined],
+            // Child macros only inside an open parent
+            ["<<els|", undefined],
+            ["<<if true>><<els|", ["elseif", "else"]],
+            ["<<cas|", undefined],
+            ["<<switch $x>><<cas|", ["case"]],
+            ["<<opt|", undefined],
+            ["<<if true>><</if>><<els|", undefined],
+            ["<<if true>><<endif>><<els|", undefined],
+            ["<<for _i to 0; _i lt 3; _i++>><<bre|", ["break"]],
+            ["<<bre|", undefined],
+            ["<<createplaylist 'p'>><<tra|", ["track"]],
+            ["<<if true>>\ntext\n<<els|", ["elseif", "else"]],
+            ['<<if true>><<link "go">><<els|', ["elseif", "else"]],
         ] as const) {
             it(`should suggest ${labels?.join(", ") ?? "nothing"} at ${JSON.stringify(text)}`, () => {
                 expect(completionLabelsAt(text, "2.37.3")).to.eql(labels);
