@@ -1,0 +1,191 @@
+import "mocha";
+import { expect } from "chai";
+import { TextDocument } from "vscode-languageserver-textdocument";
+
+import { allMacros } from "../../../passage-text-parsers/sugarcube/macros";
+
+import * as uut from "../../../passage-text-parsers/sugarcube/sugarcube-completion-context";
+
+// Passage header the classified text follows unless overridden
+const header = ":: Passage\n";
+
+/**
+ * Classify the position marked by `|` in passage text.
+ *
+ * Offsets in the summary are relative to the start of the passage text.
+ *
+ * @param textWithCursor Passage text with `|` at the cursor. Text that
+ * starts with `::` brings its own header.
+ * @returns A one-line summary of the cursor's site.
+ */
+function classify(textWithCursor: string): uut.CompletionContext & {
+    summary: string;
+} {
+    const fullText = textWithCursor.startsWith("::")
+        ? textWithCursor
+        : header + textWithCursor;
+    const base = textWithCursor.startsWith("::") ? 0 : header.length;
+    const offset = fullText.indexOf("|");
+    const doc = TextDocument.create(
+        "fake-uri",
+        "",
+        0,
+        fullText.slice(0, offset) + fullText.slice(offset + 1),
+    );
+    const context = uut.classifyCompletionContext(
+        doc,
+        doc.positionAt(offset),
+        allMacros(),
+    );
+    return { ...context, summary: summarize(context.site, base) };
+}
+
+function summarize(site: uut.CompletionSite, base: number): string {
+    const path = (p: uut.Path) => `"${p.text}"@${p.start - base}`;
+    switch (site.kind) {
+        case "header":
+            return "header";
+        case "markup":
+            return `markup ${path(site.path)}`;
+        case "macro-name":
+        case "macro-close-name":
+            return `${site.kind} ${site.nameStart - base}-${site.nameEnd - base}`;
+        case "after-macro":
+            return `after-macro ${site.macro.isClosing ? "/" : ""}${site.macro.name}`;
+        case "argument":
+            return (
+                `argument ${site.in} ${site.macro.isClosing ? "/" : ""}${site.macro.name}` +
+                ` #${site.argumentIndex}` +
+                ` [${site.earlierArguments.map((t) => t.text).join(",")}]` +
+                ` ${path(site.path)}`
+            );
+        case "script":
+            return `script ${site.language} ${path(site.path)}`;
+    }
+}
+
+describe("SugarCube Completion Context", () => {
+    for (const [text, summary] of [
+        // Markup
+        ["It's a $_v|", 'markup "$_v"@7'],
+        ["Plain wor|d", 'markup "wor"@6'],
+        // Macro names
+        ["<<|", "macro-name 2-2"],
+        ["Let's try <<te|", "macro-name 12-14"],
+        ["<<te|sty>>", "macro-name 2-7"],
+        ["<<my-wi|", "macro-name 2-7"],
+        ["<<<se|", "macro-name 3-5"],
+        ["<<endi|", "macro-name 2-6"],
+        ["<</|", "macro-close-name 3-3"],
+        ["<</if|>>", "macro-close-name 3-5"],
+        // Arguments
+        ["<<=|", 'argument expression = #0 [] ""@3'],
+        ["<<= Sa|", 'argument expression = #0 [] "Sa"@4'],
+        ["<<=Sa|", 'argument expression = #0 [] "Sa"@3'],
+        ["It's a << set|", 'argument expression  #0 [] "set"@10'],
+        ["<<set $x|", 'argument expression set #0 [] "$x"@6'],
+        ["<<set $x |", 'argument expression set #1 [$x] ""@9'],
+        ['<<link "go" "Ne|', 'argument string link #1 ["go"] "Ne"@13'],
+        ['<<link "go" Ne|>>', 'argument expression link #1 ["go"] "Ne"@12'],
+        ["<<link 'go' |", "argument expression link #1 ['go'] \"\"@12"],
+        ["<<if $x>><</if $y|", 'argument expression /if #0 [] "$y"@15'],
+        ["<<endif $y|", 'argument expression /if #0 [] "$y"@8'],
+        // Quotes and comments
+        ['<<= ">>" + Sa|', 'argument expression = #2 [">>",+] "Sa"@11'],
+        ['<<= ">>" + Sa|>>', 'argument expression = #2 [">>",+] "Sa"@11'],
+        ['<<goto "|">>', 'argument string goto #0 [] ""@8'],
+        ["<<goto 'Sa|", 'argument string goto #0 [] "Sa"@8'],
+        ['<<= "a\nSa|', 'argument expression = #0 [] "Sa"@7'],
+        ["<<= /* Sa|", 'argument comment = #1 [/*] "Sa"@7'],
+        ["<<= /* Sa| */>>", 'argument comment = #0 [] "Sa"@7'],
+        ["<<= $x\n// Sa|\n>>", 'argument comment = #2 [$x,//] "Sa"@10'],
+        ["<<= `a ${Sa|", 'argument expression = #0 [] "Sa"@9'],
+        ["<<= `a Sa|", 'argument string = #0 [] "Sa"@7'],
+        ['<<= `${"}" + Sa|', 'argument expression = #0 [] "Sa"@13'],
+        ['<<= "<<set" + Sa|', 'argument expression = #2 ["<<set",+] "Sa"@14'],
+        // Multi-line macros
+        ["<<=\n\nclon|\n", 'argument expression = #0 [] "clon"@5'],
+        ["<<= >>clon|", 'markup "clon"@6'],
+        ["<<=\n\n:: Next Passage\nclon|", 'markup "clon"@21'],
+        // After a macro
+        ["<<set $x to 1>>|", "after-macro set"],
+        ["<<if $x>>|", "after-macro if"],
+        ["<<if $x>><</if>>|", "after-macro /if"],
+        ["<<if $x>><<endif>>|", "after-macro /if"],
+        ["<< set>>|", "after-macro "],
+        ["<<if $x>> |", 'markup ""@10'],
+        // Header lines and script code
+        [":: P $x|", "header"],
+        [":: P [tag|", "header"],
+        [":: P [script]\n<<set $x|", 'script javascript "$x"@20'],
+        [":: P [a script]\nSa|", 'script javascript "Sa"@16'],
+        [":: P [script\nSa|", 'markup "Sa"@13'],
+        ["<<script>>\nSa|", 'script javascript "Sa"@11'],
+        ["<<script TwineScript>>\nSa|", 'script twinescript "Sa"@23'],
+        ["<<script javascript>><<set $x|", 'script javascript "$x"@27'],
+        ["<<script>>a << b; Sa|", 'script javascript "Sa"@18'],
+        [
+            "<<script>><</script>> <<= Sa|",
+            'argument expression = #0 [] "Sa"@26',
+        ],
+        ["<<script>>|", "after-macro script"],
+        // Blocks that hide macros
+        ["/* <<se| */", 'markup "se"@5'],
+        ["{{{ <<se| }}}", 'markup "se"@6'],
+        ['""" <<se| """', 'markup "se"@6'],
+        ["<nowiki><<se|</nowiki>", 'markup "se"@10'],
+        ["<html><<se|</html>", 'markup "se"@8'],
+        ["<script><<se|</script>", 'markup "se"@10'],
+        ["<style><<se|</style>", 'markup "se"@9'],
+        ["<!-- <<se| -->", 'markup "se"@7'],
+        ["/* $fo| */", 'markup "$fo"@3'],
+    ] as const) {
+        it(`should classify ${JSON.stringify(text)} as ${summary}`, () => {
+            expect(classify(text).summary).to.equal(summary);
+        });
+    }
+
+    for (const [text, containers, widget] of [
+        ["Sa|", [], undefined],
+        ["<<if $x>><<for _i range 3>>|", ["for", "if"], undefined],
+        ["<<if $x>><<for _i range 3>><</for>>|", ["if"], undefined],
+        ["<<if $x>>\n<<if $y>>\n<</if>>|", ["if"], undefined],
+        ["<<if $x>><<endif>>\n|", [], undefined],
+        ["<<if $x>><</for>>\n|", ["if"], undefined],
+        ["<<nope>><<set $x>>|", [], undefined],
+        ["<<if $x>> <<= Sa|", ["if"], undefined],
+        ['<<= "<<if $x>>"|', [], undefined],
+        ["<<script>><<if $x>>|", ["script"], undefined],
+        ['<<widget "w">>|', ["widget"], "plain"],
+        ['<<widget "w" container>>\n<<if $x>>|', ["if", "widget"], "container"],
+        ['<<widget "w" container>><</widget>>|', [], undefined],
+        [
+            '<<widget "a" container>><<widget "b">>|',
+            ["widget", "widget"],
+            "plain",
+        ],
+    ] as const) {
+        it(`should find open containers ${JSON.stringify(containers)} and widget ${widget} at ${JSON.stringify(text)}`, () => {
+            const context = classify(text);
+
+            expect(context.openContainers.map((c) => c.name)).to.eql(
+                containers,
+            );
+            expect(context.widget).to.equal(widget);
+        });
+    }
+
+    it("should give an argument's macro its information and document offsets", () => {
+        const context = classify("<<if $x>><<link 'a' |");
+
+        expect(context.site.kind).to.equal("argument");
+        if (context.site.kind !== "argument") return;
+        expect(context.site.macro.info?.name).to.equal("link");
+        expect(context.site.macro.start).to.equal(header.length + 9);
+        expect(context.site.earlierArguments[0].at).to.equal(
+            header.length + 16,
+        );
+        expect(context.openContainers[0].start).to.equal(header.length);
+        expect(context.openContainers[0].info.name).to.equal("if");
+    });
+});

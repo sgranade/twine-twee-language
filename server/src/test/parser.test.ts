@@ -241,6 +241,83 @@ describe("Server Twine Parser", () => {
                 expect(result).to.eql(["tag-1", "tag_2"]);
             });
 
+            // Tags as [contents, start, end] on the header line
+            for (const [header, tags, references] of [
+                // A tag that's part of an earlier tag
+                [
+                    ":: P [ab a]",
+                    [
+                        ["ab", 6, 8],
+                        ["a", 9, 10],
+                    ],
+                    [
+                        ["ab", 6, 8],
+                        ["a", 9, 10],
+                    ],
+                ],
+                // A repeated tag has one tag and a reference at each use
+                [
+                    ":: P [a b a]",
+                    [
+                        ["a", 6, 7],
+                        ["b", 8, 9],
+                    ],
+                    [
+                        ["a", 6, 7],
+                        ["b", 8, 9],
+                        ["a", 10, 11],
+                    ],
+                ],
+                // Whitespace at the list's ends makes no empty tag
+                [":: P [ a ]", [["a", 7, 8]], [["a", 7, 8]]],
+                [":: P []", [], []],
+            ] as [
+                string,
+                [string, number, number][],
+                [string, number, number][],
+            ][]) {
+                it(`should locate the tags in ${JSON.stringify(header)}`, () => {
+                    const callbacks = new MockCallbacks();
+                    const doc = TextDocument.create(
+                        "fake-uri",
+                        "",
+                        0,
+                        `${header}\nP1 contents`,
+                    );
+
+                    uut.parse(
+                        doc,
+                        callbacks,
+                        ParseLevel.Full,
+                        undefined,
+                        noStoryFormatParser,
+                    );
+
+                    const at = ([contents, start, end]: [
+                        string,
+                        number,
+                        number,
+                    ]) => ({
+                        contents,
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(0, start, 0, end),
+                        ),
+                    });
+                    expect(callbacks.passages[0].tags).to.eql(tags.map(at));
+                    expect(
+                        callbacks.references.filter(
+                            (r) => r.kind === TwineSymbolKind.Tag,
+                        ),
+                    ).to.eql(
+                        references.map((r) => ({
+                            ...at(r),
+                            kind: TwineSymbolKind.Tag,
+                        })),
+                    );
+                });
+            }
+
             it("should capture passage tags with escaped metacharacters", () => {
                 const callbacks = new MockCallbacks();
                 const doc = TextDocument.create(

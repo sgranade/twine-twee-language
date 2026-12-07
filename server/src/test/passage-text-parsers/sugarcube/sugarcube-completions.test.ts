@@ -16,6 +16,48 @@ import { buildMacroInfo } from "./macros/macro-builders";
 
 import * as uut from "../../../passage-text-parsers/sugarcube";
 
+/**
+ * Labels of the completions at the `|` in a passage w/SugarCube's macros.
+ *
+ * @param textWithCursor Document text with `|` at the cursor. A `:: Passage`
+ * header goes before it unless it starts with `::`.
+ * @param formatVersion SugarCube version.
+ * @returns The labels, or undefined if there are no completions.
+ */
+function completionLabelsAt(
+    textWithCursor: string,
+    formatVersion: string | undefined,
+): string[] | undefined {
+    const fullText = textWithCursor.startsWith("::")
+        ? textWithCursor
+        : `:: Passage\n${textWithCursor}`;
+    const offset = fullText.indexOf("|");
+    const doc = TextDocument.create(
+        "fake-uri",
+        "",
+        0,
+        fullText.slice(0, offset) + fullText.slice(offset + 1),
+    );
+    const index = new Index();
+    index.setStoryData(
+        { ifid: "ifid", storyFormat: { format: "SugarCube", formatVersion } },
+        "file:///story.tw",
+    );
+    index.setReferences("file:///story.tw", [
+        {
+            contents: "$x",
+            locations: [
+                Location.create("file:///story.tw", Range.create(1, 0, 1, 2)),
+            ],
+            kind: OSugarCubeSymbolKind.Variable,
+        },
+    ]);
+    return uut
+        .getSugarCubeParser(formatVersion)
+        ?.generateCompletions(doc, doc.positionAt(offset), [], index)
+        ?.items.map((item) => item.label);
+}
+
 describe("SugarCube Completions", () => {
     describe("Variables", () => {
         it("should suggest variables after a $", () => {
@@ -691,6 +733,19 @@ describe("SugarCube Completions", () => {
             expect(results?.items[0].label).to.eql("<</testy>>");
         });
 
+        for (const [text, labels] of [
+            ["<<if $x>>|", ["<</if>>"]],
+            ['<<link "go">>|', ["<</link>>"]],
+            // Only after an opening container macro
+            ["<<set $x to 1>>|", undefined],
+            ["<<if $x>><</if>>|", undefined],
+            ["<<if $x>><<endif>>|", undefined],
+        ] as const) {
+            it(`should suggest ${labels?.join(", ") ?? "nothing"} at ${JSON.stringify(text)}`, () => {
+                expect(completionLabelsAt(text, "2.37.3")).to.eql(labels);
+            });
+        }
+
         // Labels of the macro name completions for the text after `<<` in a
         // project at `formatVersion` (which can be undefined), with
         // any `widgets` defined in the project.
@@ -749,16 +804,18 @@ describe("SugarCube Completions", () => {
                 ?.items.map((item) => item.label);
         };
 
-        for (const [text, version, labels] of [
+        for (const [text, version, labels, widgets] of [
             ["do", "2.36.0", ["done"]],
             ["do", "2.37.3", ["do", "done"]],
             ["act", "2.37.3", undefined],
             ["act", "2.36.0", ["actions"]],
             ["do", undefined, ["do", "done"]],
             ["act", undefined, ["actions"]],
-        ] as const) {
+            // Hyphenated names complete as macro names
+            ["my-wi", "2.37.3", ["my-widget"], ["my-widget", "widget"]],
+        ] as [string, string | undefined, string[] | undefined, string[]?][]) {
             it(`should suggest ${labels?.join(", ") ?? "no macros"} for <<${text} at ${version ?? "no format version"}`, () => {
-                const results = macroNameLabels(text, version);
+                const results = macroNameLabels(text, version, { widgets });
                 if (labels === undefined) expect(results).to.be.undefined;
                 else expect(results).to.have.members(labels);
             });
@@ -1228,11 +1285,37 @@ describe("SugarCube Completions", () => {
             ["SugarCube.cl", "2.37.3", undefined], // Nor are global functions
             ["SugarCube.prer", "2.37.3", undefined], // Nor are task objects
             ["SugarCube.Sug", "2.37.3", undefined],
+            // A `>>` inside a string doesn't end the macro, and a `<<` in a
+            // string doesn't open one
+            ['">>" + Sa', "2.37.3", ["Save"]],
+            ['"<<Sa', "2.37.3", ["Save"]],
         ] as const) {
             it(`should suggest ${labels?.join(", ") ?? "nothing"} for ${text} at ${version ?? "no format version"}`, () => {
                 const results = apiCompletionLabels(text, version);
                 if (labels === undefined) expect(results).to.be.undefined;
                 else expect(results).to.have.members(labels);
+            });
+        }
+
+        for (const text of [
+            // A `<<` in a comment or a block SugarCube doesn't parse
+            "/* <<se| */",
+            "/% <<se| %/",
+            "<!-- <<se| -->",
+            "{{{ <<se| }}}",
+            '""" <<se| """',
+            "<nowiki><<se|</nowiki>",
+            "<html><<se|</html>",
+            "<script><<se|</script>",
+            "<style><<se|</style>",
+            // Script code
+            "<<script>>\nSa|\n<</script>>",
+            ':: S [script]\nconst a = "<<";\nSa|',
+            // A passage header
+            ":: P $x|",
+        ]) {
+            it(`should suggest nothing at ${JSON.stringify(text)}`, () => {
+                expect(completionLabelsAt(text, "2.37.3")).to.be.undefined;
             });
         }
 

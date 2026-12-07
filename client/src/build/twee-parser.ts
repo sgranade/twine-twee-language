@@ -1,4 +1,12 @@
-import { StoryFormat } from "@tt3/shared";
+import {
+    closeMetaCharRegex,
+    findHeaderTagList,
+    metadataRegex,
+    openMetaCharRegex,
+    passageHeaderRegex,
+    StoryFormat,
+    unescapeHeaderText,
+} from "@tt3/shared";
 import { PassageMetadata, Passage, Story, StoryData } from "./types";
 
 export class TweeParseError extends Error {
@@ -17,26 +25,6 @@ export class TweeParseError extends Error {
         Object.setPrototypeOf(this, new.target.prototype);
     }
 }
-
-/**
- * Regex to find the tags portion of a Twee 3 header.
- */
-const tagRegex = /\[(.*?)((?<!\\)\])\s*/;
-
-/**
- * Regex to find an opening meta character in a Twee 3 header.
- */
-const openMetaCharRegex = /(?<!\\)(\{|\[)/;
-
-/**
- * Regex to find a closing meta characters in a Twee 3 passage name.
- */
-const closeMetaCharRegex = /(?<!\\)(\}|\])/gm;
-
-/**
- * Regex to find the metadata portion of a Twee 3 header.
- */
-const metadataRegex = /(\{(.*?)((?<!\\)\}))\s*/;
 
 /**
  * Parse header metadata.
@@ -97,20 +85,20 @@ function parsePassageHeader(header: string, index: number): Passage {
 
         // Handle tags (which should come before any metadata)
         if (m[0] === "[") {
-            const tagMatch = tagRegex.exec(unparsedHeader);
-            if (tagMatch === null) {
+            // unparsedHeader starts with the tag list's `[`
+            const tagList = findHeaderTagList(unparsedHeader);
+            if (tagList?.end === undefined) {
                 throw new TweeParseError(
                     "Tags aren't formatted correctly",
                     parsingIndex,
                     parsingIndex + unparsedHeader.length,
                 );
             } else {
-                const rawTags = new Set(tagMatch[1].split(/\s+/));
-                tags = Array.from(rawTags).map((tag) =>
-                    tag.replace(/\\(.)/g, "$1"),
-                );
-                unparsedHeader = unparsedHeader.substring(tagMatch[0].length);
-                parsingIndex += tagMatch[0].length;
+                const rawTags = new Set(tagList.tags.map((t) => t.text));
+                tags = Array.from(rawTags).map(unescapeHeaderText);
+                // Skip the list and any whitespace after it
+                unparsedHeader = unparsedHeader.substring(tagList.end);
+                parsingIndex += tagList.end;
                 m = openMetaCharRegex.exec(unparsedHeader); // Re-run to see if we have any trailing metadata
             }
         }
@@ -159,7 +147,7 @@ function parsePassageHeader(header: string, index: number): Passage {
     }
 
     const passage: Passage = {
-        name: name.trim().replace(/\\(.)/g, "$1"),
+        name: unescapeHeaderText(name.trim()),
         isScript: tags?.includes("script") ?? false,
         isStylesheet: tags?.includes("stylesheet") ?? false,
         text: "",
@@ -265,7 +253,7 @@ function parseStoryDataPassage(
  * @throws TweeParseError on parsing error.
  */
 export function parseTwee3(story: Story, text: string) {
-    const passageHeaderMatches = [...text.matchAll(/^::([^:].*?|)$/gm)];
+    const passageHeaderMatches = [...text.matchAll(passageHeaderRegex)];
     const passages: Passage[] = new Array(passageHeaderMatches.length);
 
     for (const [ndx, m] of passageHeaderMatches.entries()) {

@@ -144,7 +144,7 @@ export const forMacroRangeFormat = `^(?:(?:(${twineScriptVariable})\\s*,\\s*)?($
 /**
  * A macro name.
  */
-const sc2MacroNamePattern = `[A-Za-z][\\w-]*|[=-]`;
+export const sc2MacroNamePattern = `[A-Za-z][\\w-]*|[=-]`;
 /**
  * Pattern for a full macro. Taken from twee3-language-tools, `macros.ts`
  */

@@ -24,6 +24,12 @@ import {
     sugarCubeExports,
     sugarCubeGlobal,
 } from "./sugarcube-api";
+import {
+    classifyCompletionContext,
+    MacroRef,
+    Path,
+    pathEndingAt,
+} from "./sugarcube-completion-context";
 import { isSigil } from "./sugarcube-script-symbols";
 import {
     OSugarCubeSymbolKind,
@@ -40,19 +46,65 @@ const sigiledVarOrStoryDataObjectRegex = new RegExp(
 );
 
 /**
+ * A completion a generator offers.
+ */
+interface CompletionCandidate {
+    label: string;
+    kind?: CompletionItemKind;
+    /**
+     * Edit that replaces the list's edit range, such as a container macro's
+     * snippet.
+     */
+    textEdit?: TextEdit;
+    insertTextFormat?: InsertTextFormat;
+}
+
+/**
+ * A generator's completions.
+ */
+interface GeneratedCompletions {
+    candidates: CompletionCandidate[];
+    editRange?: Range;
+}
+
+/**
+ * Build a completion list.
+ *
+ * @param generated Generated completions.
+ * @returns The completion list.
+ */
+function buildCompletionList(generated: GeneratedCompletions): CompletionList {
+    const seenLabels = new Set<string>();
+    const items: CompletionItem[] = [];
+    for (const candidate of generated.candidates) {
+        // If we've already seen the label, drop it
+        if (seenLabels.has(candidate.label)) continue;
+        seenLabels.add(candidate.label);
+        const item: CompletionItem = { ...candidate };
+        if (candidate.textEdit === undefined)
+            item.textEditText = candidate.label;
+        items.push(item);
+    }
+    const completionList = CompletionList.create(items);
+    if (generated.editRange !== undefined) {
+        completionList.itemDefaults = { editRange: generated.editRange };
+    }
+    return completionList;
+}
+
+/**
  * Generate completions for variables and properties.
  * @param document Document in which to generate the completions.
- * @param text Text from the start of the possible variable to the point where completions are to be generated.
- * @param textOffset Offset for the text in the document.
+ * @param path Path from the start of the possible variable to the point where completions are to be generated.
  * @param index Project index.
- * @returns Completions list.
+ * @returns Completions, or null if the path isn't a variable or property.
  */
 function generateVariableAndPropertyCompletions(
     document: TextDocument,
-    text: string,
-    textOffset: number,
+    path: Path,
     index: ProjectIndex,
-): CompletionList | null {
+): GeneratedCompletions | null {
+    const { text, start: textOffset } = path;
     const completions: string[] = [];
     let editRange = Range.create(
         document.positionAt(textOffset),
@@ -106,69 +158,33 @@ function generateVariableAndPropertyCompletions(
             return null;
         }
     }
-    const completionList = CompletionList.create(
-        Array.from(new Set<string>(completions)).map((c) => {
-            return {
-                label: c,
-                kind: CompletionItemKind.Variable,
-                textEditText: c,
-            };
-        }),
-    );
-    completionList.itemDefaults = {
+    return {
+        candidates: completions.map((c) => ({
+            label: c,
+            kind: CompletionItemKind.Variable,
+        })),
         editRange,
     };
-    return completionList;
 }
 
 /**
  * Generate completions to close a SugarCube container <<macro>>.
  *
- * @param text Text from the start of the line to the point where completions will go.
- * @param api SugarCube parser API.
- * @returns Completion list.
+ * @param macro The macro whose `>>` the completions follow.
+ * @returns Completions, or null if the macro doesn't open a container.
  */
 function generateMacroContainerCloseCompletions(
-    text: string,
-    api: SugarCubeParserAPI,
-): CompletionList | null {
-    // Find the start and end of the macro name
-    let macroNameStart: number | undefined;
-    let macroNameEnd: number | undefined;
-    for (
-        let i = text.length - 2 /* skip the closing ">>" */;
-        i > 0 /* since we need two "<<" */;
-        --i
-    ) {
-        if (text[i] === "<" && text[i - 1] === "<") {
-            macroNameStart = i + 1;
-            break;
-        }
-
-        // Keep track of the possible end of the macro name
-        if (/\w/.test(text[i])) {
-            if (macroNameEnd === undefined) {
-                macroNameEnd = i + 1;
-            }
-        } else {
-            macroNameEnd = undefined;
-        }
-    }
-    if (macroNameStart === undefined || macroNameEnd === undefined) {
-        return null; // No macro name found
-    }
-
-    // Get the possible matching macroInfo
-    const macroInfo = api.allMacros()[text.slice(macroNameStart, macroNameEnd)];
-    if (macroInfo === undefined) {
-        return null; // No matching macro found
-    }
-    return CompletionList.create([
-        {
-            label: `<</${macroInfo.name}>>`,
-            kind: CompletionItemKind.Function,
-        },
-    ]);
+    macro: MacroRef,
+): GeneratedCompletions | null {
+    if (!macro.info?.container || macro.isClosing) return null;
+    return {
+        candidates: [
+            {
+                label: `<</${macro.info.name}>>`,
+                kind: CompletionItemKind.Function,
+            },
+        ],
+    };
 }
 
 // Earliest SugarCube version we deal with
@@ -209,30 +225,28 @@ function isMacroOffered(
  * Generate completions for a SugarCube <<macro>>.
  *
  * @param document Document in which to generate the completions.
- * @param text Text from the start of the macro (inside the <<) to the end of the line.
- * @param textOffset Offset for the start of the text in the document.
- * @param completionPointOffset Where the completion occurs *relative to the start of the text string*.
+ * @param nameStart Document offset of the macro's name (inside the <<).
+ * @param nameEnd Document offset of the end of the macro's name.
  * @param index Project index.
  * @param api SugarCube parser API.
- * @returns Completions list.
+ * @returns Completions list, or null if there are none.
  */
 function generateMacroNameCompletions(
     document: TextDocument,
-    text: string,
-    textOffset: number,
-    completionPointOffset: number,
+    nameStart: number,
+    nameEnd: number,
     index: ProjectIndex,
     api: SugarCubeParserAPI,
-): CompletionList | null {
-    const completions: CompletionItem[] = [];
+): GeneratedCompletions | null {
+    const completions: CompletionCandidate[] = [];
 
-    // See if there's any text after the completion point
-    let macroNameEnd = completionPointOffset;
-    for (; macroNameEnd < text.length; ++macroNameEnd) {
-        if (!/\w/.test(text[macroNameEnd])) {
-            break;
-        }
-    }
+    // The text from the start of the macro's name to the end of its line
+    const lineEnd = document.offsetAt(
+        Position.create(document.positionAt(nameStart).line + 1, 0),
+    );
+    const text = document.getText().slice(nameStart, lineEnd);
+    const textOffset = nameStart;
+    const macroNameEnd = nameEnd - nameStart;
     const partialMacroName = text.slice(0, macroNameEnd);
 
     // Find out how much we should replace for macros that are containers
@@ -266,7 +280,7 @@ function generateMacroNameCompletions(
                     isMacroOffered(info, formatVersion),
             )
             .map((info) => {
-                const completionItem: CompletionItem = {
+                const completionItem: CompletionCandidate = {
                     label: info.name,
                     kind: CompletionItemKind.Function,
                 };
@@ -297,7 +311,7 @@ function generateMacroNameCompletions(
         ...getSugarCubeDefinitions(OSugarCubeSymbolKind.KnownMacro, index)
             .filter((def) => def.contents.startsWith(partialMacroName))
             .map((def) => {
-                const completionItem: CompletionItem = {
+                const completionItem: CompletionCandidate = {
                     label: def.contents,
                     kind: CompletionItemKind.Function,
                 };
@@ -316,29 +330,18 @@ function generateMacroNameCompletions(
             }),
     );
 
-    if (completions.length > 0) {
-        // Get rid of duplicates in case of overlaps between known macros (via T3LT
-        // definition files) and macro definitions (from <<widget>> macros)
-        const seenCompletions: Set<string> = new Set();
-        const completionList = CompletionList.create(
-            completions.filter((c) => {
-                if (seenCompletions.has(c.label)) {
-                    return false;
-                }
-                seenCompletions.add(c.label);
-                return true;
-            }),
-        );
-        completionList.itemDefaults = {
-            editRange: Range.create(
-                document.positionAt(textOffset),
-                document.positionAt(textOffset + macroNameEnd),
-            ),
-        };
-        return completionList;
-    }
+    if (completions.length === 0) return null;
 
-    return null;
+    // The list builder drops duplicates in case of overlaps between known
+    // macros (from T3LT definition files) and macro definitions (from
+    // <<widget>> macros)
+    return {
+        candidates: completions,
+        editRange: Range.create(
+            document.positionAt(nameStart),
+            document.positionAt(nameEnd),
+        ),
+    };
 }
 
 // Path that correspond to the SugarCube global object.
@@ -362,19 +365,19 @@ const apiCompletionKinds: Record<
 
 /**
  * Generate completions for SugarCube APIs, functions, and built-in objects.
+ *
  * @param document Document in which to generate the completions.
- * @param text Text from the start of the possible API call/object to the
+ * @param path Path from the start of the possible API call/object to the
  * point where completions are to be generated.
- * @param textOffset Offset for the text in the document.
  * @param index Project index.
  * @returns Completions list.
  */
 function generateApiCompletions(
     document: TextDocument,
-    text: string,
-    textOffset: number,
+    path: Path,
     index: ProjectIndex,
-): CompletionList | null {
+): GeneratedCompletions | null {
+    const { text, start: textOffset } = path;
     const completions: string[] = [];
 
     // After `SugarCube.` or `window.SugarCube.`, complete the rest of the
@@ -420,122 +423,112 @@ function generateApiCompletions(
 
     if (completions.length === 0) return null;
 
-    const completionList = CompletionList.create(
-        Array.from(new Set<string>(completions)).map((c) => {
+    return {
+        candidates: completions.map((c) => {
             const apiKind: SugarCubeApiKind | undefined =
                 c === sugarCubeGlobal ? "object" : apiKinds.get(c);
-            const label = prefix + c;
             return {
-                label,
+                label: prefix + c,
                 kind:
                     apiKind === undefined
                         ? undefined
                         : apiCompletionKinds[apiKind],
-                textEditText: label,
             };
         }),
-    );
-    completionList.itemDefaults = {
         editRange: Range.create(
             document.positionAt(textOffset),
             document.positionAt(textOffset + text.length),
         ),
     };
-    return completionList;
 }
 
+/**
+ * Generate completions for a path in TwineScript: variables and properties
+ * if it starts with a sigil, otherwise those or else APIs.
+ *
+ * @param document Document in which to generate the completions.
+ * @param path Path that ends at the completion position.
+ * @param index Project index.
+ * @returns Completions, or null if there are none.
+ */
+function generatePathCompletions(
+    document: TextDocument,
+    path: Path,
+    index: ProjectIndex,
+): GeneratedCompletions | null {
+    const variables = generateVariableAndPropertyCompletions(
+        document,
+        path,
+        index,
+    );
+    // An empty variable list still blocks APIs
+    if (variables !== null || isSigil(path.text[0])) return variables;
+    return generateApiCompletions(document, path, index);
+}
+
+/**
+ * Generate SugarCube completions.
+ *
+ * @param document Document in which to generate the completions.
+ * @param position Completion position.
+ * @param deferredEmbeddedDocuments Embedded documents.
+ * @param index Project index.
+ * @param api SugarCube parser API.
+ * @returns Completions list, or null if there are no completions.
+ */
 export function generateCompletions(
     document: TextDocument,
     position: Position,
-    deferredEmbeddedDocuments: EmbeddedDocument[],
+    deferredEmbeddedDocuments: EmbeddedDocument[], // unused for now
     index: ProjectIndex,
     api: SugarCubeParserAPI,
 ): CompletionList | null {
-    const lineStartPosition = Position.create(position.line, 0);
-    const lineEndPosition = Position.create(position.line + 1, 0);
-    const lineOffset = document.offsetAt(lineStartPosition);
-    const completionRelativeOffset = document.offsetAt(position) - lineOffset; // Relative to the start of the line
-    const line = document.getText(
-        Range.create(lineStartPosition, lineEndPosition),
+    const { site } = classifyCompletionContext(
+        document,
+        position,
+        api.allMacros(),
     );
 
-    let i = completionRelativeOffset - 1;
-    // If we're at a macro close (>>), generate matching close macros for containers
-    if (i > 1 && line[i] === ">" && line[i - 1] === ">") {
-        return generateMacroContainerCloseCompletions(
-            line.slice(0, i + 1),
-            api,
-        );
-    }
-    for (; i >= 0; --i) {
-        // A macro opening?
-        if (line[i] === "<" && i >= 1 && line[i - 1] === "<") {
-            return generateMacroNameCompletions(
+    let generated: GeneratedCompletions | null = null;
+    switch (site.kind) {
+        case "markup":
+            if (isSigil(site.path.text[0]))
+                generated = generateVariableAndPropertyCompletions(
+                    document,
+                    site.path,
+                    index,
+                );
+            break;
+        case "macro-name":
+            generated = generateMacroNameCompletions(
                 document,
-                line.slice(i + 1),
-                lineOffset + i + 1,
-                completionRelativeOffset - (i + 1),
+                site.nameStart,
+                site.nameEnd,
                 index,
                 api,
             );
-        }
-        // A variable? (we're looking for $ or _ with no $ or _ before it)
-        if (isSigil(line[i]) && (i === 0 || !/[\w.$]/.test(line[i - 1]))) {
-            return generateVariableAndPropertyCompletions(
+            break;
+        case "macro-close-name":
+            generated = generatePathCompletions(
                 document,
-                line.slice(i, completionRelativeOffset),
-                lineOffset + i,
+                pathEndingAt(
+                    document.getText(),
+                    document.offsetAt(position),
+                    site.nameStart,
+                ),
                 index,
             );
-        }
-        // Once we run out of identifier characters or periods or line length, if
-        // we're in a macro, try to auto-complete API, functions, or objects
-        const periodOrNonIdentifierChar = /[\w.$]/.test(line[i]);
-        if (!periodOrNonIdentifierChar || i === 0) {
-            // i either points to the period or non-word character in front of
-            // the actual text we care about (in which case we need to shift
-            // i forward) or the beginning of the line (in which case we don't)
-            if (!periodOrNonIdentifierChar) i++;
-            const subLine = line.slice(i, completionRelativeOffset);
-            const subLineOffset = lineOffset + i;
-            for (let l = position.line; l >= 0; --l) {
-                let testLine = document.getText(
-                    Range.create(
-                        Position.create(l, 0),
-                        Position.create(l + 1, 0),
-                    ),
-                );
-                if (l === position.line) {
-                    testLine = testLine.slice(0, i);
-                }
-                // If we've reached the start of the passage, break
-                if (testLine.startsWith("::")) break;
-
-                const openMacroNdx = testLine.lastIndexOf("<<");
-                const closeMacroNdx = testLine.lastIndexOf(">>");
-                if (openMacroNdx !== -1 && openMacroNdx > closeMacroNdx) {
-                    // We're in a macro, so see if we're at a non-sigiled var/prop
-                    const completions = generateVariableAndPropertyCompletions(
-                        document,
-                        subLine,
-                        subLineOffset,
-                        index,
-                    );
-                    if (completions !== null) return completions;
-                    return generateApiCompletions(
-                        document,
-                        subLine,
-                        subLineOffset,
-                        index,
-                    );
-                }
-                // If we hit either `<<` or `>>` regardless of whether we
-                // found anything, we're done searching
-                if (openMacroNdx !== -1 || closeMacroNdx !== -1) break;
-            }
             break;
-        }
+        case "after-macro":
+            generated = generateMacroContainerCloseCompletions(site.macro);
+            break;
+        case "argument":
+            generated = generatePathCompletions(document, site.path, index);
+            break;
+        case "header":
+        case "script":
+            break;
     }
 
-    return null;
+    return generated === null ? null : buildCompletionList(generated);
 }

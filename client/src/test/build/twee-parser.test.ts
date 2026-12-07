@@ -64,6 +64,20 @@ describe("Client Twine Parser", () => {
                 expect(result).to.eql(["tag-1", "[tag_2]"]);
             });
 
+            for (const [text, tags] of [
+                // Whitespace at the list's ends makes no empty tag
+                [":: Passage 1 [ tag-1 ]\nP1 contents", ["tag-1"]],
+                [":: Passage 1 []\nP1 contents", []],
+            ] as const) {
+                it(`should parse the tags ${JSON.stringify(tags)} from ${JSON.stringify(text)}`, () => {
+                    const story: Story = { passages: [] };
+
+                    uut.parseTwee3(story, text);
+
+                    expect(story.passages[0].tags).to.eql(tags);
+                });
+            }
+
             it("should mark a passage with the script tag as being a script passage", () => {
                 const story: Story = { passages: [] };
                 const text = ":: Passage 1 [script] \nP1 contents";

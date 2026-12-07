@@ -10,7 +10,7 @@ import {
 } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
-import { diagnosticCodeSet } from "@tt3/shared";
+import { diagnosticCodeSet, findHeaderTagList } from "@tt3/shared";
 import {
     EmbeddedDocument,
     doComplete,
@@ -18,7 +18,6 @@ import {
     storyDataJSONUri,
     updateEmbeddedDocument,
 } from "./embedded-languages";
-import { closeTagListRegex, openMetaCharRegex } from "./language";
 import { getStoryFormatParser } from "./passage-text-parsers";
 import { Passage, ProjectIndex } from "./project-index";
 import { containingRange, positionInRange } from "./utilities";
@@ -446,17 +445,14 @@ function generatePassageTagCompletions(
     const lineEndOffset =
         lineBreak === -1 ? text.length : nameEndOffset + lineBreak;
     const afterName = text.slice(nameEndOffset, lineEndOffset);
-    const openMatch = openMetaCharRegex.exec(afterName);
-    if (openMatch === null || openMatch[0] !== "[") return;
-    const bracketOffset = nameEndOffset + openMatch.index;
+    const tagList = findHeaderTagList(afterName);
+    if (tagList === undefined) return;
+    const bracketOffset = nameEndOffset + tagList.open;
     if (completionOffset <= bracketOffset) return;
-    const closeMatch = closeTagListRegex.exec(
-        text.slice(bracketOffset + 1, lineEndOffset),
-    );
     const tagListEndOffset =
-        closeMatch === null
+        tagList.close === undefined
             ? lineEndOffset
-            : bracketOffset + 1 + closeMatch.index;
+            : nameEndOffset + tagList.close;
     if (completionOffset > tagListEndOffset) return;
 
     // Tags are separated by whitespace

@@ -1,31 +1,4 @@
 /**
- * Regex to find the tags portion of a Twee 3 header.
- */
-export const tagRegex = /\[(.*?)((?<!\\)\])\s*/;
-
-/**
- * Regex to find an opening meta character in a Twee 3 header.
- */
-export const openMetaCharRegex = /(?<!\\)(\{|\[)/;
-
-/**
- * Regex to find the unescaped `]` that closes a Twee 3 header's tags.
- */
-export const closeTagListRegex = /(?<!\\)\]/;
-
-/**
- * Regex to find all closing meta characters in a Twee 3 header.
- *
- * The regex is global and multi-line.
- */
-export const closeMetaCharRegex = /(?<!\\)(\}|\])/gm;
-
-/**
- * Regex to find the metadata portion of a Twee 3 header.
- */
-export const metadataRegex = /(\{(.*?)((?<!\\)\}))\s*/;
-
-/**
  * JSON schema for header metadata.
  */
 export const headerMetadataSchema = JSON.stringify({

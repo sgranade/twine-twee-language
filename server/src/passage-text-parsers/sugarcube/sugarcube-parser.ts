@@ -19,17 +19,18 @@ import {
 import { ParseLevel } from "../../parser-types";
 import { ProjectIndex, ProjSymbol } from "../../project-index";
 import { ETokenModifier, ETokenType } from "../../semantic-tokens";
-import {
-    eraseMatches,
-    isVersionAtLeast,
-    isVersionBefore,
-} from "../../utilities";
+import { isVersionAtLeast, isVersionBefore } from "../../utilities";
 import {
     capturePreSemanticTokenFor,
     ParsingState,
     tokenizeWithScratchState,
 } from "../types";
 import { allMacros, MacroInfo, MacroParent } from "./macros";
+import {
+    eraseNonParsedText,
+    MacroWalk,
+    scriptMacroLanguage,
+} from "./sugarcube-macro-walk";
 import { createSugarCubeScriptExtractor } from "./sugarcube-script-symbols";
 import {
     findSpecialPassage,
@@ -324,8 +325,6 @@ function parseAndRemoveTwineLinks(
     return passageText;
 }
 
-const macroRegex = new RegExp(SC2Patterns.fullMacro, "gm");
-const scriptMacroRegex = new RegExp(SC2Patterns.scriptMacro);
 const macroInASetterRegex = new RegExp(
     `(\\[\\[[^\\]]*\\]\\[.*?)((?:(?:${SC2Patterns.fullMacro}).*?)+)\\]`,
     "gm",
@@ -930,71 +929,38 @@ function parseAndRemoveMacros(
         );
     }
 
-    let macroId = 0;
     // If we ever go away from linear parsing and add recursion, we'll need
     // to revisit how we're tracking unclosed macros.
     sugarcubeState.unclosedMacros = [];
+    const walk = new MacroWalk(knownMacros, sugarcubeState.unclosedMacros);
     const macroChildren: Record<number, MacroLocationInfo[]> = {}; // Map of parent macro ID to list of child macros
-    for (const m of passageText.matchAll(macroRegex)) {
+    for (const walked of walk.macros(passageText)) {
+        const m = walked.match;
         const macroIndex = m.index + 2; // Index of the start of the macro (inside the <<)
 
         // macroEnd: "end" or "/" at the start of the macro (e.g. <</if>>) (group 1)
         // macroName: name of the macro (group 2)
-        // preMacroBodySpace: Optional spaces before the macro's body (group 3)
         // macroBody: the body of the macro (e.g. its arguments) (group 4)
-        const [, macroEnd, macroName, preMacroBodySpace, macroBody] = m;
+        const [, macroEnd, macroName, , macroBody] = m;
+        const macroBodyIndex = walked.bodyIndex;
+        const isOpenMacro = walked.isOpen; // whether the macro is an opening one (i.e. not a close or self-closing one)
+        const name = walked.name;
+        const macroInfo = walked.info;
 
-        const macroBodyIndex =
-            macroIndex +
-            (macroEnd?.length ?? 0) +
-            macroName.length +
-            preMacroBodySpace.length;
-
-        let isOpenMacro = true, // whether the macro is an opening one (i.e. not a close or self-closing one)
-            endVariant = false, // whether it's one that starts with "end"
-            name = macroName;
-
-        // Handle e.g. "<<endif>>" alternate ending macros
-        // n.b. we need to do special handling because some macros may start with the letters "end"
-        // and not be literally ending a container macro
-        if (macroEnd === "end") {
-            const defInList = knownMacros[macroName]; // Macro definition for the name without "end" (if known)
-            const endAddedName = macroEnd + macroName; // e.g. "endif"
-            if (defInList) {
-                // if it's a container, mark this macro as being an endVariant and mention that it's deprecated
-                if (defInList.container) {
-                    endVariant = true;
-                    logDiagnosticFor(
-                        DiagnosticCodes.SugarCubeEndmacroDeprecated,
-                        m[0],
-                        m.index + textIndex,
-                        state,
-                        `<<end${macroName}>> is deprecated; use <</${macroName}>> instead`,
-                    );
-                } else if (knownMacros[endAddedName] === undefined) {
-                    name = endAddedName; // double check there's no known macro with "end" at the start
-                }
-            } else {
-                name = endAddedName;
-            }
+        // Mention that e.g. "<<endif>>" alternate ending macros are deprecated
+        if (walked.endVariant) {
+            logDiagnosticFor(
+                DiagnosticCodes.SugarCubeEndmacroDeprecated,
+                m[0],
+                m.index + textIndex,
+                state,
+                `<<end${macroName}>> is deprecated; use <</${macroName}>> instead`,
+            );
         }
-
-        const macroInfo = knownMacros[name];
-
-        if (macroEnd === "/" || endVariant) isOpenMacro = false; // This is a closing macro
 
         // If we're inside a <<script>> macro and the new macro isn't a
         // <</script>>, then don't actually capture the macro.
-        // (We don't have to go thru the full list of unclosed macros as the script macro
-        // will be at the end of the list.
-        const enclosingMacro =
-            sugarcubeState.unclosedMacros[
-                sugarcubeState.unclosedMacros.length - 1
-            ];
-        const inScriptMacro =
-            enclosingMacro && enclosingMacro.name === "script";
-        const isScriptClose = macroInfo?.name === "script" && !isOpenMacro;
-        if (inScriptMacro && !isScriptClose) continue;
+        if (walked.inScriptBody) continue;
 
         captureMacroRefAndTokens(
             isOpenMacro,
@@ -1008,12 +974,9 @@ function parseAndRemoveMacros(
 
         if (macroInfo !== undefined) {
             // Special case <</script>> to handle its contents
-            if (inScriptMacro && isScriptClose) {
-                const scriptMatch = scriptMacroRegex.exec(
-                    enclosingMacro.fullText,
-                );
+            if (walked.closesScript !== undefined) {
                 const isTwinescript =
-                    scriptMatch?.groups?.language.toLowerCase() ===
+                    scriptMacroLanguage(walked.closesScript.fullText) ===
                     "twinescript";
                 // lastIndex points at the text right after the opening <<script>> macro
                 const scriptContents = passageText.slice(lastIndex, m.index);
@@ -1042,50 +1005,26 @@ function parseAndRemoveMacros(
 
             // Handle open/close macros
             if (macroInfo.container) {
-                if (isOpenMacro) {
-                    sugarcubeState.unclosedMacros.push({
-                        name: macroInfo.name,
-                        at: m.index,
-                        fullText: m[0],
-                        id: macroId++,
-                    });
-                } else {
-                    let openingMacroAt: number | undefined = undefined;
-                    for (
-                        let i = sugarcubeState.unclosedMacros.length - 1;
-                        i >= 0;
-                        --i
-                    ) {
-                        if (
-                            sugarcubeState.unclosedMacros[i].name ===
-                            macroInfo.name
-                        ) {
-                            // If the macro has a container parser, pass it the kids.
-                            if (macroInfo.parseChildren !== undefined) {
-                                const children =
-                                    macroChildren[
-                                        sugarcubeState.unclosedMacros[i].id
-                                    ] ?? [];
-                                // Shift the kids' locations to be relative to
-                                // the document instead of the passage text
-                                for (const child of children) {
-                                    child.at += textIndex;
-                                }
-                                macroInfo.parseChildren(
-                                    children,
-                                    state,
-                                    sugarcubeState,
-                                );
-                            }
-                            delete macroChildren[
-                                sugarcubeState.unclosedMacros[i].id
-                            ];
-                            openingMacroAt =
-                                sugarcubeState.unclosedMacros[i].at;
-                            sugarcubeState.unclosedMacros.splice(i, 1);
-                            break;
+                const opening = walk.update(walked, (closing) => {
+                    // If the macro has a container parser, pass it the kids.
+                    if (macroInfo.parseChildren !== undefined) {
+                        const children = macroChildren[closing.id] ?? [];
+
+                        // Shift the kids' locations to be relative to
+                        // the document instead of the passage text
+                        for (const child of children) {
+                            child.at += textIndex;
                         }
+                        macroInfo.parseChildren(
+                            children,
+                            state,
+                            sugarcubeState,
+                        );
                     }
+                    delete macroChildren[closing.id];
+                });
+                if (!isOpenMacro) {
+                    const openingMacroAt = opening?.at;
                     if (openingMacroAt === undefined) {
                         logDiagnosticFor(
                             DiagnosticCodes.SugarCubeMissingOpenMacro,
@@ -1153,7 +1092,7 @@ function parseAndRemoveMacros(
                         name: macroInfo.name,
                         at: m.index,
                         fullText: m[0],
-                        id: macroId++,
+                        id: walk.newMacroId(),
                     });
                     const macroParent = macroInfo.parents.find(
                         (p) =>
@@ -1345,13 +1284,6 @@ function parseHtmlAttributesAndDirectives(
     return passageText;
 }
 
-const noParseRegex = new RegExp(
-    [SC2Patterns.noWikiBlock, SC2Patterns.htmlScriptStyleBlock].join("|"),
-    "gmi",
-);
-
-const commentRegex = new RegExp(SC2Patterns.commentBlock, "gmi");
-
 /**
  * Remove all text that we won't parse for SugarCube contents.
  *
@@ -1374,10 +1306,8 @@ function removeNonParsedText(
     textIndex: number,
     sugarcubeState: SugarCubeParsingState,
 ): string {
-    text = eraseMatches(text, noParseRegex);
-
     // We need to produce semantic tokens for comments
-    return eraseMatches(text, commentRegex, (m) => {
+    return eraseNonParsedText(text, (m) => {
         if (m !== null) {
             capturePreSemanticTokenFor(
                 m[0],
