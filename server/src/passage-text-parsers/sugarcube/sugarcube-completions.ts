@@ -29,7 +29,6 @@ import {
     MacroRef,
     OpenContainer,
     Path,
-    pathEndingAt,
 } from "./sugarcube-completion-context";
 import { isSigil } from "./sugarcube-script-symbols";
 import {
@@ -52,6 +51,10 @@ const sigiledVarOrStoryDataObjectRegex = new RegExp(
 interface CompletionCandidate {
     label: string;
     kind?: CompletionItemKind;
+    /**
+     * Text the client sorts the candidate by, if it's not its label.
+     */
+    sortText?: string;
     /**
      * Edit that replaces the list's edit range, such as a container macro's
      * snippet.
@@ -185,6 +188,51 @@ function generateMacroContainerCloseCompletions(
                 kind: CompletionItemKind.Function,
             },
         ],
+    };
+}
+
+// A macro's `>>` after any spaces on its line
+const closingBracketsRegex = /[ \t]*>>/y;
+
+/**
+ * Generate completions for a closing macro's name after `<</`.
+ *
+ * @param document Document in which to generate the completions.
+ * @param nameStart Document offset of the closing macro's name.
+ * @param nameEnd Document offset of the end of the closing macro's name.
+ * @param position Completion position.
+ * @param openContainers Open container macros, innermost first.
+ * @returns Completions, or null if there are none.
+ */
+function generateMacroCloseNameCompletions(
+    document: TextDocument,
+    nameStart: number,
+    nameEnd: number,
+    position: Position,
+    openContainers: readonly OpenContainer[],
+): GeneratedCompletions | null {
+    const text = document.getText();
+    const partialName = text.slice(nameStart, document.offsetAt(position));
+    // Close the macro unless its `>>` is already there
+    closingBracketsRegex.lastIndex = nameEnd;
+    const close = closingBracketsRegex.test(text) ? "" : ">>";
+    const range = Range.create(
+        document.positionAt(nameStart),
+        document.positionAt(nameEnd),
+    );
+    const names = openContainers
+        .map((c) => c.name)
+        .filter((name) => name.startsWith(partialName));
+    if (names.length === 0) return null;
+    return {
+        // The list builder drops later duplicate names
+        candidates: names.map((name, i) => ({
+            label: name,
+            kind: CompletionItemKind.Function,
+            // Zero-padded so the client's string sort keeps this order
+            sortText: String(i).padStart(4, "0"),
+            textEdit: TextEdit.replace(range, name + close),
+        })),
     };
 }
 
@@ -534,14 +582,12 @@ export function generateCompletions(
             );
             break;
         case "macro-close-name":
-            generated = generatePathCompletions(
+            generated = generateMacroCloseNameCompletions(
                 document,
-                pathEndingAt(
-                    document.getText(),
-                    document.offsetAt(position),
-                    site.nameStart,
-                ),
-                index,
+                site.nameStart,
+                site.nameEnd,
+                position,
+                openContainers,
             );
             break;
         case "after-macro":

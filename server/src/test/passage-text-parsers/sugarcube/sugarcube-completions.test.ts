@@ -2,6 +2,7 @@ import "mocha";
 import { expect } from "chai";
 import {
     CompletionItemKind,
+    CompletionList,
     Location,
     Position,
     Range,
@@ -28,6 +29,23 @@ function completionLabelsAt(
     textWithCursor: string,
     formatVersion: string | undefined,
 ): string[] | undefined {
+    return completionsAt(textWithCursor, formatVersion)?.items.map(
+        (item) => item.label,
+    );
+}
+
+/**
+ * Completions at the `|` in a passage w/SugarCube's macros.
+ *
+ * @param textWithCursor Document text with `|` at the cursor. A `:: Passage`
+ * header goes before it unless it starts with `::`.
+ * @param formatVersion SugarCube version.
+ * @returns The completions, or undefined if there are none.
+ */
+function completionsAt(
+    textWithCursor: string,
+    formatVersion: string | undefined,
+): CompletionList | undefined {
     const fullText = textWithCursor.startsWith("::")
         ? textWithCursor
         : `:: Passage\n${textWithCursor}`;
@@ -52,10 +70,12 @@ function completionLabelsAt(
             kind: OSugarCubeSymbolKind.Variable,
         },
     ]);
-    return uut
-        .getSugarCubeParser(formatVersion)
-        ?.generateCompletions(doc, doc.positionAt(offset), [], index)
-        ?.items.map((item) => item.label);
+    return (
+        uut
+            .getSugarCubeParser(formatVersion)
+            ?.generateCompletions(doc, doc.positionAt(offset), [], index) ??
+        undefined
+    );
 }
 
 describe("SugarCube Completions", () => {
@@ -753,9 +773,50 @@ describe("SugarCube Completions", () => {
             ["<<createplaylist 'p'>><<tra|", ["track"]],
             ["<<if true>>\ntext\n<<els|", ["elseif", "else"]],
             ['<<if true>><<link "go">><<els|', ["elseif", "else"]],
+            // Open containers' names after `<</`, innermost first
+            ["<<if true>>x<</|", ["if"]],
+            ["<<if true>><<for _i range 3>>x<</|", ["for", "if"]],
+            ["<<if true>>x<</i|", ["if"]],
+            ["<</|", undefined],
+            ['<<widget "w">>x<</|', ["widget"]],
+            ["<<if true>>\nx\n<</|", ["if"]],
+            ["<<if true>><<if false>>x<</|", ["if"]],
+            ["<<if true>><</if>>x<</|", undefined],
         ] as const) {
             it(`should suggest ${labels?.join(", ") ?? "nothing"} at ${JSON.stringify(text)}`, () => {
                 expect(completionLabelsAt(text, "2.37.3")).to.eql(labels);
+            });
+        }
+
+        it("should sort the closing names after <</, innermost first", () => {
+            const items = completionsAt(
+                "<<if true>><<for _i range 3>>x<</|",
+                "2.37.3",
+            )?.items;
+
+            const sorted = items
+                ?.toSorted((a, b) =>
+                    (a.sortText ?? a.label).localeCompare(
+                        b.sortText ?? b.label,
+                    ),
+                )
+                .map((item) => item.label);
+            expect(sorted).to.eql(["for", "if"]);
+        });
+
+        // The closing name's replaced columns on the passage's line
+        for (const [text, newText, start, end] of [
+            ["<<if true>>x<</|", "if>>", 15, 15],
+            ["<<if true>>x<</|>>", "if", 15, 15],
+            ["<<if true>>x<</i|f>>", "if", 15, 17],
+            ["<<if true>>x<</|  >>", "if", 15, 15],
+        ] as const) {
+            it(`should insert ${JSON.stringify(newText)} for the closing name at ${JSON.stringify(text)}`, () => {
+                const item = completionsAt(text, "2.37.3")?.items[0];
+
+                expect(item?.textEdit).to.eql(
+                    TextEdit.replace(Range.create(1, start, 1, end), newText),
+                );
             });
         }
 
