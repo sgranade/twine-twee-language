@@ -21,6 +21,7 @@ import {
     resolveMacroName,
     scriptMacroLanguage,
 } from "./sugarcube-macro-walk";
+import { MacroLocationInfo } from "./types";
 
 /**
  * The run of identifier characters and periods (`[\w.$]*`) that ends at the
@@ -75,7 +76,16 @@ export type CompletionSite =
     /** A macro's name after `<<`, from `nameStart` to the end of the word */
     | { kind: "macro-name"; nameStart: number; nameEnd: number }
     /** A closing macro's name after `<</` */
-    | { kind: "macro-close-name"; nameStart: number; nameEnd: number }
+    | {
+          kind: "macro-close-name";
+          nameStart: number;
+          nameEnd: number;
+          /**
+           * Open container macros a closing macro here can close, innermost
+           * first.
+           */
+          closable: readonly OpenContainer[];
+      }
     /** Directly after the `>>` that ends a macro */
     | { kind: "after-macro"; macro: MacroRef }
     /** A macro's arguments */
@@ -286,6 +296,31 @@ function readMacroHead(
 }
 
 /**
+ * Get the document offsets of the macro name that starts at an offset.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param passageOffset Document offset of the passage text.
+ * @param nameStart Offset of the name in the passage text.
+ * @param at Position in the passage text.
+ * @returns The name's start and end, or undefined if the position isn't in
+ * the name.
+ */
+function macroNameSpanAt(
+    erased: string,
+    passageOffset: number,
+    nameStart: number,
+    at: number,
+): { nameStart: number; nameEnd: number } | undefined {
+    macroWordNameRegex.lastIndex = nameStart;
+    const wordLength = macroWordNameRegex.exec(erased)?.[0].length ?? 0;
+    if (at < nameStart || at > nameStart + wordLength) return undefined;
+    return {
+        nameStart: passageOffset + nameStart,
+        nameEnd: passageOffset + nameStart + wordLength,
+    };
+}
+
+/**
  * Classify a position inside a macro after its `<<`.
  *
  * @param text Document text.
@@ -294,6 +329,8 @@ function readMacroHead(
  * @param macroAt Offset of the macro's `<<` in the passage text.
  * @param offset Document offset of the position.
  * @param macros Known macros.
+ * @param closable Container macros a closing macro at the position can
+ * close, innermost first.
  * @returns The position's site.
  */
 function classifyInMacro(
@@ -303,18 +340,24 @@ function classifyInMacro(
     macroAt: number,
     offset: number,
     macros: Readonly<Record<string, MacroInfo>>,
+    closable: readonly OpenContainer[],
 ): CompletionSite {
     const at = offset - passageOffset; // Position in the passage text
     const isClosingName = erased[macroAt + 2] === "/";
-    const nameStart = macroAt + 2 + (isClosingName ? 1 : 0);
-    macroWordNameRegex.lastIndex = nameStart;
-    const wordLength = macroWordNameRegex.exec(erased)?.[0].length ?? 0;
-    if (at >= nameStart && at <= nameStart + wordLength) {
-        return {
-            kind: isClosingName ? "macro-close-name" : "macro-name",
-            nameStart: passageOffset + nameStart,
-            nameEnd: passageOffset + nameStart + wordLength,
-        };
+    const nameSpan = macroNameSpanAt(
+        erased,
+        passageOffset,
+        macroAt + 2 + (isClosingName ? 1 : 0),
+        at,
+    );
+    if (nameSpan !== undefined) {
+        return isClosingName
+            ? {
+                  kind: "macro-close-name",
+                  ...nameSpan,
+                  closable,
+              }
+            : { kind: "macro-name", ...nameSpan };
     }
 
     const head = readMacroHead(erased, macroAt, passageOffset, macros);
@@ -339,6 +382,34 @@ function classifyInMacro(
         argumentIndex,
         earlierArguments: tokens.slice(0, argumentIndex),
     };
+}
+
+/**
+ * Get the closing macro name site at a position in a `<<script>>` body.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param passageOffset Document offset of the passage text.
+ * @param at Position in the passage text.
+ * @param closable Container macros a closing macro at the position can
+ * close.
+ * @returns The site, or undefined if the position isn't in a name after `<</`.
+ */
+function closeNameSiteAt(
+    erased: string,
+    passageOffset: number,
+    at: number,
+    closable: readonly OpenContainer[],
+): CompletionSite | undefined {
+    // SugarCube ends the body at the first `<</script>>`, even in a string or
+    // comment, so any `<</` before the position's name counts. One in a
+    // block comment doesn't, since block comments are erased before the walk.
+    let nameStart = at;
+    while (nameStart > 0 && /[\w-]/.test(erased[nameStart - 1])) --nameStart;
+    if (!erased.startsWith("<</", nameStart - 3)) return undefined;
+    const nameSpan = macroNameSpanAt(erased, passageOffset, nameStart, at);
+    return nameSpan === undefined
+        ? undefined
+        : { kind: "macro-close-name", ...nameSpan, closable };
 }
 
 /**
@@ -456,10 +527,7 @@ export function classifyCompletionContext(
                 : undefined;
     }
 
-    const openScript =
-        walk.openMacros.at(-1)?.name === "script"
-            ? walk.openMacros.at(-1)
-            : undefined;
+    const openScript = walk.openScript;
 
     // Any other `<<` opens a macro, even one the pattern doesn't match
     // as it has no name (`<< set`)
@@ -483,13 +551,15 @@ export function classifyCompletionContext(
         }
     }
 
-    const openContainers = walk.openMacros
-        .map((m) => ({
-            name: m.name,
-            info: macros[m.name],
-            start: passage.start + m.at,
-        }))
-        .reverse();
+    const toContainer = (m: MacroLocationInfo): OpenContainer => ({
+        name: m.name,
+        info: macros[m.name],
+        start: passage.start + m.at,
+    });
+    const openContainers = walk.openMacros.map(toContainer).reverse();
+    // In a `<<script>>` body, a closing macro can close only the script
+    const closable =
+        openScript !== undefined ? [toContainer(openScript)] : openContainers;
     const innermostWidget = walk.openMacros.findLast(
         (m) => m.name === "widget",
     );
@@ -512,11 +582,12 @@ export function classifyCompletionContext(
             macroAt,
             offset,
             macros,
+            closable,
         );
     } else if (afterMacro !== undefined) {
         site = { kind: "after-macro", macro: afterMacro };
     } else if (openScript !== undefined) {
-        site = {
+        site = closeNameSiteAt(erased, passage.start, at, closable) ?? {
             kind: "script",
             language: scriptMacroLanguage(openScript.fullText),
             path,

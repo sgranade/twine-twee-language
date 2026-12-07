@@ -201,7 +201,8 @@ const closingBracketsRegex = /[ \t]*>>/y;
  * @param nameStart Document offset of the closing macro's name.
  * @param nameEnd Document offset of the end of the closing macro's name.
  * @param position Completion position.
- * @param openContainers Open container macros, innermost first.
+ * @param closable Container macros the closing macro can close, innermost
+ * first.
  * @returns Completions, or null if there are none.
  */
 function generateMacroCloseNameCompletions(
@@ -209,7 +210,7 @@ function generateMacroCloseNameCompletions(
     nameStart: number,
     nameEnd: number,
     position: Position,
-    openContainers: readonly OpenContainer[],
+    closable: readonly OpenContainer[],
 ): GeneratedCompletions | null {
     const text = document.getText();
     const partialName = text.slice(nameStart, document.offsetAt(position));
@@ -220,7 +221,7 @@ function generateMacroCloseNameCompletions(
         document.positionAt(nameStart),
         document.positionAt(nameEnd),
     );
-    const names = openContainers
+    const names = closable
         .map((c) => c.name)
         .filter((name) => name.startsWith(partialName));
     if (names.length === 0) return null;
@@ -587,7 +588,7 @@ export function generateCompletions(
                 site.nameStart,
                 site.nameEnd,
                 position,
-                openContainers,
+                site.closable,
             );
             break;
         case "after-macro":

@@ -782,6 +782,14 @@ describe("SugarCube Completions", () => {
             ["<<if true>>\nx\n<</|", ["if"]],
             ["<<if true>><<if false>>x<</|", ["if"]],
             ["<<if true>><</if>>x<</|", undefined],
+            // Only `<</script>>` closes anything in a `<<script>>` body
+            ["<<script>>x<</|", ["script"]],
+            ["<<if true>><<script>>x<</|", ["script"]],
+            ["<<if true>><<script>>x<</|script>>", ["script"]],
+            ["<<script>>x<</sc|", ["script"]],
+            ["<<script>>x<</i|", undefined],
+            ['<<script>>"<</|"', ["script"]],
+            [":: P [script]\n<</|", undefined],
         ] as const) {
             it(`should suggest ${labels?.join(", ") ?? "nothing"} at ${JSON.stringify(text)}`, () => {
                 expect(completionLabelsAt(text, "2.37.3")).to.eql(labels);

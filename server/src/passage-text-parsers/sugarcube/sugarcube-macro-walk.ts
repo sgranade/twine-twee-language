@@ -159,6 +159,17 @@ export class MacroWalk {
     ) {}
 
     /**
+     * The open `<<script>>` macro whose body the walk is in, if any.
+     *
+     */
+    get openScript(): MacroLocationInfo | undefined {
+        // Nothing inside a script body opens, so its `<<script>>` is always the
+        // innermost open macro.
+        const innermost = this.openMacros.at(-1);
+        return innermost?.name === "script" ? innermost : undefined;
+    }
+
+    /**
      * Get a new macro ID, unique among the IDs of the open macros' entries.
      *
      * @returns The ID.
@@ -188,11 +199,9 @@ export class MacroWalk {
             const info = this.knownMacros[resolved.name];
 
             // Inside a <<script>> macro, only its <</script>> counts.
-            // (The script macro is innermost, as nothing inside it opens.)
-            const enclosingMacro = this.openMacros.at(-1);
-            const inScriptMacro = enclosingMacro?.name === "script";
+            const openScript = this.openScript;
             const isScriptClose = info?.name === "script" && !resolved.isOpen;
-            const inScriptBody = inScriptMacro && !isScriptClose;
+            const inScriptBody = openScript !== undefined && !isScriptClose;
 
             yield {
                 ...resolved,
@@ -205,8 +214,7 @@ export class MacroWalk {
                     rawName.length +
                     preBodySpace.length,
                 info,
-                closesScript:
-                    inScriptMacro && isScriptClose ? enclosingMacro : undefined,
+                closesScript: isScriptClose ? openScript : undefined,
             };
         }
     }

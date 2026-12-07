@@ -48,8 +48,12 @@ function summarize(site: uut.CompletionSite, base: number): string {
         case "markup":
             return `markup ${path(site.path)}`;
         case "macro-name":
-        case "macro-close-name":
             return `${site.kind} ${site.nameStart - base}-${site.nameEnd - base}`;
+        case "macro-close-name":
+            return (
+                `${site.kind} ${site.nameStart - base}-${site.nameEnd - base}` +
+                ` [${site.closable.map((c) => c.name).join(",")}]`
+            );
         case "after-macro":
             return `after-macro ${site.macro.isClosing ? "/" : ""}${site.macro.name}`;
         case "argument":
@@ -76,8 +80,9 @@ describe("SugarCube Completion Context", () => {
         ["<<my-wi|", "macro-name 2-7"],
         ["<<<se|", "macro-name 3-5"],
         ["<<endi|", "macro-name 2-6"],
-        ["<</|", "macro-close-name 3-3"],
-        ["<</if|>>", "macro-close-name 3-5"],
+        ["<</|", "macro-close-name 3-3 []"],
+        ["<</if|>>", "macro-close-name 3-5 []"],
+        ["<<if $x>><<for _i range 3>><</|", "macro-close-name 30-30 [for,if]"],
         // Arguments
         ["<<=|", 'argument expression = #0 [] ""@3'],
         ["<<= Sa|", 'argument expression = #0 [] "Sa"@4'],
@@ -129,6 +134,13 @@ describe("SugarCube Completion Context", () => {
             'argument expression = #0 [] "Sa"@26',
         ],
         ["<<script>>|", "after-macro script"],
+        // A closing name in a `<<script>>` body, even in a JS string
+        ["<<script>>x<</|", "macro-close-name 14-14 [script]"],
+        ["<<script>>x<</sc|ri", "macro-close-name 14-18 [script]"],
+        ['<<script>>"<</|"', "macro-close-name 14-14 [script]"],
+        ["<<if $x>><<script>>x<</|", "macro-close-name 23-23 [script]"],
+        ["<<if $x>><<script>>x<</|script>>", "macro-close-name 23-29 [script]"],
+        [":: P [script]\n<</|", 'script javascript ""@17'],
         // Blocks that hide macros
         ["/* <<se| */", 'markup "se"@5'],
         ["{{{ <<se| }}}", 'markup "se"@6'],
