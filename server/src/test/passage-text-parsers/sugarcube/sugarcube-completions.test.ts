@@ -10,6 +10,8 @@ import {
 } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
+import { updateProjectIndex } from "../../../indexer";
+import { ParseLevel } from "../../../parser-types";
 import { Index } from "../../../project-index";
 import { MacroInfo } from "../../../passage-text-parsers/sugarcube/macros";
 import { OSugarCubeSymbolKind } from "../../../passage-text-parsers/sugarcube/types";
@@ -51,25 +53,28 @@ function completionsAt(
         : `:: Passage\n${textWithCursor}`;
     const offset = fullText.indexOf("|");
     const doc = TextDocument.create(
-        "fake-uri",
-        "",
+        "file:///passage.tw",
+        "twee3",
         0,
         fullText.slice(0, offset) + fullText.slice(offset + 1),
     );
-    const index = new Index();
-    index.setStoryData(
-        { ifid: "ifid", storyFormat: { format: "SugarCube", formatVersion } },
+    const storyData = JSON.stringify({
+        ifid: "ifid",
+        format: "SugarCube",
+        "format-version": formatVersion,
+    });
+    const story = TextDocument.create(
         "file:///story.tw",
+        "twee3",
+        0,
+        `:: StoryData\n${storyData}\n\n` +
+            ":: StoryInit\n<<set $x to 1>><<set $gold to 0>>" +
+            '<<set $player to {}>><<set $player.name to "Pat">>\n\n' +
+            ":: Other\n<<set _tmpOther to 1>>\n",
     );
-    index.setReferences("file:///story.tw", [
-        {
-            contents: "$x",
-            locations: [
-                Location.create("file:///story.tw", Range.create(1, 0, 1, 2)),
-            ],
-            kind: OSugarCubeSymbolKind.Variable,
-        },
-    ]);
+    const index = new Index();
+    updateProjectIndex(story, ParseLevel.Full, index);
+    updateProjectIndex(doc, ParseLevel.Full, index);
     return (
         uut
             .getSugarCubeParser(formatVersion)
@@ -89,11 +94,11 @@ describe("SugarCube Completions", () => {
             );
             const position = Position.create(1, 10);
             const index = new Index();
-            index.setReferences("fake-uri", [
+            index.setReferences("other-uri", [
                 {
                     contents: "$_var1",
                     locations: [
-                        Location.create("fake-uri", Range.create(1, 2, 3, 4)),
+                        Location.create("other-uri", Range.create(1, 2, 3, 4)),
                     ],
                     kind: OSugarCubeSymbolKind.VariableSet,
                 },
@@ -108,7 +113,7 @@ describe("SugarCube Completions", () => {
                     contents: "$_var_3",
                     locations: [
                         Location.create(
-                            "fake-uri",
+                            "other-uri",
                             Range.create(9, 10, 11, 12),
                         ),
                     ],
@@ -141,18 +146,18 @@ describe("SugarCube Completions", () => {
             );
             const position = Position.create(1, 8);
             const index = new Index();
-            index.setReferences("fake-uri", [
+            index.setReferences("other-uri", [
                 {
                     contents: "$$var1",
                     locations: [
-                        Location.create("fake-uri", Range.create(1, 2, 3, 4)),
+                        Location.create("other-uri", Range.create(1, 2, 3, 4)),
                     ],
                     kind: OSugarCubeSymbolKind.VariableSet,
                 },
                 {
                     contents: "$var2",
                     locations: [
-                        Location.create("fake-uri", Range.create(5, 6, 7, 8)),
+                        Location.create("other-uri", Range.create(5, 6, 7, 8)),
                     ],
                     kind: OSugarCubeSymbolKind.Variable,
                 },
@@ -248,6 +253,25 @@ describe("SugarCube Completions", () => {
                 Range.create(1, 10, 1, 13),
             );
         });
+
+        for (const [text, labels] of [
+            // Not the reference being typed
+            ["$go|", ["$gold"]],
+            ["<<= _t|", ["_tmpOther"]],
+            ['<<widget "w">><<= _ar|', []],
+            ["$player.na|", ["name"]],
+            ["<<= $player.na|", ["name"]],
+            // A name referenced elsewhere stays
+            ["<<= $go>> <<= $go|", ["$gold", "$go"]],
+            ["<<= $go| $go", ["$gold", "$go"]],
+            ["$player.na <<= $player.na|", ["name", "na"]],
+        ] as const) {
+            it(`should suggest ${labels.join(", ") || "nothing"} at ${JSON.stringify(text)}`, () => {
+                expect(completionLabelsAt(text, "2.37.3")).to.have.members(
+                    labels,
+                );
+            });
+        }
 
         it("should suggest properties that follow a sigiled variable", () => {
             const doc = TextDocument.create(
