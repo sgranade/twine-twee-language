@@ -30,7 +30,7 @@ import {
     OpenContainer,
     Path,
 } from "./sugarcube-completion-context";
-import { isSigil } from "./sugarcube-script-symbols";
+import { isSigil, sigilForRootName } from "./sugarcube-script-symbols";
 import {
     OSugarCubeSymbolKind,
     SugarCubeParserAPI,
@@ -44,6 +44,17 @@ import * as SC2Patterns from "./sc2/sc2-patterns";
 const sigiledVarOrStoryDataObjectRegex = new RegExp(
     `^(?:(?:${SC2Patterns.twineScriptVariable})|${storyDataObjects.join("|")})`,
 );
+
+// Path that correspond to the SugarCube global object.
+const sugarCubeGlobalPrefixRegex = new RegExp(
+    `^(?:window\\.)?${sugarCubeGlobal}\\.`,
+);
+
+// A path's state root that matches story or temporary vars w/o a
+// sigil, i.e. `State.variables.`, `variables().`,
+// `State.temporary.`, or `temporary().`
+const stateRootRegex =
+    /^(?:State\.(?<member>variables|temporary)|(?<call>variables|temporary)\(\))\./;
 
 /**
  * A completion a generator offers.
@@ -98,8 +109,9 @@ function buildCompletionList(generated: GeneratedCompletions): CompletionList {
 
 /**
  * Generate completions for variables and properties.
+ *
  * @param document Document in which to generate the completions.
- * @param path Path from the start of the possible variable to the point where completions are to be generated.
+ * @param path Path that ends at the completion position.
  * @param index Project index.
  * @returns Completions, or null if the path isn't a variable or property.
  */
@@ -111,7 +123,41 @@ function generateVariableAndPropertyCompletions(
     const { text, start: textOffset } = path;
     // The path ends at the cursor
     const cursor = textOffset + text.length;
-    const completions: string[] = [];
+
+    // The path as captured by the index (e.g. `$x` for `State.variables.x`)
+    const prefix = sugarCubeGlobalPrefixRegex.exec(text)?.[0] ?? "";
+    let indexedPath = text.slice(prefix.length);
+    const rootMatch = stateRootRegex.exec(indexedPath);
+    const isRooted = rootMatch !== null;
+    if (isRooted) {
+        const { member, call } = rootMatch.groups!;
+        // `variables()` and `temporary()` aren't SugarCube exports
+        if (prefix !== "" && call !== undefined) return null;
+        indexedPath =
+            sigilForRootName(member ?? call)! +
+            indexedPath.slice(rootMatch[0].length);
+    } else if (
+        prefix !== "" &&
+        !sugarCubeExports.has(indexedPath.split(".")[0])
+    ) {
+        return null;
+    }
+
+    const segments = indexedPath.split(".");
+    // A path that doesn't come through a state root has to start w/a
+    // sigiled variable or a story data object
+    if (!isRooted && !sigiledVarOrStoryDataObjectRegex.test(segments[0]))
+        return null;
+    const isVariable = segments.length === 1;
+    // Leave a bare story data object to API completions
+    if (isVariable && !isSigil(indexedPath[0])) return null;
+
+    // A completion replaces the path's last segment, and a state root's
+    // variable leaves out the sigil
+    const labelOf = (contents: string): string => {
+        const last = contents.slice(contents.lastIndexOf(".") + 1);
+        return isRooted && isVariable ? last.slice(1) : last;
+    };
     // The indexer records the half-typed name at the cursor as a reference,
     // & we don't want to offer that as a completion if it doesn't exist
     // as a reference elsewhere
@@ -122,71 +168,37 @@ function generateVariableAndPropertyCompletions(
                 cursor <= document.offsetAt(loc.range.start) ||
                 document.offsetAt(loc.range.end) < cursor,
         );
-    let editRange = Range.create(
-        document.positionAt(textOffset),
-        document.positionAt(cursor),
-    );
 
-    // If there's a period and then variable characters at the end of the
-    // string, assume we're being asked to generate properties. Only get ones
-    // that match the full context.
-    const textSegments = text.split(".");
-    // If we don't start w/a sigiled var or an object, bail
-    if (!sigiledVarOrStoryDataObjectRegex.test(textSegments[0])) return null;
-
-    if (textSegments.length > 1) {
-        const segmentCount = textSegments.length;
-        const lastPropPart = textSegments.pop()!;
-        editRange = Range.create(
-            document.positionAt(cursor - lastPropPart.length),
-            document.positionAt(cursor),
-        );
-        // Get all properties whose contents match the full context, whether assigned to or not
-        for (const ref of index.getProjectReferences([
-            OSugarCubeSymbolKind.PropertySet,
-            OSugarCubeSymbolKind.Property,
-        ])) {
-            if (
-                ref.contents.startsWith(text) &&
-                isAlsoReferenceSomewhereElse(ref)
-            ) {
-                const refSegments = ref.contents.split(".");
-                if (refSegments.length === segmentCount) {
-                    const lastRefProp = refSegments.pop()!;
-                    if (lastRefProp.startsWith(lastPropPart)) {
-                        completions.push(lastRefProp);
-                    }
-                }
-            }
-        }
-    } else {
-        // Get all variables (set or not) that start with the available text.
-        // N.B. We skip story data in this case since they should be picked
-        // up after this function's called if we return `null`.
-        if (isSigil(text[0])) {
-            completions.push(
-                ...index
-                    .getProjectReferences([
-                        OSugarCubeSymbolKind.VariableSet,
-                        OSugarCubeSymbolKind.Variable,
-                    ])
-                    .filter(
-                        (ref) =>
-                            ref.contents.startsWith(text) &&
-                            isAlsoReferenceSomewhereElse(ref),
-                    )
-                    .map((ref) => ref.contents),
-            );
-        } else {
-            return null;
-        }
-    }
+    // Get all variables or properties that start w/the path and have an
+    // equal number of segments
+    const kind = isVariable
+        ? CompletionItemKind.Variable
+        : CompletionItemKind.Property;
+    const candidates = index
+        .getProjectReferences(
+            isVariable
+                ? [
+                      OSugarCubeSymbolKind.VariableSet,
+                      OSugarCubeSymbolKind.Variable,
+                  ]
+                : [
+                      OSugarCubeSymbolKind.PropertySet,
+                      OSugarCubeSymbolKind.Property,
+                  ],
+        )
+        .filter(
+            (ref) =>
+                ref.contents.startsWith(indexedPath) &&
+                ref.contents.split(".").length === segments.length &&
+                isAlsoReferenceSomewhereElse(ref),
+        )
+        .map((ref) => ({ label: labelOf(ref.contents), kind }));
     return {
-        candidates: completions.map((c) => ({
-            label: c,
-            kind: CompletionItemKind.Variable,
-        })),
-        editRange,
+        candidates,
+        editRange: Range.create(
+            document.positionAt(cursor - labelOf(indexedPath).length),
+            document.positionAt(cursor),
+        ),
     };
 }
 
@@ -435,11 +447,6 @@ function generateMacroNameCompletions(
         ),
     };
 }
-
-// Path that correspond to the SugarCube global object.
-const sugarCubeGlobalPrefixRegex = new RegExp(
-    `^(?:window\\.)?${sugarCubeGlobal}\\.`,
-);
 
 // Completion kind for each kind of SugarCube API
 const apiCompletionKinds: Record<

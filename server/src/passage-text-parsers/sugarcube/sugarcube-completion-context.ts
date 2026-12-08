@@ -130,8 +130,21 @@ export interface CompletionContext {
  * @returns The path.
  */
 export function pathEndingAt(text: string, offset: number, floor = 0): Path {
+    // The path can a call w/o arguments that a member follows if it's e.g.
+    // `variables().x`
     let start = offset;
-    while (start > floor && /[\w.$]/.test(text[start - 1])) --start;
+    for (;;) {
+        while (start > floor && /[\w.$]/.test(text[start - 1])) --start;
+        if (
+            start < offset &&
+            text[start] === "." &&
+            start - 3 >= floor &&
+            text.slice(start - 2, start) === "()" &&
+            /[\w$]/.test(text[start - 3])
+        )
+            start -= 2;
+        else break;
+    }
     return { text: text.slice(start, offset), start };
 }
 

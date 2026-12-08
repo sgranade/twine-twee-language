@@ -48,7 +48,14 @@ export function isSigil(text: string): text is Sigil {
     return text === "$" || text === "_";
 }
 
-function sigilForRootName(name: string | undefined): Sigil | undefined {
+/**
+ * Sigil of the variables that corresponds to a state root.
+ *
+ * @param name Name of the root: `variables` (as in `State.variables` or
+ * `variables()`) or `temporary`.
+ * @returns The sigil, or undefined if the name isn't a state root.
+ */
+export function sigilForRootName(name: string | undefined): Sigil | undefined {
     if (name === "variables") return "$";
     if (name === "temporary") return "_";
     return undefined;

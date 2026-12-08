@@ -20,34 +20,17 @@ import { buildMacroInfo } from "./macros/macro-builders";
 import * as uut from "../../../passage-text-parsers/sugarcube";
 
 /**
- * Labels of the completions at the `|` in a passage w/SugarCube's macros.
- *
- * @param textWithCursor Document text with `|` at the cursor. A `:: Passage`
- * header goes before it unless it starts with `::`.
- * @param formatVersion SugarCube version.
- * @returns The labels, or undefined if there are no completions.
- */
-function completionLabelsAt(
-    textWithCursor: string,
-    formatVersion: string | undefined,
-): string[] | undefined {
-    return completionsAt(textWithCursor, formatVersion)?.items.map(
-        (item) => item.label,
-    );
-}
-
-/**
  * Completions at the `|` in a passage w/SugarCube's macros.
  *
  * @param textWithCursor Document text with `|` at the cursor. A `:: Passage`
  * header goes before it unless it starts with `::`.
  * @param formatVersion SugarCube version.
- * @returns The completions, or undefined if there are none.
+ * @returns The passage's document and the completions list, if there is one.
  */
-function completionsAt(
+function completionListAt(
     textWithCursor: string,
     formatVersion: string | undefined,
-): CompletionList | undefined {
+): { doc: TextDocument; list: CompletionList | null | undefined } {
     const fullText = textWithCursor.startsWith("::")
         ? textWithCursor
         : `:: Passage\n${textWithCursor}`;
@@ -70,16 +53,74 @@ function completionsAt(
         `:: StoryData\n${storyData}\n\n` +
             ":: StoryInit\n<<set $x to 1>><<set $gold to 0>>" +
             '<<set $player to {}>><<set $player.name to "Pat">>\n\n' +
-            ":: Other\n<<set _tmpOther to 1>>\n",
+            ":: Other\n<<set _tmpOther to 1>><<set setup.difficulty to 1>>\n",
     );
     const index = new Index();
     updateProjectIndex(story, ParseLevel.Full, index);
     updateProjectIndex(doc, ParseLevel.Full, index);
-    return (
-        uut
-            .getSugarCubeParser(formatVersion)
-            ?.generateCompletions(doc, doc.positionAt(offset), [], index) ??
-        undefined
+    const list = uut
+        .getSugarCubeParser(formatVersion)
+        ?.generateCompletions(doc, doc.positionAt(offset), [], index);
+    return { doc, list };
+}
+
+/**
+ * Completions at the `|` in a passage.
+ *
+ * @param textWithCursor Document text with `|` at the cursor.
+ * @param formatVersion SugarCube version.
+ * @returns The completions, or undefined if there are none.
+ */
+function completionsAt(
+    textWithCursor: string,
+    formatVersion: string | undefined,
+): [string, CompletionItemKind | undefined][] | undefined {
+    return completionListAt(textWithCursor, formatVersion).list?.items.map(
+        (item) => [item.label, item.kind],
+    );
+}
+
+/**
+ * Document text after accepting a completion at the `|`.
+ *
+ * @param textWithCursor Document text with `|` at the cursor.
+ * @param label Label of the completion to accept.
+ * @param formatVersion SugarCube version.
+ * @returns The document text, without any header `completionListAt` added,
+ * or undefined if there's no completion with that label.
+ */
+function textAfterCompleting(
+    textWithCursor: string,
+    label: string,
+    formatVersion: string | undefined,
+): string | undefined {
+    const { doc, list } = completionListAt(textWithCursor, formatVersion);
+    const item = list?.items.find((i) => i.label === label);
+    const range = list?.itemDefaults?.editRange;
+    if (item === undefined || range === undefined || !Range.is(range))
+        return undefined;
+    const completed = TextDocument.applyEdits(doc, [
+        TextEdit.replace(range, item.textEditText ?? item.label),
+    ]);
+    // Leave out the header `completionListAt` added
+    return textWithCursor.startsWith("::")
+        ? completed
+        : completed.slice(completed.indexOf("\n") + 1);
+}
+
+/**
+ * Labels of the completions at the `|` in a passage.
+ *
+ * @param textWithCursor Document text with `|` at the cursor.
+ * @param formatVersion SugarCube version.
+ * @returns The labels, or undefined if there are no completions.
+ */
+function completionLabelsAt(
+    textWithCursor: string,
+    formatVersion: string | undefined,
+): string[] | undefined {
+    return completionsAt(textWithCursor, formatVersion)?.map(
+        ([label]) => label,
     );
 }
 
@@ -265,10 +306,56 @@ describe("SugarCube Completions", () => {
             ["<<= $go>> <<= $go|", ["$gold", "$go"]],
             ["<<= $go| $go", ["$gold", "$go"]],
             ["$player.na <<= $player.na|", ["name", "na"]],
+            // Through a state root, without the sigil
+            ["<<= State.variables.|", ["x", "gold", "player"]],
+            ["<<= State.variables.go|", ["gold"]],
+            ["<<= State.variables.player.|", ["name"]],
+            ["<<= State.temporary.|", ["tmpOther"]],
+            ["<<= variables().go|", ["gold"]],
+            ["<<= temporary().|", ["tmpOther"]],
+            ["<<= SugarCube.State.variables.go|", ["gold"]],
+            ["<<= window.SugarCube.State.variables.go|", ["gold"]],
+            ["<<= SugarCube.setup.d|", ["difficulty"]],
+            ["<<= setup.d|", ["difficulty"]],
+            // Not a state root
+            ["<<= State.v|", ["State.variables"]],
         ] as const) {
             it(`should suggest ${labels.join(", ") || "nothing"} at ${JSON.stringify(text)}`, () => {
                 expect(completionLabelsAt(text, "2.37.3")).to.have.members(
                     labels,
+                );
+            });
+        }
+
+        for (const [text, label, kindName, completed] of [
+            ["$go|", "$gold", "Variable", "$gold"],
+            ["$player.na|", "name", "Property", "$player.name"],
+            [
+                "<<= State.variables.go|",
+                "gold",
+                "Variable",
+                "<<= State.variables.gold",
+            ],
+            [
+                "<<= variables().player.|",
+                "name",
+                "Property",
+                "<<= variables().player.name",
+            ],
+            [
+                "<<= SugarCube.setup.d|",
+                "difficulty",
+                "Property",
+                "<<= SugarCube.setup.difficulty",
+            ],
+        ] as const) {
+            it(`should complete ${JSON.stringify(text)} to ${JSON.stringify(completed)} with a ${kindName}`, () => {
+                expect(completionsAt(text, "2.37.3")).to.deep.include([
+                    label,
+                    CompletionItemKind[kindName],
+                ]);
+                expect(textAfterCompleting(text, label, "2.37.3")).to.equal(
+                    completed,
                 );
             });
         }
@@ -821,10 +908,10 @@ describe("SugarCube Completions", () => {
         }
 
         it("should sort the closing names after <</, innermost first", () => {
-            const items = completionsAt(
+            const items = completionListAt(
                 "<<if true>><<for _i range 3>>x<</|",
                 "2.37.3",
-            )?.items;
+            ).list?.items;
 
             const sorted = items
                 ?.toSorted((a, b) =>
@@ -844,7 +931,7 @@ describe("SugarCube Completions", () => {
             ["<<if true>>x<</|  >>", "if", 15, 15],
         ] as const) {
             it(`should insert ${JSON.stringify(newText)} for the closing name at ${JSON.stringify(text)}`, () => {
-                const item = completionsAt(text, "2.37.3")?.items[0];
+                const item = completionListAt(text, "2.37.3").list?.items[0];
 
                 expect(item?.textEdit).to.eql(
                     TextEdit.replace(Range.create(1, start, 1, end), newText),
