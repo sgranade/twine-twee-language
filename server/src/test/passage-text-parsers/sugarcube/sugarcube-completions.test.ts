@@ -295,11 +295,13 @@ describe("SugarCube Completions", () => {
             );
         });
 
-        for (const [text, labels] of [
+        // If a row's [text, labels] then it's at SugarCube v2.37.3.
+        // If it's [text, labels, version], then it's at that version, or unknwon
+        // if version is `undefined`
+        for (const row of [
             // Not the reference being typed
             ["$go|", ["$gold"]],
             ["<<= _t|", ["_tmpOther"]],
-            ['<<widget "w">><<= _ar|', []],
             ["$player.na|", ["name"]],
             ["<<= $player.na|", ["name"]],
             // A name referenced elsewhere stays
@@ -319,9 +321,33 @@ describe("SugarCube Completions", () => {
             ["<<= setup.d|", ["difficulty"]],
             // Not a state root
             ["<<= State.v|", ["State.variables"]],
+            // Widget special variables, only inside a widget
+            ['<<widget "w">><<= _ar|', ["_args"]],
+            ['<<widget "w" container>><<= _co|', ["_contents"]],
+            ['<<widget "w">><<= _co|', []],
+            ["<<= _ar|", []],
+            ['<<widget "w">><</widget>><<= _ar|', []],
+            ['<<widget "w">>_ar|', ["_args"]],
+            ['<<widget "w">>\nText\n<<= _ar|', ["_args"]],
+            ['<<widget "w">><<= State.temporary.ar|', ["args"]],
+            [
+                '<<widget "w" container>><<= temporary().|',
+                ["args", "contents", "tmpOther"],
+            ],
+            // `_args` and `_contents` arrived, and `$args` was deprecated, in
+            // 2.36.0
+            ['<<widget "w">><<= $ar|', []],
+            ['<<widget "w">><<= $ar|', ["$args"], "2.35.0"],
+            ['<<widget "w">><<= _ar|', [], "2.35.0"],
+            ['<<widget "w">><<= _ar|', ["_args"], "2.36.0"],
+            ['<<widget "w">><<= State.variables.ar|', ["args"], "2.35.0"],
+            ['<<widget "w">><<= $ar|', ["$args"], undefined],
+            ['<<widget "w">><<= _ar|', ["_args"], undefined],
         ] as const) {
-            it(`should suggest ${labels.join(", ") || "nothing"} at ${JSON.stringify(text)}`, () => {
-                expect(completionLabelsAt(text, "2.37.3")).to.have.members(
+            const [text, labels] = row;
+            const version = row.length === 3 ? row[2] : "2.37.3";
+            it(`should suggest ${labels.join(", ") || "nothing"} at ${JSON.stringify(text)} in ${version ?? "an unknown version"}`, () => {
+                expect(completionLabelsAt(text, version)).to.have.members(
                     labels,
                 );
             });
@@ -347,6 +373,12 @@ describe("SugarCube Completions", () => {
                 "difficulty",
                 "Property",
                 "<<= SugarCube.setup.difficulty",
+            ],
+            [
+                '<<widget "w">><<= _ar|',
+                "_args",
+                "Variable",
+                '<<widget "w">><<= _args',
             ],
         ] as const) {
             it(`should complete ${JSON.stringify(text)} to ${JSON.stringify(completed)} with a ${kindName}`, () => {

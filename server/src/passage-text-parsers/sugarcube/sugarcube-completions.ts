@@ -13,7 +13,6 @@ import { EmbeddedDocument } from "../../embedded-languages";
 import { ProjectIndex, References } from "../../project-index";
 import { isVersionAtLeast, isVersionBefore } from "../../utilities";
 import { MacroInfo, MacroParent } from "./macros";
-import { getSugarCubeDefinitions } from "./sugarcube-parser";
 import {
     apiIntroducedIn,
     apiKinds,
@@ -26,11 +25,17 @@ import {
 } from "./sugarcube-api";
 import {
     classifyCompletionContext,
+    CompletionContext,
     MacroRef,
     OpenContainer,
     Path,
 } from "./sugarcube-completion-context";
+import { getSugarCubeDefinitions } from "./sugarcube-parser";
 import { isSigil, sigilForRootName } from "./sugarcube-script-symbols";
+import {
+    completableNames,
+    widgetSpecialVariables,
+} from "./sugarcube-special-names";
 import {
     OSugarCubeSymbolKind,
     SugarCubeParserAPI,
@@ -55,6 +60,26 @@ const sugarCubeGlobalPrefixRegex = new RegExp(
 // `State.temporary.`, or `temporary().`
 const stateRootRegex =
     /^(?:State\.(?<member>variables|temporary)|(?<call>variables|temporary)\(\))\./;
+
+/**
+ * Get the widget special variables SugarCube sets at a position.
+ *
+ * @param widget Kind of the innermost widget around the position, if any.
+ * @param formatVersion Project's SugarCube version, if known.
+ * @returns The variables' names, including their sigils.
+ */
+function widgetSpecialVariableNames(
+    widget: CompletionContext["widget"],
+    formatVersion: string | undefined,
+): string[] {
+    if (widget === undefined) return [];
+    return completableNames(
+        widgetSpecialVariables.filter(
+            (v) => !v.isContainerOnly || widget === "container",
+        ),
+        formatVersion,
+    );
+}
 
 /**
  * A completion a generator offers.
@@ -112,12 +137,14 @@ function buildCompletionList(generated: GeneratedCompletions): CompletionList {
  *
  * @param document Document in which to generate the completions.
  * @param path Path that ends at the completion position.
+ * @param widget Kind of the innermost widget around the position, if any.
  * @param index Project index.
  * @returns Completions, or null if the path isn't a variable or property.
  */
 function generateVariableAndPropertyCompletions(
     document: TextDocument,
     path: Path,
+    widget: CompletionContext["widget"],
     index: ProjectIndex,
 ): GeneratedCompletions | null {
     const { text, start: textOffset } = path;
@@ -193,6 +220,16 @@ function generateVariableAndPropertyCompletions(
                 isAlsoReferenceSomewhereElse(ref),
         )
         .map((ref) => ({ label: labelOf(ref.contents), kind }));
+    // Since no passage sets a widget's special variables and thus the index
+    // never captures them, add them here
+    if (isVariable) {
+        const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
+        candidates.push(
+            ...widgetSpecialVariableNames(widget, formatVersion)
+                .filter((name) => name.startsWith(indexedPath))
+                .map((name) => ({ label: labelOf(name), kind })),
+        );
+    }
     return {
         candidates,
         editRange: Range.create(
@@ -547,17 +584,20 @@ function generateApiCompletions(
  *
  * @param document Document in which to generate the completions.
  * @param path Path that ends at the completion position.
+ * @param widget Kind of the innermost widget around the position, if any.
  * @param index Project index.
  * @returns Completions, or null if there are none.
  */
 function generatePathCompletions(
     document: TextDocument,
     path: Path,
+    widget: CompletionContext["widget"],
     index: ProjectIndex,
 ): GeneratedCompletions | null {
     const variables = generateVariableAndPropertyCompletions(
         document,
         path,
+        widget,
         index,
     );
     // An empty variable list still blocks APIs
@@ -582,7 +622,7 @@ export function generateCompletions(
     index: ProjectIndex,
     api: SugarCubeParserAPI,
 ): CompletionList | null {
-    const { site, openContainers } = classifyCompletionContext(
+    const { site, openContainers, widget } = classifyCompletionContext(
         document,
         position,
         api.allMacros(),
@@ -595,6 +635,7 @@ export function generateCompletions(
                 generated = generateVariableAndPropertyCompletions(
                     document,
                     site.path,
+                    widget,
                     index,
                 );
             break;
@@ -621,7 +662,12 @@ export function generateCompletions(
             generated = generateMacroContainerCloseCompletions(site.macro);
             break;
         case "argument":
-            generated = generatePathCompletions(document, site.path, index);
+            generated = generatePathCompletions(
+                document,
+                site.path,
+                widget,
+                index,
+            );
             break;
         case "header":
         case "script":

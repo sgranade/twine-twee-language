@@ -11,6 +11,7 @@ import {
 import { positionInRange } from "../../utilities";
 import { ParsingState } from "../types";
 import { builtinVars, builtInVarsAndProperties } from "./sugarcube-api";
+import { findWidgetSpecialVariable } from "./sugarcube-special-names";
 import {
     OSugarCubeSymbolKind,
     scriptLocalKinds,
@@ -57,16 +58,14 @@ export function createVariableAndPropertyReferences(
             }
             continue;
         }
-        // Special case the built-in variables `$args`, `_args`, and `_contents`, which only
-        // exist inside of a <<widget>> container macro. The vars can show up in child
-        // macros (in which case there will be an open widget macro in the state) or
-        // as naked variables (which are parsed later and thus require checking the
-        // stored ranges of widget macros)
-        if (
-            v.contents === "$args" ||
-            v.contents === "_args" ||
-            v.contents === "_contents"
-        ) {
+        // Special case the widget special variables (`$args`, `_args`, and
+        // `_contents`), which only exist inside of a <<widget>> container
+        // macro.
+        // The vars can show up in child macros (in which case there will be
+        // an open widget macro in the state) or as naked variables (which
+        // are parsed later and thus require checking the stored ranges of
+        // widget macros)
+        if (findWidgetSpecialVariable(v.contents) !== undefined) {
             if (
                 !sugarcubeState.unclosedMacros.find(
                     (p) => p.name === "widget",
