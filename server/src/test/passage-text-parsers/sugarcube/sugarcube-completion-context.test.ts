@@ -37,11 +37,23 @@ function classify(textWithCursor: string): uut.CompletionContext & {
         doc.positionAt(offset),
         allMacros(),
     );
-    return { ...context, summary: summarize(context.site, base) };
+    return {
+        ...context,
+        summary: summarize(context.site, doc.getText(), base),
+    };
 }
 
-function summarize(site: uut.CompletionSite, base: number): string {
-    const path = (p: uut.Path) => `"${p.text}"@${p.start - base}`;
+function summarize(
+    site: uut.CompletionSite,
+    text: string,
+    base: number,
+): string {
+    // The identifier's rest past the cursor, if any, follows a `|`
+    const path = (p: uut.Path) => {
+        const cursor = p.start + p.text.length;
+        const rest = text.slice(cursor, p.identifierEnd);
+        return `"${p.text}${rest !== "" ? `|${rest}` : ""}"@${p.start - base}`;
+    };
     switch (site.kind) {
         case "header":
             return "header";
@@ -72,7 +84,8 @@ describe("SugarCube Completion Context", () => {
     for (const [text, summary] of [
         // Markup
         ["It's a $_v|", 'markup "$_v"@7'],
-        ["Plain wor|d", 'markup "wor"@6'],
+        ["Plain wor|d", 'markup "wor|d"@6'],
+        ["$go|ld.", 'markup "$go|ld"@0'],
         // Macro names
         ["<<|", "macro-name 2-2"],
         ["Let's try <<te|", "macro-name 12-14"],
@@ -87,6 +100,17 @@ describe("SugarCube Completion Context", () => {
         ["<<=|", 'argument expression = #0 [] ""@3'],
         ["<<= Sa|", 'argument expression = #0 [] "Sa"@4'],
         ["<<=Sa|", 'argument expression = #0 [] "Sa"@3'],
+        ["<<= Sa|ve.browser>>", 'argument expression = #0 [] "Sa|ve"@4'],
+        [
+            "<<= Save.b|rowser>>",
+            'argument expression = #0 [] "Save.b|rowser"@4',
+        ],
+        [
+            "<<= Save.|browser>>",
+            'argument expression = #0 [] "Save.|browser"@4',
+        ],
+        ["<<= Sa|$x>>", 'argument expression = #0 [] "Sa|$x"@4'],
+        ["<<= Sa| + x>>", 'argument expression = #0 [] "Sa"@4'],
         ["It's a << set|", 'argument expression  #0 [] "set"@10'],
         ["<<set $x|", 'argument expression set #0 [] "$x"@6'],
         ["<<set $x |", 'argument expression set #1 [$x] ""@9'],

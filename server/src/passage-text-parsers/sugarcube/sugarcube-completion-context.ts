@@ -31,6 +31,12 @@ export interface Path {
     text: string;
     /** Document offset of the path's start. */
     start: number;
+    /**
+     * Document offset of the end of the identifier the position is in. The
+     * path's text ends at the position, but identifier characters (`[\w$]`)
+     * after it run to here. It's the position if none follow.
+     */
+    identifierEnd: number;
 }
 
 /**
@@ -145,7 +151,10 @@ export function pathEndingAt(text: string, offset: number, floor = 0): Path {
             start -= 2;
         else break;
     }
-    return { text: text.slice(start, offset), start };
+    let identifierEnd = offset;
+    while (identifierEnd < text.length && /[\w$]/.test(text[identifierEnd]))
+        ++identifierEnd;
+    return { text: text.slice(start, offset), start, identifierEnd };
 }
 
 const macroBodyPieceRegexes = Object.values(sc2MacroBodyPieces).map(

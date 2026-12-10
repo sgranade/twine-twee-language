@@ -303,6 +303,7 @@ describe("SugarCube Completions", () => {
             ["$go|", ["$gold"]],
             ["<<= _t|", ["_tmpOther"]],
             ["$player.na|", ["name"]],
+            ["$xy|z", []],
             ["<<= $player.na|", ["name"]],
             // A name referenced elsewhere stays
             ["<<= $go>> <<= $go|", ["$gold", "$go"]],
@@ -379,6 +380,30 @@ describe("SugarCube Completions", () => {
                 "_args",
                 "Variable",
                 '<<widget "w">><<= _args',
+            ],
+            // The whole identifier at the cursor is replaced
+            ["<<= Sa|ve.browser>>", "Save", "Module", "<<= Save.browser>>"],
+            [
+                "<<= Save.b|rowser>>",
+                "Save.browser",
+                "Module",
+                "<<= Save.browser>>",
+            ],
+            ["<<= Sa|", "Save", "Module", "<<= Save"],
+            [
+                "<<= Save.|browser>>",
+                "Save.browser",
+                "Module",
+                "<<= Save.browser>>",
+            ],
+            ["$go|ld", "$gold", "Variable", "$gold"],
+            ["<<= $go|ld>>", "$gold", "Variable", "<<= $gold>>"],
+            ["$player.na|me.", "name", "Property", "$player.name."],
+            [
+                "<<= State.variables.go|ld>>",
+                "gold",
+                "Variable",
+                "<<= State.variables.gold>>",
             ],
         ] as const) {
             it(`should complete ${JSON.stringify(text)} to ${JSON.stringify(completed)} with a ${kindName}`, () => {
