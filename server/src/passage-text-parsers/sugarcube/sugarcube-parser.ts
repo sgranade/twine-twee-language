@@ -19,7 +19,6 @@ import {
 import { ParseLevel } from "../../parser-types";
 import { ProjectIndex, ProjSymbol } from "../../project-index";
 import { ETokenModifier, ETokenType } from "../../semantic-tokens";
-import { isVersionAtLeast, isVersionBefore } from "../../utilities";
 import {
     capturePreSemanticTokenFor,
     ParsingState,
@@ -814,11 +813,8 @@ function captureMacroRefAndTokens(
 
     // Capture semantic tokens for the macro itself
     const deprecated =
-        macroInfo?.deprecated !== undefined &&
-        isVersionAtLeast(
-            state.storyFormat?.formatVersion,
-            macroInfo.deprecated,
-        );
+        macroInfo !== undefined &&
+        MacroInfo.isDeprecated(macroInfo, state.storyFormat?.formatVersion);
     capturePreSemanticTokenFor(
         macroNameWithEnd,
         macroIndex,
@@ -884,10 +880,8 @@ function checkMacroAvailability(
 ): void {
     // A missing or broken story format version reports nothing
     const storyFormatVersion = state.storyFormat?.formatVersion;
-    if (
-        macroInfo.since !== undefined &&
-        isVersionBefore(storyFormatVersion, macroInfo.since)
-    ) {
+    const availability = MacroInfo.availability(macroInfo, storyFormatVersion);
+    if (availability === "not-yet") {
         logDiagnosticFor(
             DiagnosticCodes.SugarCubeMacroNotAvailable,
             macroText,
@@ -895,10 +889,7 @@ function checkMacroAvailability(
             state,
             `\`${macroInfo.name}\` isn't available until SugarCube version ${macroInfo.since} but your StoryFormat version is ${storyFormatVersion}`,
         );
-    } else if (
-        macroInfo.removed !== undefined &&
-        isVersionAtLeast(storyFormatVersion, macroInfo.removed)
-    ) {
+    } else if (availability === "removed") {
         logDiagnosticFor(
             DiagnosticCodes.SugarCubeMacroRemoved,
             macroText,

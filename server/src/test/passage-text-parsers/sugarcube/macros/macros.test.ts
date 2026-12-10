@@ -27,6 +27,54 @@ const api: SugarCubeParserAPI = {
 };
 
 describe("SugarCube Macros", () => {
+    describe("MacroInfo", () => {
+        for (const [since, removed, version, availability] of [
+            ["2.1.0", "2.3.0", "2.0.0", "not-yet"],
+            ["2.1.0", "2.3.0", "2.1.0", "available"],
+            ["2.1.0", "2.3.0", "2.2.5", "available"],
+            ["2.1.0", "2.3.0", "2.3.0", "removed"],
+            ["2.1.0", "2.3.0", "2.4.0", "removed"],
+            ["2.1.0", "2.3.0", undefined, "available"],
+            ["2.1.0", "2.3.0", "abc", "available"],
+            [undefined, undefined, "2.0.0", "available"],
+        ] as const) {
+            it(`should say a macro with since ${since} and removed ${removed} is ${availability} at ${version ?? "no version"}`, () => {
+                const info: uut.MacroInfo = {
+                    ...buildMacroInfo({ name: "testy" }),
+                    since: since,
+                    removed: removed,
+                };
+
+                expect(uut.MacroInfo.availability(info, version)).to.equal(
+                    availability,
+                );
+            });
+        }
+
+        for (const [deprecated, version, isDeprecated] of [
+            ["2.1.0", "2.0.0", false],
+            ["2.1.0", "2.1.0", true],
+            ["2.1.0", "2.2.0", true],
+            ["2.1.0", undefined, false],
+            ["2.1.0", "abc", false],
+            [true, "2.0.0", true],
+            [true, undefined, true],
+            [true, "abc", true],
+            [undefined, "2.37.3", false],
+        ] as const) {
+            it(`should say a macro with deprecated ${deprecated} is ${isDeprecated ? "" : "not "}deprecated at ${version ?? "no version"}`, () => {
+                const info: uut.MacroInfo = {
+                    ...buildMacroInfo({ name: "testy" }),
+                    deprecated: deprecated,
+                };
+
+                expect(uut.MacroInfo.isDeprecated(info, version)).to.equal(
+                    isDeprecated,
+                );
+            });
+        }
+    });
+
     describe("argument parsing", () => {
         Object.values(uut.allMacros())
             .filter((macro) => Array.isArray(macro.arguments))
@@ -724,7 +772,7 @@ sugarcube-2:
                 expect(result).to.eql([
                     {
                         name: "macroname",
-                        deprecated: "0.1",
+                        deprecated: true,
                     },
                 ]);
             });
@@ -1046,7 +1094,7 @@ sugarcube-2:
                 expect(result).to.eql([
                     {
                         name: "macroname",
-                        deprecated: "0.1",
+                        deprecated: true,
                     },
                 ]);
             });

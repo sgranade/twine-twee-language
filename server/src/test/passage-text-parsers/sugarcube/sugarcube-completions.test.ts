@@ -1164,15 +1164,14 @@ describe("SugarCube Completions", () => {
             });
         }
 
-        // T3LT custom macros, w/ `deprecated: true` read in as "0.1" (which acts as
-        // being deprecated in every version)
+        // T3LT custom macros. `deprecated: true` is deprecated in every version
         const customMacros: MacroInfo[] = [
             buildMacroInfo({ name: "customPlain" }),
             { ...buildMacroInfo({ name: "customSince" }), since: "2.37.0" },
             { ...buildMacroInfo({ name: "customRemoved" }), removed: "2.37.0" },
             {
                 ...buildMacroInfo({ name: "customDeprecated" }),
-                deprecated: "0.1",
+                deprecated: true,
             },
         ];
 

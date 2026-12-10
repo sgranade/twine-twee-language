@@ -144,8 +144,7 @@ function t3ltMacrosToMacroInfos(t3ltMacros: any): MacroInfo[] {
             macroInfo.container = t3ltInfo.container;
         }
         if (t3ltInfo.deprecated === true) {
-            // Fake the funk by saying that this is deprecated since an early version
-            macroInfo.deprecated = "0.1";
+            macroInfo.deprecated = true;
         }
         if (Array.isArray(t3ltInfo.parameters)) {
             macroInfo.arguments = [

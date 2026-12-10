@@ -2534,39 +2534,43 @@ describe("SugarCube Parser", () => {
             });
         }
 
-        it("should indicate deprecation in the semantic token of a custom macro that a T3LT definition marks as deprecated", () => {
-            const header = ":: Passage\n";
-            const passage = "A macro: <<testy>>.\n";
-            const callbacks = new MockCallbacks();
-            const state = buildParsingState({
-                content: header + passage,
-                callbacks: callbacks,
-            });
-            state.storyFormat = {
-                format: "SugarCube",
-                formatVersion: "2.37.3",
-            };
-            const yaml =
-                "sugarcube-2:\n    macros:\n        testy:\n            deprecated: true\n";
-            const [macro] =
-                tweeConfigFileToMacrosAndEnums(yaml, true).macrosAndEnums
-                    ?.macros ?? [];
-            const parser = uut.getSugarCubeParser("2.37.3", {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
+        for (const version of ["2.37.3", undefined]) {
+            it(`should indicate deprecation in the semantic token of a custom macro that a T3LT definition marks as deprecated at ${version ?? "no format version"}`, () => {
+                const header = ":: Passage\n";
+                const passage = "A macro: <<testy>>.\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                if (version !== undefined) {
+                    state.storyFormat = {
+                        format: "SugarCube",
+                        formatVersion: version,
+                    };
+                }
+                const yaml =
+                    "sugarcube-2:\n    macros:\n        testy:\n            deprecated: true\n";
+                const [macro] =
+                    tweeConfigFileToMacrosAndEnums(yaml, true).macrosAndEnums
+                        ?.macros ?? [];
+                const parser = uut.getSugarCubeParser(version, {
+                    allMacros: () => {
+                        return { testy: macro };
+                    },
+                    allMacroEnums: () => {
+                        return {};
+                    },
+                });
 
-            parser?.parsePassageText(passage, header.length, state);
-            const [macroToken] = callbacks.tokens;
+                parser?.parsePassageText(passage, header.length, state);
+                const [macroToken] = callbacks.tokens;
 
-            expect(macroToken.tokenModifiers).to.eql([
-                ETokenModifier.deprecated,
-            ]);
-        });
+                expect(macroToken.tokenModifiers).to.eql([
+                    ETokenModifier.deprecated,
+                ]);
+            });
+        }
 
         it("should capture a reference for a known macro", () => {
             const header = ":: Passage\n";

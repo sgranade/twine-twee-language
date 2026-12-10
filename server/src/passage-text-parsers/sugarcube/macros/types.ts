@@ -1,4 +1,5 @@
 import { ParsingState } from "../../types";
+import { isVersionAtLeast, isVersionBefore } from "../../../utilities";
 import { createVariableAndPropertyReferences } from "../sugarcube-utils";
 import { tokenizeTwineScript } from "../sc2/sc2-twinescript";
 import { Parameters } from "../sc2/t3lt-parameters";
@@ -107,9 +108,10 @@ export interface MacroInfo {
      */
     since?: string;
     /**
-     * SugarCube version when this macro became deprecated.
+     * SugarCube version when this macro became deprecated, or `true` if
+     * it's deprecated in every version (hi, T3LT custom macros!).
      */
-    deprecated?: string;
+    deprecated?: string | true;
     /**
      * SugarCube version when this function was removed.
      */
@@ -149,6 +151,56 @@ export interface MacroInfo {
         state: ParsingState,
         sugarcubeState: SugarCubeParsingState,
     ) => void;
+}
+
+/**
+ * Whether a SugarCube version has a macro: `"not-yet"` if the version is
+ * before the macro was added, `"removed"` if it's at or after the macro was
+ * removed, and `"available"` otherwise.
+ */
+export type MacroAvailability = "available" | "not-yet" | "removed";
+
+export namespace MacroInfo {
+    /**
+     * Whether a SugarCube version has a macro.
+     *
+     * @param info Macro information.
+     * @param version SugarCube version.
+     * @returns The macro availability.
+     */
+    export function availability(
+        info: MacroInfo,
+        version: string | undefined,
+    ): MacroAvailability {
+        if (info.since !== undefined && isVersionBefore(version, info.since))
+            return "not-yet";
+        if (
+            info.removed !== undefined &&
+            isVersionAtLeast(version, info.removed)
+        )
+            return "removed";
+        return "available";
+    }
+
+    /**
+     * Is a macro deprecated in a SugarCube version?
+     *
+     * @param info Macro information.
+     * @param version SugarCube version.
+     * @returns True if the macro is deprecated in every version, or if the
+     * version is at or after the macro's `deprecated`. With a missing or
+     * unparsable version, only a macro deprecated in every version counts.
+     */
+    export function isDeprecated(
+        info: MacroInfo,
+        version: string | undefined,
+    ): boolean {
+        if (info.deprecated === true) return true;
+        return (
+            info.deprecated !== undefined &&
+            isVersionAtLeast(version, info.deprecated)
+        );
+    }
 }
 
 /**
