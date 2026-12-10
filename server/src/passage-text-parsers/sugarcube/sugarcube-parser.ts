@@ -25,7 +25,12 @@ import {
     ParsingState,
     tokenizeWithScratchState,
 } from "../types";
-import { allMacros, MacroInfo, MacroParent } from "./macros";
+import {
+    allMacros,
+    MacroInfo,
+    MacroParent,
+    parseArgsAsTwineScript,
+} from "./macros";
 import {
     eraseNonParsedText,
     MacroWalk,
@@ -392,11 +397,17 @@ function parseMacroArgs(
     state: ParsingState,
     sugarcubeState: SugarCubeParsingState,
 ): void {
-    // If we have information about a macro and it has a custom parser function, call it
     if (macroInfo?.parseArgs !== undefined) {
+        // If we have information about a macro and it has a custom parser function, call it
         if (macroInfo.parseArgs(args, argsIndex, state, sugarcubeState)) {
             return; // A return of true means we're done parsing
         }
+    } else if (macroInfo?.twineScriptArguments !== undefined) {
+        // If it parses its args as TwineScript, then do that
+        parseArgsAsTwineScript(args, argsIndex, state, sugarcubeState, {
+            isSetterContext: macroInfo.twineScriptArguments === "setter",
+        });
+        return;
     }
 
     // If we have information about a macro and its arguments

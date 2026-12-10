@@ -1,6 +1,6 @@
 import { tokenizeTwineScript } from "../sc2/sc2-twinescript";
 import { createVariableAndPropertyReferences } from "../sugarcube-utils";
-import { MacroInfo, parseArgsAsTwineScript } from "./types";
+import { MacroInfo } from "./types";
 
 export const captureMacro: MacroInfo = {
     name: "capture",
@@ -14,14 +14,11 @@ export const captureMacro: MacroInfo = {
 
 export const setMacro: MacroInfo = {
     name: "set",
+    twineScriptArguments: "setter",
     syntax: "<<set expression>>",
     description:
         "Sets story `$variables` and temporary `_variables` based on the given expression.",
     since: "2.0.0",
-    parseArgs: (args, argsIndex, state, sugarcubeState) =>
-        parseArgsAsTwineScript(args, argsIndex, state, sugarcubeState, {
-            isSetterContext: true,
-        }),
 };
 
 export const unsetMacro: MacroInfo = {

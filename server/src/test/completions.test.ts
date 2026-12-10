@@ -1429,6 +1429,86 @@ describe("Completions", () => {
                 else expect(labels).not.to.include("Next");
             });
         }
+
+        const binaryOperators = [
+            "and",
+            "eq",
+            "gt",
+            "gte",
+            "is",
+            "isnot",
+            "lt",
+            "lte",
+            "neq",
+            "or",
+            "to",
+        ];
+        const unaryOperators = ["def", "ndef", "not"];
+        // The keywords that complete at the `|` in sorted order &
+        // whether other completions follow them
+        for (const [text, keywords, othersFollow] of [
+            // Macro keyword arguments
+            ["<<timed 2s t|", ["t8n", "transition"], true],
+            ['<<timed 2s "t|', ["t8n", "transition"], false],
+            [
+                "<<type 40ms |",
+                ["class", "element", "id", "keep", "none", "skipkey", "start"],
+                true,
+            ],
+            // TwineScript operators after an operand
+            ["<<set $gold t|", ["to"], true],
+            ["<<if $gold g|", ["gt", "gte"], false],
+            ["<<set $gold |", binaryOperators, true],
+            ["<<if $x /* c */ |", binaryOperators, true],
+            ["<<set $x++ |", binaryOperators, true],
+            ['<<if $x is "and" |', binaryOperators, true],
+            // Unary TwineScript operators where an operand goes
+            ["<<if $gold and n|", ["ndef", "not"], false],
+            ["<<for _v range |", unaryOperators, true],
+            ["<<if |", unaryOperators, true],
+            ["<<set $a to setup.f($b, |", unaryOperators, true],
+            ["<<print ++ |", unaryOperators, true],
+            // Positions that don't take a keyword
+            ["<<set |", [], true],
+            ["<<set $a to 1, |", [], true],
+            ["<<if $x @ |", [], true],
+            ["<<timed t|", [], true],
+            ["<<type 40ms class |", [], true],
+            ["<<set t|", [], true],
+            ["<<if $gold.t|", [], false],
+            ["<<goto $gold t|", [], true],
+        ] as const) {
+            it(`should suggest the keywords ${JSON.stringify(keywords)} at ${JSON.stringify(text)}`, async () => {
+                const fullText = `:: P\n${text}`;
+                const offset = fullText.indexOf("|");
+                const doc = TextDocument.create(
+                    "fake-uri",
+                    "",
+                    0,
+                    fullText.replace("|", ""),
+                );
+
+                const results = await completeInSugarCube(
+                    doc.getText(),
+                    "P",
+                    doc.positionAt(offset),
+                );
+
+                // Editors sort by sortText, or else the label
+                const sortKey = (i: CompletionItem) => i.sortText ?? i.label;
+                const sorted = (results?.items ?? []).toSorted((a, b) =>
+                    sortKey(a) < sortKey(b) ? -1 : 1,
+                );
+                const isKeyword = (i: CompletionItem) =>
+                    i.kind === CompletionItemKind.Keyword;
+                expect(
+                    sorted.slice(0, keywords.length).map((i) => i.label),
+                ).to.eql(keywords);
+                expect(sorted.slice(keywords.length).some(isKeyword)).to.be
+                    .false;
+                expect(sorted.length > keywords.length).to.equal(othersFollow);
+            });
+        }
     });
 
     describe("Story Formats", () => {

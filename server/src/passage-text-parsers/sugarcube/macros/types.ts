@@ -46,11 +46,14 @@ export namespace MacroParent {
 //   If it returns true, then it's parsed successfully and no more parsing occurs
 //   If it returns false, then parsing continues
 //
-// Second, if `MacroInfo.arguments` is undefined, parsing ends
+// Second, if `MacroInfo.twineScriptArguments` is defined, the args are parsed as
+// TwineScript and parsing ends
 //
-// Third, if `MacroInfo.parsedArguments` is defined, then T3LT-style validation occurs
+// Third, if `MacroInfo.arguments` is undefined, parsing ends
 //
-// Fourth, the arguments parsed into T3LT tokens are used to generate references and sematic tokens
+// Fourth, if `MacroInfo.parsedArguments` is defined, then T3LT-style validation occurs
+//
+// Fifth, the arguments parsed into T3LT tokens are used to generate references and sematic tokens
 //
 // Finally, if `MacroInfo.arguments` is true/false, then warnings are generated if there are arguments
 // where none are expected (`MacroInfo.arguments = false`) or there are none where there should be some
@@ -81,6 +84,12 @@ export interface MacroInfo {
      * Macro arguments parsed into T3LT parameters.
      */
     parsedArguments?: Parameters;
+    /**
+     * Are the macro's arguments a TwineScript expression?
+     * "setter" means it sets state (like `<<set>>` and `<<run>>` do)
+     * so assignments in it are writes.
+     */
+    twineScriptArguments?: "expression" | "setter";
     /**
      * Macro that is a parent of this macro.
      */
@@ -143,7 +152,7 @@ export interface MacroInfo {
 }
 
 /**
- * Utility function for macros who parse their arguments as TwineScript.
+ * Parse a macro's arguments as TwineScript.
  *
  * @param args Unparsed arguments.
  * @param argsIndex Index of the unparsed arguments in the larger document (zero-based).

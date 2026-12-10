@@ -1219,6 +1219,46 @@ describe("SugarCube Completions", () => {
             });
         }
 
+        // A T3LT custom macro's literal parameters at the `|`
+        for (const [text, keywords] of [
+            ["<<pace x |", ["fast", "slow"]],
+            ["<<pace x f|", ["fast"]],
+            // The first argument is text
+            ["<<pace |", []],
+        ] as const) {
+            it(`should suggest a custom macro's keywords ${JSON.stringify(keywords)} at ${JSON.stringify(text)}`, () => {
+                const fullText = `:: Passage\n${text}`;
+                const offset = fullText.indexOf("|");
+                const doc = TextDocument.create(
+                    "fake-uri",
+                    "",
+                    0,
+                    fullText.replace("|", ""),
+                );
+                const pace = buildMacroInfoWithArgs({
+                    name: "pace",
+                    args: ["text |+ 'fast'|'slow'"],
+                });
+                const parser = uut.getSugarCubeParser("2.37.3", {
+                    allMacros: () => ({ pace }),
+                    allMacroEnums: () => ({}),
+                });
+
+                const results = parser?.generateCompletions(
+                    doc,
+                    doc.positionAt(offset),
+                    [],
+                    new Index(),
+                );
+
+                expect(
+                    results?.items
+                        .filter((i) => i.kind === CompletionItemKind.Keyword)
+                        .map((i) => i.label) ?? [],
+                ).to.have.members(keywords);
+            });
+        }
+
         it("should replace a passage argument's text up to its closing quote", () => {
             const doc = TextDocument.create(
                 "fake-uri",

@@ -1,15 +1,12 @@
-import { MacroInfo, parseArgsAsTwineScript } from "./types";
+import { MacroInfo } from "./types";
 
 export const runMacro: MacroInfo = {
     name: "run",
+    twineScriptArguments: "setter",
     syntax: "<<run expression>>",
     description:
         "Runs given expression.\n\n*Functionally identical to `<<set>>`. Intended to be mnemonically better for uses where the expression is arbitrary code, rather than variables to set—i.e., `<<run>>` to run code, `<<set>>` to set variables.*",
     since: "2.0.0",
-    parseArgs: (args, argsIndex, state, sugarcubeState) =>
-        parseArgsAsTwineScript(args, argsIndex, state, sugarcubeState, {
-            isSetterContext: true,
-        }),
 };
 
 export const scriptMacro: MacroInfo = {

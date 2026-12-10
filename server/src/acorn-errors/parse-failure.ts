@@ -1,6 +1,4 @@
-import * as acorn from "acorn";
-
-import { ParseEcmaVersion } from "../ecma-version";
+import { LexedToken, tokenize } from "../js-tokenize";
 import type { ErrorWithParserState, ParserState } from "./parser-state";
 
 /**
@@ -76,40 +74,6 @@ const closers = new Set(Object.values(closerFor));
 const contextTrackedDelimiters = new Set(["(", "{"]);
 
 /**
- * Tokenize `text`, keeping whatever was produced before any lexical fault.
- *
- * @param text Text to tokenize.
- * @returns The tokens produced, in source order, excluding `eof`.
- */
-function tokenize(text: string): acorn.Token[] {
-    // Acorn's `getToken()` function throws on a character it can't tokenize,
-    // but I want to keep the tokens up to that point as context for improving
-    // error messages.
-    const tokens: acorn.Token[] = [];
-
-    try {
-        const tokenizer = acorn.tokenizer(text, {
-            ecmaVersion: ParseEcmaVersion,
-        });
-        // In theory we could tokenize until `eof` or an error, but just in
-        // case Acorn ever changes how it works internally, let's make sure
-        // we eventually end by setting a ceiling of the number of characters
-        // in the string (since each token is at least one character, this is
-        // guaranteed to get all of them).
-        for (let i = 0; i <= text.length; ++i) {
-            const token = tokenizer.getToken();
-            if (token.type === acorn.tokTypes.eof) break;
-            tokens.push(token);
-        }
-    } catch (e) {
-        // We'll ignore the lexical fault (if indeed it is such)
-        if (!(e instanceof SyntaxError)) throw e;
-    }
-
-    return tokens;
-}
-
-/**
  * Information about a failed parse, including context.
  *
  * This is the corner of the rug where I sweep all of the bits that deal
@@ -128,7 +92,7 @@ export class ParseFailure {
 
     private readonly parserState: ParserState | undefined;
     private readonly raisedAt: number | undefined;
-    private tokenCache: acorn.Token[] | undefined;
+    private tokenCache: LexedToken[] | undefined;
 
     /**
      * @param text Text that failed to parse.
@@ -426,10 +390,10 @@ export class ParseFailure {
     /**
      * The text's token stream.
      */
-    private tokens(): acorn.Token[] {
+    private tokens(): LexedToken[] {
         // We lazy compute this and cache the results.
         if (this.tokenCache === undefined) {
-            this.tokenCache = tokenize(this.text);
+            this.tokenCache = tokenize(this.text).tokens;
         }
         return this.tokenCache;
     }
@@ -437,7 +401,7 @@ export class ParseFailure {
     /**
      * The tokens before the failure.
      */
-    private tokensBeforeFailure(): acorn.Token[] {
+    private tokensBeforeFailure(): LexedToken[] {
         // We can't trust tokens at or after the failure position, as Acorn
         // stopped parsing there, and the tokenizer can go wrong past that point.
         return this.tokens().filter((t) => t.start < this.pos);
@@ -477,12 +441,10 @@ export class ParseFailure {
      * @param token Token to convert.
      * @returns Failure token.
      */
-    private toFailureToken(token: acorn.Token): FailureToken {
+    private toFailureToken(token: LexedToken): FailureToken {
         return {
             label: token.type.label,
-            // Acorn's tokens carry a `value` at runtime, but its `Token`
-            // declaration omits it
-            value: (token as acorn.Token & { value?: unknown }).value,
+            value: token.value,
             start: token.start,
             end: token.end,
             text: this.text.slice(token.start, token.end),

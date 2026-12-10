@@ -2836,6 +2836,28 @@ describe("SugarCube Parser", () => {
         });
 
         describe("built-in macros", () => {
+            // `<<type>>` options SugarCube accepts, in any order and w/repeats
+            for (const args of [
+                "40ms",
+                '40ms start 1s keep class "a b" class c skipkey x',
+                "40ms id x element span none",
+            ]) {
+                it(`should not raise an error for <<type ${args}>>`, () => {
+                    const header = ":: Passage\n";
+                    const passage = `<<type ${args}>>text<</type>>`;
+                    const callbacks = new MockCallbacks();
+                    const state = buildParsingState({
+                        content: header + passage,
+                        callbacks: callbacks,
+                    });
+                    const parser = uut.getSugarCubeParser("2.37.3");
+
+                    parser?.parsePassageText(passage, header.length, state);
+
+                    expect(callbacks.errors).to.be.empty;
+                });
+            }
+
             // Added this test to make sure the <<script>> macro isn't mistaken for the <script> HTML tag
             it("should capture a reference for the script macro", () => {
                 const header = ":: Passage\n";
@@ -3506,6 +3528,43 @@ describe("SugarCube Parser", () => {
         });
 
         describe("T3LT macro arguments", () => {
+            // An argument that fails an `|`'s left side and matches its right
+            // side takes the right side's type
+            for (const [format, passage, expected] of [
+                ["number | 'auto'", "<<a auto>>", []],
+                ["bool | text", '<<a "off">>', [['"off"', ETokenType.string]]],
+                ["bool | number", "<<a 1>>", [["1", ETokenType.number]]],
+            ] as const) {
+                it(`should produce semantic tokens for ${passage} with the format ${format}`, () => {
+                    const header = ":: Passage\n";
+                    const callbacks = new MockCallbacks();
+                    const state = buildParsingState({
+                        content: header + passage,
+                        callbacks: callbacks,
+                    });
+                    const macro = buildMacroInfoWithArgs({
+                        name: "a",
+                        args: [format],
+                    });
+                    const parser = uut.getSugarCubeParser(undefined, {
+                        allMacros: () => ({ a: macro }),
+                        allMacroEnums: () => ({}),
+                    });
+
+                    parser?.parsePassageText(passage, header.length, state);
+
+                    // Skip the macro name's token
+                    expect(
+                        callbacks.tokens
+                            .slice(1)
+                            .map((t) => [
+                                passage.slice(t.char, t.char + t.length),
+                                t.tokenType,
+                            ]),
+                    ).to.eql(expected);
+                });
+            }
+
             it("should produce semantic tokens for base argument types", () => {
                 const header = ":: Passage\n";
                 const passage = "Let's go: <<a true 1 bare 'cont' $testy>>\n";
