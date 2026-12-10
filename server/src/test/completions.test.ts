@@ -1148,7 +1148,7 @@ describe("Completions", () => {
         });
     });
 
-    describe("SugarCube Special Names", () => {
+    describe("SugarCube", () => {
         /**
          * Complete in a SugarCube project whose document starts with the
          * header of a passage named `name`.
@@ -1378,6 +1378,33 @@ describe("Completions", () => {
             expect(labels).to.include("widget");
             expect(labels).not.to.include("nobr");
         });
+
+        // `"` is a trigger character, so these pop up on the opening quote
+        for (const [text, hasApis] of [
+            ["<<= Sa|", true],
+            ['<<goto "|">>', false],
+            ['<<link "go" "|">><</link>>', false],
+        ] as const) {
+            it(`should ${hasApis ? "" : "not "}suggest the Save API at ${JSON.stringify(text)}`, async () => {
+                const fullText = `:: P\n${text}`;
+                const offset = fullText.indexOf("|");
+                const doc = TextDocument.create(
+                    "fake-uri",
+                    "",
+                    0,
+                    fullText.replace("|", ""),
+                );
+
+                const results = await completeInSugarCube(
+                    doc.getText(),
+                    "P",
+                    doc.positionAt(offset),
+                );
+
+                const labels = results?.items.map((i) => i.label) ?? [];
+                expect(labels.includes("Save")).to.equal(hasApis);
+            });
+        }
     });
 
     describe("Story Formats", () => {

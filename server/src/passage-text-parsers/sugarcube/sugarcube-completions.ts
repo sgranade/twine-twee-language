@@ -618,6 +618,27 @@ function generatePathCompletions(
 }
 
 /**
+ * Generate completions for a path in text that isn't TwineScript, such as
+ * markup or a string.
+ *
+ * @param document Document in which to generate the completions.
+ * @param site The path and widget at the completion position.
+ * @param index Project index.
+ * @returns Completions, or null if there are none.
+ */
+function generateSigilPathCompletions(
+    document: TextDocument,
+    site: PathSite,
+    index: ProjectIndex,
+): GeneratedCompletions | null {
+    // Return variables and properties if the path starts with a
+    // sigil, and nothing otherwise
+    return isSigil(site.path.text[0])
+        ? generateVariableAndPropertyCompletions(document, site, index)
+        : null;
+}
+
+/**
  * Generate SugarCube completions.
  *
  * @param document Document in which to generate the completions.
@@ -645,12 +666,11 @@ export function generateCompletions(
     let generated: GeneratedCompletions | null = null;
     switch (site.kind) {
         case "markup":
-            if (isSigil(site.path.text[0]))
-                generated = generateVariableAndPropertyCompletions(
-                    document,
-                    pathSite(site.path),
-                    index,
-                );
+            generated = generateSigilPathCompletions(
+                document,
+                pathSite(site.path),
+                index,
+            );
             break;
         case "macro-name":
             generated = generateMacroNameCompletions(
@@ -675,11 +695,19 @@ export function generateCompletions(
             generated = generateMacroContainerCloseCompletions(site.macro);
             break;
         case "argument":
-            generated = generatePathCompletions(
-                document,
-                pathSite(site.path),
-                index,
-            );
+            // A string or comment gets no APIs
+            generated =
+                site.in === "expression"
+                    ? generatePathCompletions(
+                          document,
+                          pathSite(site.path),
+                          index,
+                      )
+                    : generateSigilPathCompletions(
+                          document,
+                          pathSite(site.path),
+                          index,
+                      );
             break;
         case "header":
         case "script":
