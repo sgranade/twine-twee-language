@@ -1194,10 +1194,11 @@ function parseAndRemoveMacros(
 const htmlTagRegex = new RegExp(SC2Patterns.htmlTag, "gm");
 const sc2AttrsAndDirectives = new RegExp(
     `(data-(?:passage|setter)|(@|sc-eval:)${SC2Patterns.htmlAttrName})\\s*=\\s*(${SC2Patterns.htmlAttrValue})`,
-    "g",
+    "gi",
 );
 const hrefAttr = new RegExp(
     `\\bhref(?:\\s*=\\s*${SC2Patterns.htmlAttrValue})?`,
+    "i",
 );
 
 /**
@@ -1221,6 +1222,7 @@ function parseHtmlAttributesAndDirectives(
         for (const m1 of tag.matchAll(sc2AttrsAndDirectives)) {
             const attrIndex = tagIndex + m1.index;
             const attrName = m1[1];
+            const lowerAttrName = attrName.toLowerCase();
             const evalDirective = m1[2];
             let attrContents = m1[3];
             let attrContentsIndex =
@@ -1232,7 +1234,7 @@ function parseHtmlAttributesAndDirectives(
 
             // data-passage can be a passage or TwineScript.
             // Everything else gets treated as TwineScript.
-            if (attrName === "data-passage") {
+            if (lowerAttrName === "data-passage") {
                 parseSugarCubePassageRefOrTwinescriptExpr(
                     attrContents,
                     textIndex + attrContentsIndex,
@@ -1249,7 +1251,7 @@ function parseHtmlAttributesAndDirectives(
                     );
                 }
             } else {
-                const isDataSetter = attrName.endsWith("data-setter");
+                const isDataSetter = lowerAttrName.endsWith("data-setter");
 
                 createVariableAndPropertyReferences(
                     tokenizeTwineScript(

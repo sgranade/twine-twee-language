@@ -499,9 +499,10 @@ function linkSetterStartAt(erased: string, at: number): number | undefined {
 // An HTML tag up to the position in the value of an attribute SugarCube
 // evaluates as TwineScript. Group 1 is the value up to the position.
 const twineScriptAttributeValueRegex = new RegExp(
-    `^<[A-Za-z][^\\s/>]*(?:\\s+${htmlAttrName}(?:\\s*=\\s*${htmlAttrValue})?)*` +
+    `^<[a-z][^\\s/>]*(?:\\s+${htmlAttrName}(?:\\s*=\\s*${htmlAttrValue})?)*` +
         `\\s+(?:data-setter|(?:@|sc-eval:)${htmlAttrName})\\s*=\\s*` +
         `(?:"([^"]*)|'([^']*)|([^\\s"'=<>\`]*))$`,
+    "i", // The browser lowercases attribute names so we don't care about case
 );
 
 /**

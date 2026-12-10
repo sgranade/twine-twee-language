@@ -1458,6 +1458,10 @@ describe("Completions", () => {
             ['<a data-passage="Next" data-setter="$x to Sa|">go</a>', "apis"],
             ['<span @title="Sa|">x</span>', "apis"],
             ['<span title="Sa|">x</span>', "neither"],
+            // The browser lowercases attribute names, so SugarCube honors any case
+            ['<a DATA-PASSAGE="Ne|">go</a>', "passages"],
+            ['<a data-passage="Next" DATA-SETTER="$x to Sa|">go</a>', "apis"],
+            ['<span @TITLE="Sa|">x</span>', "apis"],
         ] as const) {
             it(`should suggest ${suggests === "neither" ? "neither APIs nor passage names" : suggests === "apis" ? "APIs" : "passage names"} at ${JSON.stringify(text)}`, async () => {
                 const fullText = `:: P\n${text}`;

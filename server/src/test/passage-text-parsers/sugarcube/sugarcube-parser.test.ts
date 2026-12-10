@@ -5113,6 +5113,41 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
+        // The browser lowercases attribute names, so SugarCube honors any case
+        for (const [text, contents, kind] of [
+            ['<a DATA-PASSAGE="Next">go</a>', "Next", TwineSymbolKind.Passage],
+            [
+                '<span SC-EVAL:Title="$y">x</span>',
+                "$y",
+                OSugarCubeSymbolKind.Variable,
+            ],
+        ] as const) {
+            it(`should capture a reference to ${contents} in ${JSON.stringify(text)}`, () => {
+                const header = ":: Passage\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + text,
+                    callbacks: callbacks,
+                });
+                const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(text, header.length, state);
+                const result = callbacks.references;
+
+                const at = text.indexOf(contents);
+                expect(result).to.eql([
+                    {
+                        contents: contents,
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(1, at, 1, at + contents.length),
+                        ),
+                        kind: kind,
+                    },
+                ]);
+            });
+        }
+
         it("should capture a passage reference in a button tag's data-passage attribute", () => {
             const header = ":: Passage\n";
             const passage =
