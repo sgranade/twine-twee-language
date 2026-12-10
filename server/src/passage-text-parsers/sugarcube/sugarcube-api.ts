@@ -663,6 +663,23 @@ export const apiObjectIntroducedIn: ReadonlyMap<string, string> = new Map(
         .map((api) => [api.path, api.since]),
 );
 
+// SugarCube's members of host objects (`JSON.reviveWrapper`) w/o the
+// host objects themselves
+const hostMemberApis = apis.filter(
+    (api) => api.host && memberKinds.has(api.kind),
+);
+
+/**
+ * SugarCube version each API that only script code uses was introduced in
+ * keyed by full path.
+ */
+export const scriptOnlyApiIntroducedIn: ReadonlyMap<string, string> = new Map(
+    [
+        ...sugarCubeApis.filter((api) => api.kind === "task-object"),
+        ...hostMemberApis,
+    ].map((api) => [api.path, api.since]),
+);
+
 /**
  * SugarCube version each API object that the catalog lists without members
  * was introduced in, keyed by full path (`Util`, `l10nStrings`).
@@ -676,10 +693,10 @@ export const memberlessApiObjectIntroducedIn: ReadonlyMap<string, string> =
 
 /**
  * Kind of each SugarCube API, including namespaces
- * (`Save`, `Save.browser`, `Save.browser.slot.save`).
+ * (`Save`, `Save.browser`, `Save.browser.slot.save`, `JSON.reviveWrapper`).
  */
 export const apiKinds: ReadonlyMap<string, SugarCubeApiKind> = new Map(
-    sugarCubeApis.map((api) => [api.path, api.kind]),
+    [...sugarCubeApis, ...hostMemberApis].map((api) => [api.path, api.kind]),
 );
 
 /**

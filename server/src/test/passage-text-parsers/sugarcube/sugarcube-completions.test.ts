@@ -358,7 +358,9 @@ describe("SugarCube Completions", () => {
             });
         }
 
-        for (const [text, label, kindName, completed] of [
+        // Each row is [text, label, kind, completed text], at SugarCube
+        // 2.37.3, or with a version after them
+        for (const row of [
             ["$go|", "$gold", "Variable", "$gold"],
             ["$player.na|", "name", "Property", "$player.name"],
             [
@@ -409,13 +411,36 @@ describe("SugarCube Completions", () => {
                 "Variable",
                 "<<= State.variables.gold>>",
             ],
+            // In script code
+            [
+                ":: S [script]\nState.variables.go|",
+                "gold",
+                "Variable",
+                ":: S [script]\nState.variables.gold",
+            ],
+            [
+                ":: S [script]\nprer|",
+                "prerender",
+                "Variable",
+                ":: S [script]\nprerender",
+                "2.30.0",
+            ],
+            [
+                ":: S [script]\nJSON.re|",
+                "JSON.reviveWrapper",
+                "Method",
+                ":: S [script]\nJSON.reviveWrapper",
+                "2.36.0",
+            ],
         ] as const) {
-            it(`should complete ${JSON.stringify(text)} to ${JSON.stringify(completed)} with a ${kindName}`, () => {
-                expect(completionsAt(text, "2.37.3")).to.deep.include([
+            const [text, label, kindName, completed] = row;
+            const version = row.length === 5 ? row[4] : "2.37.3";
+            it(`should complete ${JSON.stringify(text)} to ${JSON.stringify(completed)} with a ${kindName} in ${version}`, () => {
+                expect(completionsAt(text, version)).to.deep.include([
                     label,
                     CompletionItemKind[kindName],
                 ]);
-                expect(textAfterCompleting(text, label, "2.37.3")).to.equal(
+                expect(textAfterCompleting(text, label, version)).to.equal(
                     completed,
                 );
             });
@@ -925,7 +950,9 @@ describe("SugarCube Completions", () => {
             expect(results?.items[0].label).to.eql("<</testy>>");
         });
 
-        for (const [text, labels] of [
+        // Each row is [text, labels], at SugarCube 2.37.3, or
+        // [text, labels, version]
+        for (const row of [
             ["<<if $x>>|", ["<</if>>"]],
             ['<<link "go">>|', ["<</link>>"]],
             // Only after an opening container macro
@@ -961,7 +988,9 @@ describe("SugarCube Completions", () => {
             ["<<script>>x<</sc|", ["script"]],
             ["<<script>>x<</i|", undefined],
             ['<<script>>"<</|"', ["script"]],
-            [":: P [script]\n<</|", undefined],
+            ["<<script>>x<</s|", ["script"]],
+            // A script passage has no macros to close
+            [":: P [script]\n<</setu|", ["setup"]],
             // SugarCube wikifies a link's text, so a string still gets
             // variables, but a `<<` in it doesn't open a macro
             ['<<link "$x|', ["$x"]],
@@ -978,18 +1007,45 @@ describe("SugarCube Completions", () => {
             ["<html><<se|</html>", undefined],
             ["<script><<se|</script>", undefined],
             ["<style><<se|</style>", undefined],
-            // Script code
-            ["<<script>>\nSa|\n<</script>>", undefined],
-            [':: S [script]\nconst a = "<<";\nSa|', undefined],
-            // A passage header
+            // Script code gets APIs
+            [":: S [script]\nSa|", ["Save"]],
+            [":: S [script]\nSave.b|", ["Save.base64", "Save.browser"]],
+            ["<<script>>\nSa|\n<</script>>", ["Save"]],
+            [':: S [script]\nconst a = "<<";\nSa|', ["Save"]],
+            [":: S [script]\nSave.sl|", undefined], // Deprecated in 2.37.0
+            [":: S [script]\nSave.sl|", ["Save.slots"], "2.36.0"],
+            [":: S [script]\ntrig|", undefined, "2.36.0"],
+            // Story variables through a state root and story data objects'
+            // properties, but sigils aren't variables in JavaScript
+            [":: S [script]\nState.variables.go|", ["gold"]],
+            [":: S [script]\nsetup.d|", ["difficulty"]],
+            [":: S [script]\n$go|", undefined],
+            ["<<script>>$go|", undefined],
+            // A TwineScript body has sigiled variables
+            ["<<script TwineScript>>$go|", ["$gold"]],
+            ["<<script TwineScript>>$player.na|", ["name"]],
+            ["<<script TwineScript>>Sa|", ["Save"]],
+            // Task objects and SugarCube's members of host objects only in
+            // script code
+            [":: S [script]\nprer|", ["prerender"], "2.30.0"],
+            [":: S [script]\nprer|", undefined, "2.31.0"],
+            ["<<script>>prer|", ["prerender"], "2.30.0"],
+            ["<<= prer|", undefined, "2.30.0"],
+            [":: S [script]\nJSON.re|", ["JSON.reviveWrapper"], "2.36.0"],
+            [":: S [script]\nJSON.re|", undefined, "2.37.0"],
+            [":: S [script]\nJSON.p|", undefined, "2.36.0"],
+            [":: S [script]\nJS|", undefined, "2.36.0"],
+            ["<<= JSON.re|", undefined, "2.36.0"], // A passage header
             [":: P $x|", undefined],
             // A string or comment in a macro's arguments
             ["<<print 'Sa|", undefined],
             ["<<= /* Sa|", undefined],
             ["<<= $x\n// Sa|\n>>", undefined],
         ] as const) {
-            it(`should suggest ${labels?.join(", ") ?? "nothing"} at ${JSON.stringify(text)}`, () => {
-                expect(completionLabelsAt(text, "2.37.3")).to.eql(labels);
+            const [text, labels] = row;
+            const version = row.length === 3 ? row[2] : "2.37.3";
+            it(`should suggest ${labels?.join(", ") ?? "nothing"} at ${JSON.stringify(text)} in ${version}`, () => {
+                expect(completionLabelsAt(text, version)).to.eql(labels);
             });
         }
 

@@ -20,6 +20,7 @@ import {
     apiKinds,
     deprecatedApis,
     memberlessApiObjectIntroducedIn,
+    scriptOnlyApiIntroducedIn,
     storyDataObjects,
     SugarCubeApiKind,
     sugarCubeExports,
@@ -517,7 +518,7 @@ const apiCompletionKinds: Record<
     property: CompletionItemKind.Property,
     config: CompletionItemKind.Property,
     "story-data-object": CompletionItemKind.Variable,
-    "task-object": undefined, // Not completed
+    "task-object": CompletionItemKind.Variable,
 };
 
 /**
@@ -527,12 +528,14 @@ const apiCompletionKinds: Record<
  * @param path Path from the start of the possible API call/object to the
  * point where completions are to be generated.
  * @param index Project index.
+ * @param inScript True if the path is in script code.
  * @returns Completions list.
  */
 function generateApiCompletions(
     document: TextDocument,
     path: Path,
     index: ProjectIndex,
+    inScript: boolean,
 ): GeneratedCompletions | null {
     const { text, start: textOffset } = path;
     const completions: string[] = [];
@@ -544,14 +547,23 @@ function generateApiCompletions(
     const isExportedOrUnprefixed = (path: string) =>
         prefix === "" || sugarCubeExports.has(path.split(".")[0]);
 
-    // Get a list of available APIs that start with text
+    // Get a list of available APIs that start with text. An object w/members
+    // comes from its members' paths, so it's offered only if one of them is.
     const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
     for (const [path, availabilityVersion] of [
         ...apiIntroducedIn,
         ...memberlessApiObjectIntroducedIn,
+        ...(inScript ? scriptOnlyApiIntroducedIn : []),
     ]) {
+        // Cutting a script-only path back to its first segment leaves a host
+        // object (`JSON`), which SugarCube doesn't provide, so offer only
+        // the whole path
+        const isCutBackHostObject =
+            scriptOnlyApiIntroducedIn.has(path) &&
+            path.indexOf(".", pathText.length) !== -1;
         if (
             path.startsWith(pathText) &&
+            !isCutBackHostObject &&
             isExportedOrUnprefixed(path) &&
             (formatVersion === undefined ||
                 isVersionAtLeast(formatVersion, availabilityVersion))
@@ -606,12 +618,15 @@ function generateApiCompletions(
  * @param document Document in which to generate the completions.
  * @param site The path and widget at the completion position.
  * @param index Project index.
+ * @param inScript True if the path is in script code rather than a macro's
+ * arguments.
  * @returns Completions, or null if there are none.
  */
 function generatePathCompletions(
     document: TextDocument,
     site: PathSite,
     index: ProjectIndex,
+    inScript = false,
 ): GeneratedCompletions | null {
     const { path } = site;
     const variables = generateVariableAndPropertyCompletions(
@@ -621,7 +636,38 @@ function generatePathCompletions(
     );
     // An empty variable list still blocks APIs
     if (variables !== null || isSigil(path.text[0])) return variables;
-    return generateApiCompletions(document, path, index);
+    return generateApiCompletions(document, path, index, inScript);
+}
+
+type ScriptSite = Extract<CompletionSite, { kind: "script" }>;
+
+/**
+ * Generate completions in script code (a script passage or a `<<script>>`
+ * macro's body).
+ *
+ * @param document Document in which to generate the completions.
+ * @param site The position's script site.
+ * @param widget Kind of the innermost widget around the position, if any.
+ * @param index Project index.
+ * @returns Completions, or null if there are none.
+ */
+function generateScriptCompletions(
+    document: TextDocument,
+    site: ScriptSite,
+    widget: CompletionContext["widget"],
+    index: ProjectIndex,
+): GeneratedCompletions | null {
+    // Plain JavaScript has no sigiled variables, so a path that starts
+    // w/a sigil gets nothing
+    if (site.language === "javascript" && isSigil(site.path.text[0]))
+        return null;
+    // One through a state root (`State.variables.`) still gets variables.
+    return generatePathCompletions(
+        document,
+        { path: site.path, widget },
+        index,
+        true,
+    );
 }
 
 /**
@@ -1261,8 +1307,15 @@ export function generateCompletions(
                 index,
             );
             break;
-        case "header":
         case "script":
+            generated = generateScriptCompletions(
+                document,
+                site,
+                widget,
+                index,
+            );
+            break;
+        case "header":
             break;
     }
 
