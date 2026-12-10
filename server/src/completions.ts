@@ -282,6 +282,10 @@ function generateTwineLinkCompletions(
         // Don't go further back than the current line
         if (text[i] === "\n") break;
 
+        // A `][` before or around the position starts a setter, which isn't
+        // a passage name
+        if (text[i - 1] === "]" && text[i] === "[") return undefined;
+
         // Go until we find a leading [[, but note if we see a -> or | along the way
         if (text[i - 1] === "[" && text[i] === "[") {
             linkBeginOffset = i + 1;
@@ -299,7 +303,7 @@ function generateTwineLinkCompletions(
             linkBeginOffset = arrowOrPipeOffset;
         }
 
-        // Find where the link should end: ]], <-, or the end of the line
+        // Find where the link should end: ]], ][, <-, or the end of the line
         let linkEndOffset: number | undefined;
         let suggestAPassage = true;
         for (i = completionOffset; i < text.length; i++) {
@@ -312,7 +316,7 @@ function generateTwineLinkCompletions(
             }
 
             if (
-                (text[i] === "]" && text[i + 1] === "]") ||
+                (text[i] === "]" && /[\][]/.test(text[i + 1] ?? "")) ||
                 (text[i] === "<" && text[i + 1] === "-") ||
                 text[i] === "|"
             ) {

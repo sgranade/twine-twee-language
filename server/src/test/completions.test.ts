@@ -620,6 +620,59 @@ describe("Completions", () => {
                 Range.create(0, 12, 0, 27),
             );
         });
+
+        it("should end a passage replacement at a setter's ][", async () => {
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                " [[ toupe | replace this ][$x to 1]]",
+            );
+            const position = Position.create(0, 19);
+            const index = new Index();
+            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
+
+            const results = await uut.generateCompletions(
+                doc,
+                position,
+                index,
+                true,
+            );
+
+            expect(results?.items.map((i) => i.label)).to.eql(["Testy"]);
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(0, 11, 0, 25),
+            );
+        });
+
+        for (const text of [
+            " [[ go | Testy ][ Te",
+            " [[ go -> Testy ][ Te",
+            " [[ go | Testy]",
+        ]) {
+            it(`should not suggest a passage in a link's setter at ${JSON.stringify(text)}`, async () => {
+                const doc = TextDocument.create(
+                    "fake-uri",
+                    "",
+                    0,
+                    `${text}[$x]]`,
+                );
+                const position = Position.create(0, text.length);
+                const index = new Index();
+                index.setPassages("fake-uri", [
+                    buildPassage({ label: "Testy" }),
+                ]);
+
+                const results = await uut.generateCompletions(
+                    doc,
+                    position,
+                    index,
+                    true,
+                );
+
+                expect(results).to.be.null;
+            });
+        }
     });
 
     describe("Tags", () => {
@@ -1380,8 +1433,8 @@ describe("Completions", () => {
         });
 
         // Whether the APIs (Save) or the passage names (P and Next) complete
-        // at the `|`. `"` is a trigger character, so completions pop up on an
-        // argument's opening quote.
+        // at the last `|`. `"` is a trigger character, so completions pop up
+        // on an argument's opening quote.
         for (const [text, suggests] of [
             ["<<= Sa|", "apis"],
             // Closed and unclosed strings
@@ -1397,15 +1450,23 @@ describe("Completions", () => {
             // Link text
             ['<<link "Ne|', "neither"],
             ['<<choice "Next" "te|', "neither"],
+            ["Sa|", "neither"],
+            // TwineScript in link setters and attributes
+            ["[[go|Next][$x to Sa|]]", "apis"],
+            ["[[go->Next][$x to Sa|]]", "apis"],
+            ["[[go|Ne|][$x to 1]]", "passages"],
+            ['<a data-passage="Next" data-setter="$x to Sa|">go</a>', "apis"],
+            ['<span @title="Sa|">x</span>', "apis"],
+            ['<span title="Sa|">x</span>', "neither"],
         ] as const) {
             it(`should suggest ${suggests === "neither" ? "neither APIs nor passage names" : suggests === "apis" ? "APIs" : "passage names"} at ${JSON.stringify(text)}`, async () => {
                 const fullText = `:: P\n${text}`;
-                const offset = fullText.indexOf("|");
+                const offset = fullText.lastIndexOf("|");
                 const doc = TextDocument.create(
                     "fake-uri",
                     "",
                     0,
-                    fullText.replace("|", ""),
+                    fullText.slice(0, offset) + fullText.slice(offset + 1),
                 );
 
                 const results = await completeInSugarCube(

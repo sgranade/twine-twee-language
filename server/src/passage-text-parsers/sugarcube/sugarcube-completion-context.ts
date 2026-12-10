@@ -12,9 +12,14 @@ import { splitWidgetArguments } from "./macros/miscellaneous";
 import {
     ArgumentToken,
     MacroParse,
+    parseSquareBracketedMarkup,
     tokenizeMacroArguments,
 } from "./sc2/sc2-lexer-parser";
-import { sc2MacroNamePattern } from "./sc2/sc2-patterns";
+import {
+    htmlAttrName,
+    htmlAttrValue,
+    sc2MacroNamePattern,
+} from "./sc2/sc2-patterns";
 import {
     eraseNonParsedText,
     MacroWalk,
@@ -115,7 +120,17 @@ export type CompletionSite =
           currentArgument: ArgumentToken | undefined;
       }
     /** A script passage or a `<<script>>` macro's body */
-    | { kind: "script"; language: "javascript" | "twinescript"; path: Path };
+    | { kind: "script"; language: "javascript" | "twinescript"; path: Path }
+    /**
+     * TwineScript in markup: a link's setter, or the value of a
+     * `data-setter` attribute or an attribute directive (`@attr`,
+     * `sc-eval:attr`)
+     */
+    | {
+          kind: "twinescript";
+          in: "expression" | "string" | "comment";
+          path: Path;
+      };
 
 /**
  * A completion position's site plus the container macros open around it.
@@ -440,6 +455,112 @@ function closeNameSiteAt(
         : { kind: "macro-close-name", ...nameSpan, closable };
 }
 
+// Square bracket markup's opening: a link's `[[` or an image's `[img[`
+const squareBracketOpenRegex = /\[(?:[<>]?img)?\[/gi;
+
+// Text that closes square bracket markup at a position: any string the
+// position is in, any `[` it's in, and then the markup's `]]`
+const squareBracketClosings = ["", '"', "'", "`"].flatMap((quote) => [
+    `${quote}]]`,
+    `${quote}]]]`,
+]);
+
+/**
+ * Find where the TwineScript of the link setter a position is in starts.
+ *
+ * The markup up to the position is parsed as if it closed there, so the
+ * position is in the setter if that closing ends the markup.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param at Position in the passage text.
+ * @returns Offset in the passage text of the setter's start, or undefined
+ * if the position isn't in a link setter.
+ */
+function linkSetterStartAt(erased: string, at: number): number | undefined {
+    const lineStart = erased.lastIndexOf("\n", at - 1) + 1;
+    const lineText = erased.slice(lineStart, at);
+    // The innermost markup that opens before the position holds it
+    const opens = [...lineText.matchAll(squareBracketOpenRegex)].reverse();
+    for (const m of opens) {
+        for (const closing of squareBracketClosings) {
+            const line = lineText + closing;
+            const markup = parseSquareBracketedMarkup(line, m.index);
+            if (markup.error !== undefined) continue;
+            // Markup that closes before the position doesn't hold it
+            if (markup.endPosition !== line.length) break;
+            if (markup.setter === undefined) return undefined;
+            // The setter starts after the last `][` before its text
+            return lineStart + line.lastIndexOf("][", markup.setter.at) + 2;
+        }
+    }
+    return undefined;
+}
+
+// An HTML tag up to the position in the value of an attribute SugarCube
+// evaluates as TwineScript. Group 1 is the value up to the position.
+const twineScriptAttributeValueRegex = new RegExp(
+    `^<[A-Za-z][^\\s/>]*(?:\\s+${htmlAttrName}(?:\\s*=\\s*${htmlAttrValue})?)*` +
+        `\\s+(?:data-setter|(?:@|sc-eval:)${htmlAttrName})\\s*=\\s*` +
+        `(?:"([^"]*)|'([^']*)|([^\\s"'=<>\`]*))$`,
+);
+
+/**
+ * Find where the TwineScript of the attribute value a position is in
+ * starts for a `data-setter` attribute or an attribute directive.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param at Position in the passage text.
+ * @returns Offset in the passage text of the value's start, or undefined
+ * if the position isn't in such a value.
+ */
+function twineScriptAttributeStartAt(
+    erased: string,
+    at: number,
+): number | undefined {
+    // A tag starts at a `<` followed by its name, so a `<` operator in a
+    // value (`1 < 2`) doesn't
+    for (
+        let tagStart = erased.lastIndexOf("<", at - 1);
+        tagStart !== -1;
+        tagStart = tagStart > 0 ? erased.lastIndexOf("<", tagStart - 1) : -1
+    ) {
+        if (!/[A-Za-z]/.test(erased[tagStart + 1] ?? "")) continue;
+        const m = twineScriptAttributeValueRegex.exec(
+            erased.slice(tagStart, at),
+        );
+        return m === null ? undefined : at - (m[1] ?? m[2] ?? m[3]).length;
+    }
+    return undefined;
+}
+
+/**
+ * Get the TwineScript site of a position in markup if it's in a link
+ * setter or an attribute value SugarCube evaluates.
+ *
+ * @param text Document text.
+ * @param erased Passage text with unparsed text erased.
+ * @param passageOffset Document offset of the passage text.
+ * @param offset Document offset of the position.
+ * @returns The site, or undefined if the position isn't in such TwineScript.
+ */
+function markupTwineScriptSiteAt(
+    text: string,
+    erased: string,
+    passageOffset: number,
+    offset: number,
+): CompletionSite | undefined {
+    const at = offset - passageOffset;
+    const start =
+        linkSetterStartAt(erased, at) ??
+        twineScriptAttributeStartAt(erased, at);
+    if (start === undefined) return undefined;
+    return {
+        kind: "twinescript",
+        in: lexicalSpotAtEnd(text.slice(passageOffset + start, offset)),
+        path: pathEndingAt(text, offset, passageOffset + start),
+    };
+}
+
 /**
  * Find the passage that holds an offset.
  *
@@ -621,7 +742,10 @@ export function classifyCompletionContext(
             path,
         };
     } else {
-        site = { kind: "markup", path };
+        site = markupTwineScriptSiteAt(text, erased, passage.start, offset) ?? {
+            kind: "markup",
+            path,
+        };
     }
     return { site, ...containers };
 }

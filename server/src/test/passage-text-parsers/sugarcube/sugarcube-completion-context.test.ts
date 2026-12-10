@@ -77,6 +77,8 @@ function summarize(
             );
         case "script":
             return `script ${site.language} ${path(site.path)}`;
+        case "twinescript":
+            return `twinescript ${site.in} ${path(site.path)}`;
     }
 }
 
@@ -86,6 +88,22 @@ describe("SugarCube Completion Context", () => {
         ["It's a $_v|", 'markup "$_v"@7'],
         ["Plain wor|d", 'markup "wor|d"@6'],
         ["$go|ld.", 'markup "$go|ld"@0'],
+        // TwineScript in link setters and attributes
+        ["[[go->Next][$x to Sa|]]", 'twinescript expression "Sa"@18'],
+        ["[[Next][Sa|", 'twinescript expression "Sa"@8'],
+        ['[[Next][$x to "Sa|"]]', 'twinescript string "Sa"@15'],
+        ["[[Next][setup.f(Sa|", 'twinescript expression "Sa"@16'],
+        ["[[Next][$x to [Sa|", 'twinescript expression "Sa"@15'],
+        ["[img[a.png][Next][Sa|]]", 'twinescript expression "Sa"@18'],
+        ["[[Next][$x]] Sa|", 'markup "Sa"@13'],
+        ["[[go->Ne|][$x]]", 'markup "Ne"@6'],
+        ['<a data-setter="$x to Sa|">', 'twinescript expression "Sa"@22'],
+        ['<a data-setter="1 < 2 && Sa|">', 'twinescript expression "Sa"@25'],
+        ['<span @title="Sa|">', 'twinescript expression "Sa"@14'],
+        ["<span sc-eval:title='Sa|'>", 'twinescript expression "Sa"@21'],
+        ["<span @title=Sa|>", 'twinescript expression "Sa"@13'],
+        ["<span @title=\"'Sa|'\">", 'twinescript string "Sa"@15'],
+        ['<span title="Sa|">', 'markup "Sa"@13'],
         // Macro names
         ["<<|", "macro-name 2-2"],
         ["Let's try <<te|", "macro-name 12-14"],
