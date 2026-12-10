@@ -1379,13 +1379,26 @@ describe("Completions", () => {
             expect(labels).not.to.include("nobr");
         });
 
-        // `"` is a trigger character, so these pop up on the opening quote
-        for (const [text, hasApis] of [
-            ["<<= Sa|", true],
-            ['<<goto "|">>', false],
-            ['<<link "go" "|">><</link>>', false],
+        // Whether the APIs (Save) or the passage names (P and Next) complete
+        // at the `|`. `"` is a trigger character, so completions pop up on an
+        // argument's opening quote.
+        for (const [text, suggests] of [
+            ["<<= Sa|", "apis"],
+            // Closed and unclosed strings
+            ['<<goto "|">>', "passages"],
+            ['<<goto "Ne|', "passages"],
+            ['<<link "go" "|">><</link>>', "passages"],
+            ["<<goto Ne|", "passages"],
+            ['<<actions "A" "Ne|', "passages"],
+            ['<<choice "Ne|', "passages"],
+            ['<a data-passage="Ne|', "passages"],
+            ["[img[x.png][Ne|", "passages"],
+            ["<<link [img[x.png][Ne|", "passages"],
+            // Link text
+            ['<<link "Ne|', "neither"],
+            ['<<choice "Next" "te|', "neither"],
         ] as const) {
-            it(`should ${hasApis ? "" : "not "}suggest the Save API at ${JSON.stringify(text)}`, async () => {
+            it(`should suggest ${suggests === "neither" ? "neither APIs nor passage names" : suggests === "apis" ? "APIs" : "passage names"} at ${JSON.stringify(text)}`, async () => {
                 const fullText = `:: P\n${text}`;
                 const offset = fullText.indexOf("|");
                 const doc = TextDocument.create(
@@ -1399,10 +1412,21 @@ describe("Completions", () => {
                     doc.getText(),
                     "P",
                     doc.positionAt(offset),
+                    {
+                        otherPassages: [
+                            buildPassage({
+                                label: "Next",
+                                scope: Range.create(5, 0, 6, 0),
+                            }),
+                        ],
+                    },
                 );
 
                 const labels = results?.items.map((i) => i.label) ?? [];
-                expect(labels.includes("Save")).to.equal(hasApis);
+                expect(labels.includes("Save")).to.equal(suggests === "apis");
+                if (suggests === "passages")
+                    expect(labels).to.have.members(["P", "Next"]);
+                else expect(labels).not.to.include("Next");
             });
         }
     });

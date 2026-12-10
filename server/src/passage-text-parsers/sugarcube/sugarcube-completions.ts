@@ -26,6 +26,7 @@ import {
 import {
     classifyCompletionContext,
     CompletionContext,
+    CompletionSite,
     MacroRef,
     OpenContainer,
     Path,
@@ -41,6 +42,8 @@ import {
     SugarCubeParserAPI,
     SugarCubeSymbol,
 } from "./types";
+import { MacroParse } from "./sc2/sc2-lexer-parser";
+import { Arg, ArgType, argumentTokenToT3LTArg } from "./sc2/t3lt-parameters";
 import * as SC2Patterns from "./sc2/sc2-patterns";
 
 // Right now we can't tell if we're in a macro (TwineScript) or passage
@@ -97,6 +100,7 @@ interface CompletionCandidate {
      */
     textEdit?: TextEdit;
     insertTextFormat?: InsertTextFormat;
+    filterText?: string;
 }
 
 /**
@@ -638,6 +642,318 @@ function generateSigilPathCompletions(
         : null;
 }
 
+type ArgumentSite = Extract<CompletionSite, { kind: "argument" }>;
+
+/**
+ * Get the parameter type of the macro argument a position is in, from the
+ * macro's parameter variant that best matches the arguments before it.
+ *
+ * @param document Document containing the macro.
+ * @param site The position's argument site.
+ * @returns The parameter type's name, such as "passage" or "text", or
+ * undefined if the macro's parameters aren't known.
+ */
+function argumentParameterType(
+    document: TextDocument,
+    site: ArgumentSite,
+): string | undefined {
+    const parameters = site.macro.info?.parsedArguments;
+    if (parameters === undefined) return undefined;
+    const args: Arg[] = [];
+    for (const token of site.earlierArguments) {
+        const arg = argumentTokenToT3LTArg(token, document);
+        if (arg !== undefined) args.push(arg);
+    }
+    // A string stands in for the argument being typed
+    const position = document.positionAt(site.path.start);
+    args.push({
+        type: ArgType.String,
+        text: "",
+        range: Range.create(position, position),
+    });
+    return parameters.validate(args).info.argFormatTypes[args.length - 1];
+}
+
+/**
+ * Generate completions for passage names.
+ *
+ * @param document Document in which to generate the completions.
+ * @param start Offset where the text the completions replace starts.
+ * @param end Offset where that text ends.
+ * @param index Project index.
+ * @param toInsertText Converts a passage name to the text to insert.
+ * @returns Completions.
+ */
+function generatePassageNameCompletions(
+    document: TextDocument,
+    start: number,
+    end: number,
+    index: ProjectIndex,
+    toInsertText: (name: string) => string,
+): GeneratedCompletions {
+    const editRange = Range.create(
+        document.positionAt(start),
+        document.positionAt(end),
+    );
+    return {
+        candidates: index.getPassageNames().map((name) => {
+            const candidate: CompletionCandidate = {
+                label: name,
+                kind: CompletionItemKind.Class,
+            };
+            const newText = toInsertText(name);
+            if (newText !== name) {
+                candidate.textEdit = TextEdit.replace(editRange, newText);
+                // Editors filter by the text in the edit range
+                candidate.filterText = newText;
+            }
+            return candidate;
+        }),
+        editRange,
+    };
+}
+
+// Words SugarCube reads as something other than a passage name
+const nonPassageBarewords = new Set([
+    "null",
+    "undefined",
+    "true",
+    "false",
+    "NaN",
+    "Infinity",
+]);
+
+/**
+ * Escape text to go inside a quoted string.
+ *
+ * @param text Text to escape.
+ * @param quote The string's quote character.
+ * @returns The escaped text.
+ */
+function escapeStringText(text: string, quote: string): string {
+    return text.replace(/\\/g, "\\\\").replaceAll(quote, `\\${quote}`);
+}
+
+/**
+ * Convert a passage name to a macro argument that SugarCube reads as that
+ * name.
+ *
+ * @param name Passage name.
+ * @returns The argument text.
+ */
+function passageNameArgument(name: string): string {
+    // Return the name as a bareword if it's a plain word, or else a string.
+    return /^[A-Za-z][\w-]*$/.test(name) && !nonPassageBarewords.has(name)
+        ? name
+        : `"${escapeStringText(name, '"')}"`;
+}
+
+/**
+ * Could the argument at a position be a bareword passage name?
+ *
+ * @param site The position's argument site.
+ * @returns True if the argument could be a bareword passage name.
+ */
+function couldBePassageBareword(site: ArgumentSite): boolean {
+    const token = site.currentArgument;
+    if (site.in !== "expression") return false;
+    // It could be if it's a new argument...
+    if (token === undefined) return true;
+    // ...or a bareword that isn't a variable or other path.
+    return (
+        token.type === MacroParse.Item.Bareword &&
+        !isSigil(token.text[0]) &&
+        !token.text.includes(".")
+    );
+}
+
+/**
+ * Generate passage name completions for a macro argument that takes a
+ * passage.
+ *
+ * @param document Document in which to generate the completions.
+ * @param site The position's argument site.
+ * @param index Project index.
+ * @returns Completions, or null if the argument isn't a quoted string or a
+ * bareword that could be a passage name.
+ */
+function generatePassageArgumentCompletions(
+    document: TextDocument,
+    site: ArgumentSite,
+    index: ProjectIndex,
+): GeneratedCompletions | null {
+    const token = site.currentArgument;
+    const cursor = site.path.start + site.path.text.length;
+    const quote = token?.text[0];
+    if (quote !== '"' && quote !== "'") {
+        if (!couldBePassageBareword(site)) return null;
+        return generatePassageNameCompletions(
+            document,
+            token?.at ?? cursor,
+            cursor,
+            index,
+            passageNameArgument,
+        );
+    }
+    if (token === undefined) return null;
+
+    return generatePassageNameCompletions(
+        document,
+        token.at + 1,
+        delimitedTextEnd(document.getText(), cursor, quote, true),
+        index,
+        (name) => escapeStringText(name, quote),
+    );
+}
+
+/**
+ * Find the end of a delimited value's text such as a string's.
+ *
+ * @param text Text containing the value.
+ * @param cursor Position in the value.
+ * @param closer The value's closing delimiter, such as a quote or `]`.
+ * @param hasEscapes Whether a backslash escapes the next character.
+ * @returns Offset of the closing delimiter, or the position if there isn't one.
+ */
+function delimitedTextEnd(
+    text: string,
+    cursor: number,
+    closer: string,
+    hasEscapes: boolean,
+): number {
+    // Return its closing delimiter on the same line, or else the position.
+    for (let i = cursor; i < text.length && !/[\r\n]/.test(text[i]); ++i) {
+        if (hasEscapes && text[i] === "\\") ++i;
+        else if (text[i] === closer) return i;
+    }
+    return cursor;
+}
+
+// An HTML tag up to the position in its `data-passage` attribute's value
+const dataPassageValueRegex =
+    /^<[A-Za-z][^>]*?\sdata-passage\s*=\s*(?:"([^"]*)|'([^']*))$/;
+
+/**
+ * Generate passage name completions in a `data-passage` attribute's value.
+ *
+ * @param document Document in which to generate the completions.
+ * @param cursor Offset of the completion position.
+ * @param index Project index.
+ * @returns Completions, or null if the position isn't in such a value.
+ */
+function generateDataPassageCompletions(
+    document: TextDocument,
+    cursor: number,
+    index: ProjectIndex,
+): GeneratedCompletions | null {
+    const text = document.getText();
+    const tagStart = text.lastIndexOf("<", cursor - 1);
+    if (tagStart === -1) return null;
+    const m = dataPassageValueRegex.exec(text.slice(tagStart, cursor));
+    if (m === null) return null;
+    const [quote, entity] =
+        m[1] !== undefined ? ['"', "&quot;"] : ["'", "&#39;"];
+    const value = m[1] ?? m[2];
+    return generatePassageNameCompletions(
+        document,
+        cursor - value.length,
+        delimitedTextEnd(text, cursor, quote, false),
+        index,
+        (name) => name.replaceAll(quote, entity),
+    );
+}
+
+// Image markup up to the position in its link (`[img[source][link]]`)
+const imageLinkRegex = /\[[<>]?img\[[^\]\r\n]*\]\[([^\]\r\n]*)$/i;
+
+/**
+ * Generate passage name completions in image markup's link.
+ *
+ * @param document Document in which to generate the completions.
+ * @param cursor Offset of the completion position.
+ * @param index Project index.
+ * @returns Completions, or null if the position isn't in an image's link.
+ */
+function generateImageLinkCompletions(
+    document: TextDocument,
+    cursor: number,
+    index: ProjectIndex,
+): GeneratedCompletions | null {
+    const text = document.getText();
+    const lineStart = document.offsetAt(
+        Position.create(document.positionAt(cursor).line, 0),
+    );
+    const m = imageLinkRegex.exec(text.slice(lineStart, cursor));
+    if (m === null) return null;
+    return generatePassageNameCompletions(
+        document,
+        cursor - m[1].length,
+        delimitedTextEnd(text, cursor, "]", false),
+        index,
+        (name) => name,
+    );
+}
+
+/**
+ * Generate completions in passage markup.
+ *
+ * @param document Document in which to generate the completions.
+ * @param site The path and widget at the completion position.
+ * @param index Project index.
+ * @returns Completions, or null if there are none.
+ */
+function generateMarkupCompletions(
+    document: TextDocument,
+    site: PathSite,
+    index: ProjectIndex,
+): GeneratedCompletions | null {
+    const cursor = site.path.start + site.path.text.length;
+    return (
+        generateDataPassageCompletions(document, cursor, index) ??
+        generateImageLinkCompletions(document, cursor, index) ??
+        generateSigilPathCompletions(document, site, index)
+    );
+}
+
+/**
+ * Generate completions for a macro argument.
+ *
+ * @param document Document in which to generate the completions.
+ * @param site The position's argument site.
+ * @param widget Kind of the innermost widget around the position, if any.
+ * @param index Project index.
+ * @returns Completions, or null if there are none.
+ */
+function generateArgumentCompletions(
+    document: TextDocument,
+    site: ArgumentSite,
+    widget: CompletionContext["widget"],
+    index: ProjectIndex,
+): GeneratedCompletions | null {
+    // Image markup that's still open, as in `<<link [img[x.png][Ne`
+    if (site.currentArgument?.text.startsWith("[")) {
+        const imageLink = generateImageLinkCompletions(
+            document,
+            site.path.start + site.path.text.length,
+            index,
+        );
+        if (imageLink !== null) return imageLink;
+    }
+    if (argumentParameterType(document, site) === "passage") {
+        const passages = generatePassageArgumentCompletions(
+            document,
+            site,
+            index,
+        );
+        if (passages !== null) return passages;
+    }
+    // A string or comment gets no APIs
+    const pathSite: PathSite = { path: site.path, widget };
+    return site.in === "expression"
+        ? generatePathCompletions(document, pathSite, index)
+        : generateSigilPathCompletions(document, pathSite, index);
+}
+
 /**
  * Generate SugarCube completions.
  *
@@ -666,7 +982,7 @@ export function generateCompletions(
     let generated: GeneratedCompletions | null = null;
     switch (site.kind) {
         case "markup":
-            generated = generateSigilPathCompletions(
+            generated = generateMarkupCompletions(
                 document,
                 pathSite(site.path),
                 index,
@@ -695,19 +1011,12 @@ export function generateCompletions(
             generated = generateMacroContainerCloseCompletions(site.macro);
             break;
         case "argument":
-            // A string or comment gets no APIs
-            generated =
-                site.in === "expression"
-                    ? generatePathCompletions(
-                          document,
-                          pathSite(site.path),
-                          index,
-                      )
-                    : generateSigilPathCompletions(
-                          document,
-                          pathSite(site.path),
-                          index,
-                      );
+            generated = generateArgumentCompletions(
+                document,
+                site,
+                widget,
+                index,
+            );
             break;
         case "header":
         case "script":
