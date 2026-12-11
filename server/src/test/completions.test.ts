@@ -1509,7 +1509,7 @@ describe("Completions", () => {
             "to",
         ];
         const unaryOperators = ["def", "ndef", "not"];
-        // The keywords that complete at the `|` in sorted order &
+        // The keywords that complete at the last `|` in sorted order, &
         // whether other completions follow them
         for (const [text, keywords, othersFollow] of [
             // Macro keyword arguments
@@ -1542,15 +1542,32 @@ describe("Completions", () => {
             ["<<set t|", [], true],
             ["<<if $gold.t|", [], false],
             ["<<goto $gold t|", [], true],
+            // TwineScript operators in markup: link setters and data-setter
+            // values are setters, and attribute directives are expressions
+            ["[[go|Next][$x t|]]", ["to"], true],
+            ["[[go|Next][n|]]", [], false],
+            [
+                '<a data-passage="Next" data-setter="$x to 1, |">go</a>',
+                [],
+                true,
+            ],
+            [
+                '<a data-passage="Next" data-setter="$x to n|">go</a>',
+                ["ndef", "not"],
+                false,
+            ],
+            ['<span @title="$x |">x</span>', binaryOperators, true],
+            ['<span @title="n|">x</span>', ["ndef", "not"], false],
+            ["<span @title=\"'a |'\">x</span>", [], false],
         ] as const) {
             it(`should suggest the keywords ${JSON.stringify(keywords)} at ${JSON.stringify(text)}`, async () => {
                 const fullText = `:: P\n${text}`;
-                const offset = fullText.indexOf("|");
+                const offset = fullText.lastIndexOf("|");
                 const doc = TextDocument.create(
                     "fake-uri",
                     "",
                     0,
-                    fullText.replace("|", ""),
+                    fullText.slice(0, offset) + fullText.slice(offset + 1),
                 );
 
                 const results = await completeInSugarCube(

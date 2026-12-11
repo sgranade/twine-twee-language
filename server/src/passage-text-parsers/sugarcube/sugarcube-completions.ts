@@ -14,7 +14,7 @@ import { EmbeddedDocument } from "../../embedded-languages";
 import { LexedToken, tokenize } from "../../js-tokenize";
 import { ProjectIndex, References } from "../../project-index";
 import { isVersionAtLeast } from "../../utilities";
-import { MacroInfo, MacroParent } from "./macros";
+import { MacroInfo, MacroParent, TwineScriptKind } from "./macros";
 import {
     apiIntroducedIn,
     apiKinds,
@@ -676,6 +676,7 @@ function generateSigilPathCompletions(
 }
 
 type ArgumentSite = Extract<CompletionSite, { kind: "argument" }>;
+type TwineScriptSite = Extract<CompletionSite, { kind: "twinescript" }>;
 
 /**
  * Convert the arguments before the one a position is in to T3LT arguments.
@@ -1022,27 +1023,23 @@ function operandGoesAfter(
 }
 
 /**
- * Get the TwineScript operators that can go at an argument's position.
+ * Get the TwineScript operators that can go at a path in TwineScript.
  *
- * @param document Document containing the macro.
- * @param site The position's argument site.
+ * @param twineScriptBefore The TwineScript before the path.
+ * @param pathText The path's text: the word being typed.
+ * @param kind Kind of TwineScript.
+ * @param hasRange True if `<<for>>`'s `range` can come before the path.
  * @returns The operators that start with the word being typed.
  */
 function twineScriptOperatorsAt(
-    document: TextDocument,
-    site: ArgumentSite,
+    twineScriptBefore: string,
+    pathText: string,
+    kind: TwineScriptKind,
+    hasRange: boolean,
 ): string[] {
-    const { macro, path } = site;
-    const kind = macro.info?.twineScriptArguments;
-    if (kind === undefined || site.in !== "expression") return [];
-    if (!/^[A-Za-z]*$/.test(path.text)) return [];
-    // The macro's text from after its `<<` and name to the path as JS,
-    // so that e.g. TwineScript's `to` is `=`
-    const before = desugar(
-        document
-            .getText()
-            .slice(macro.start + 2 + macro.name.length, path.start),
-    ).desugared;
+    if (!/^[A-Za-z]*$/.test(pathText)) return [];
+    // As JavaScript so that e.g. TwineScript's `to` is `=`
+    const before = desugar(twineScriptBefore).desugared;
     const { tokens, complete } = tokenize(before);
     // A lexing fault, such as an unterminated string, hides what comes next
     if (!complete) return [];
@@ -1064,7 +1061,7 @@ function twineScriptOperatorsAt(
             depth = Math.max(0, depth - 1);
     }
     const last = tokens.at(-1);
-    // A setter macro's assignments start its arguments and follow a `,` or
+    // A setter's assignments start it, and follow a `,` or
     // `;` outside brackets. `not` and the like make no sense there.
     const startsAssignment =
         kind === "setter" &&
@@ -1075,13 +1072,59 @@ function twineScriptOperatorsAt(
     if (startsAssignment) return [];
     else if (
         last === undefined ||
-        operandGoesAfter(tokens, tokens.length - 1, macro.name === "for")
+        operandGoesAfter(tokens, tokens.length - 1, hasRange)
     )
         operators = unaryTwineScriptOperators;
     // Whitespace or a comment separates a binary operator from its operand
     else if (last.end < before.length) operators = binaryTwineScriptOperators;
     else return [];
-    return operators.filter((op) => op.startsWith(path.text));
+    return operators.filter((op) => op.startsWith(pathText));
+}
+
+/**
+ * Get the TwineScript operators that can go at an argument's position.
+ *
+ * @param document Document containing the macro.
+ * @param site The position's argument site.
+ * @returns The operators that start with the word being typed.
+ */
+function argumentOperatorsAt(
+    document: TextDocument,
+    site: ArgumentSite,
+): string[] {
+    const { macro, path } = site;
+    const kind = macro.info?.twineScriptArguments;
+    if (kind === undefined || site.in !== "expression") return [];
+    return twineScriptOperatorsAt(
+        // The macro's text from after its `<<` and name to the path
+        document
+            .getText()
+            .slice(macro.start + 2 + macro.name.length, path.start),
+        path.text,
+        kind,
+        macro.name === "for",
+    );
+}
+
+/**
+ * Get the TwineScript operators that can go at a position in markup
+ * TwineScript.
+ *
+ * @param document Document containing the TwineScript.
+ * @param site The position's TwineScript site.
+ * @returns The operators that start with the word being typed.
+ */
+function markupOperatorsAt(
+    document: TextDocument,
+    site: TwineScriptSite,
+): string[] {
+    if (site.in !== "expression") return [];
+    return twineScriptOperatorsAt(
+        document.getText().slice(site.start, site.path.start),
+        site.path.text,
+        site.twineScriptKind,
+        false,
+    );
 }
 
 /**
@@ -1154,7 +1197,7 @@ function generateArgumentCompletions(
         site.path,
         [
             ...macroKeywordsAt(document, site),
-            ...twineScriptOperatorsAt(document, site),
+            ...argumentOperatorsAt(document, site),
         ],
         generateArgumentValueCompletions(document, site, widget, index),
     );
@@ -1285,11 +1328,16 @@ export function generateCompletions(
             );
             break;
         case "twinescript":
-            generated = generateTwineScriptPathCompletions(
+            generated = withKeywordsFirst(
                 document,
-                site.in,
-                pathSite(site.path),
-                index,
+                site.path,
+                markupOperatorsAt(document, site),
+                generateTwineScriptPathCompletions(
+                    document,
+                    site.in,
+                    pathSite(site.path),
+                    index,
+                ),
             );
             break;
         case "script":

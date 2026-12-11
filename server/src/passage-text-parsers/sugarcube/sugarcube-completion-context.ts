@@ -7,7 +7,7 @@ import {
     sc2MacroBodyPieces,
     unescapeHeaderText,
 } from "@tt3/shared";
-import { MacroInfo } from "./macros";
+import { MacroInfo, TwineScriptKind } from "./macros";
 import { splitWidgetArguments } from "./macros/miscellaneous";
 import {
     ArgumentToken,
@@ -128,6 +128,8 @@ export type CompletionSite =
      */
     | {
           kind: "twinescript";
+          twineScriptKind: TwineScriptKind;
+          start: number;
           in: "expression" | "string" | "comment";
           path: Path;
       };
@@ -497,10 +499,11 @@ function linkSetterStartAt(erased: string, at: number): number | undefined {
 }
 
 // An HTML tag up to the position in the value of an attribute SugarCube
-// evaluates as TwineScript. Group 1 is the value up to the position.
+// evaluates as TwineScript. Group 1 is set for a `datta-setter` attribute,
+// and group 2, 3, or 4 is the value up to the position.
 const twineScriptAttributeValueRegex = new RegExp(
     `^<[a-z][^\\s/>]*(?:\\s+${htmlAttrName}(?:\\s*=\\s*${htmlAttrValue})?)*` +
-        `\\s+(?:data-setter|(?:@|sc-eval:)${htmlAttrName})\\s*=\\s*` +
+        `\\s+(?:(data-setter)|(?:@|sc-eval:)${htmlAttrName})\\s*=\\s*` +
         `(?:"([^"]*)|'([^']*)|([^\\s"'=<>\`]*))$`,
     "i", // The browser lowercases attribute names so we don't care about case
 );
@@ -511,13 +514,13 @@ const twineScriptAttributeValueRegex = new RegExp(
  *
  * @param erased Passage text with unparsed text erased.
  * @param at Position in the passage text.
- * @returns Offset in the passage text of the value's start, or undefined
- * if the position isn't in such a value.
+ * @returns Offset in the passage text of the value's start and the value's
+ * kind of TwineScript, or undefined if the position isn't in such a value.
  */
 function twineScriptAttributeStartAt(
     erased: string,
     at: number,
-): number | undefined {
+): { start: number; twineScriptKind: TwineScriptKind } | undefined {
     // A tag starts at a `<` followed by its name, so a `<` operator in a
     // value (`1 < 2`) doesn't
     for (
@@ -529,7 +532,11 @@ function twineScriptAttributeStartAt(
         const m = twineScriptAttributeValueRegex.exec(
             erased.slice(tagStart, at),
         );
-        return m === null ? undefined : at - (m[1] ?? m[2] ?? m[3]).length;
+        if (m === null) return undefined;
+        return {
+            start: at - (m[2] ?? m[3] ?? m[4]).length,
+            twineScriptKind: m[1] === undefined ? "expression" : "setter",
+        };
     }
     return undefined;
 }
@@ -551,14 +558,19 @@ function markupTwineScriptSiteAt(
     offset: number,
 ): CompletionSite | undefined {
     const at = offset - passageOffset;
-    const start =
-        linkSetterStartAt(erased, at) ??
-        twineScriptAttributeStartAt(erased, at);
-    if (start === undefined) return undefined;
+    const setterStart = linkSetterStartAt(erased, at);
+    const twineScript =
+        setterStart === undefined
+            ? twineScriptAttributeStartAt(erased, at)
+            : { start: setterStart, twineScriptKind: "setter" as const };
+    if (twineScript === undefined) return undefined;
+    const start = passageOffset + twineScript.start;
     return {
         kind: "twinescript",
-        in: lexicalSpotAtEnd(text.slice(passageOffset + start, offset)),
-        path: pathEndingAt(text, offset, passageOffset + start),
+        twineScriptKind: twineScript.twineScriptKind,
+        start,
+        in: lexicalSpotAtEnd(text.slice(start, offset)),
+        path: pathEndingAt(text, offset, start),
     };
 }
 
