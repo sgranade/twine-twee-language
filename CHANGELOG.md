@@ -42,6 +42,7 @@ Four big changes:
     - Closing macros only after `<</`.
     - Passage names in macro arguments and attributes.
     - Keywords in macro arguments and TwineScript.
+    - Templates.
     - Widget special variables (`$args` (before 2.36.0), and `_args` and `_contents` (after 2.36.0)).
 - Chapbook: Story variables and properties in script passages and `[JavaScript]` modifier blocks are now properly indexed, including those set in calls to `engine.state.set()`.
 - Chapbook: Warns if an insert, var section, or `[Javascript]` block uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since Chapbook doesn't expose those variables.

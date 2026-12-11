@@ -26,6 +26,9 @@ import * as uut from "../../../passage-text-parsers/sugarcube";
 /**
  * Completions at the `|` in a passage w/SugarCube's macros.
  *
+ * Another file sets `$x`, `$gold`, `$player.name`, `_tmpOther`, and
+ * `setup.difficulty`, and adds the templates `yolo` and `yodel`.
+ *
  * @param textWithCursor Document text with `|` at the cursor. A `:: Passage`
  * header goes before it unless it starts with `::`.
  * @param formatVersion SugarCube version.
@@ -57,7 +60,8 @@ function completionListAt(
         `:: StoryData\n${storyData}\n\n` +
             ":: StoryInit\n<<set $x to 1>><<set $gold to 0>>" +
             '<<set $player to {}>><<set $player.name to "Pat">>\n\n' +
-            ":: Other\n<<set _tmpOther to 1>><<set setup.difficulty to 1>>\n",
+            ":: Other\n<<set _tmpOther to 1>><<set setup.difficulty to 1>>\n\n" +
+            ':: Templates [script]\nTemplate.add(["yolo", "yodel"], "YO");\n',
     );
     const index = new Index();
     updateProjectIndex(story, ParseLevel.Full, index);
@@ -348,11 +352,20 @@ describe("SugarCube Completions", () => {
             ['<<widget "w">><<= State.variables.ar|', ["args"], "2.35.0"],
             ['<<widget "w">><<= $ar|', ["$args"], undefined],
             ['<<widget "w">><<= _ar|', ["_args"], undefined],
+            // Templates, from 2.29.0
+            ["?yo|", ["yolo", "yodel"]],
+            // The client filters them
+            ["?yol|", ["yolo", "yodel"]],
+            ["Really?|", ["yolo", "yodel"]],
+            ["?yo|", [], "2.28.0"],
+            ["?yo|", ["yolo", "yodel"], undefined],
+            ["[[?yo|", []],
+            ["/* ?yo| */", []],
         ] as const) {
             const [text, labels] = row;
             const version = row.length === 3 ? row[2] : "2.37.3";
             it(`should suggest ${labels.join(", ") || "nothing"} at ${JSON.stringify(text)} in ${version ?? "an unknown version"}`, () => {
-                expect(completionLabelsAt(text, version)).to.have.members(
+                expect(completionLabelsAt(text, version) ?? []).to.have.members(
                     labels,
                 );
             });
@@ -363,6 +376,8 @@ describe("SugarCube Completions", () => {
         for (const row of [
             ["$go|", "$gold", "Variable", "$gold"],
             ["$player.na|", "name", "Property", "$player.name"],
+            ["Say ?yo|l there", "yolo", "Constant", "Say ?yolo there"],
+            ["?yo|-ho", "yolo", "Constant", "?yolo"],
             [
                 "<<= State.variables.go|",
                 "gold",

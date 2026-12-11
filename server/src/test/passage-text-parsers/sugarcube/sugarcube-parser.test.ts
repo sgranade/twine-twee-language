@@ -4900,6 +4900,111 @@ describe("SugarCube Parser", () => {
         }
     });
 
+    describe("templates", () => {
+        // Template symbols as [definition or reference, name, located
+        // text] from parsing a passage after a header line
+        const templates = (
+            passage: string,
+            {
+                formatVersion,
+                isScript = false,
+            }: { formatVersion?: string; isScript?: boolean } = {},
+        ) => {
+            const header = ":: Passage\n";
+            const callbacks = new MockCallbacks();
+            const content = header + passage;
+            const state = buildParsingState({
+                uri: "fake-uri",
+                content,
+                callbacks,
+            });
+            if (formatVersion !== undefined) {
+                state.storyFormat = { format: "SugarCube", formatVersion };
+            }
+            if (isScript) {
+                state.currentPassage = buildPassage({
+                    label: "Passage",
+                    isScript: true,
+                });
+            }
+            const parser = uut.getSugarCubeParser(undefined);
+            parser?.parsePassageText(passage, header.length, state);
+            const located = (symbols: ProjSymbol[], role: string): string[][] =>
+                symbols
+                    .filter((s) => s.kind === OSugarCubeSymbolKind.Template)
+                    .map((s) => [
+                        role,
+                        s.contents,
+                        state.textDocument.getText(s.location.range),
+                    ]);
+            return [
+                ...located(callbacks.definitions, "def"),
+                ...located(callbacks.references, "ref"),
+            ];
+        };
+
+        // Each row is [passage, templates] at SugarCube 2.37.3, or else
+        // [passage, templates, version], where an undefined version is
+        // unknown
+        for (const row of [
+            ["Say ?yolo!", [["ref", "yolo", "yolo"]]],
+            ["Really?Yes", [["ref", "Yes", "Yes"]]],
+            [
+                "?a-b ?c_d ?9x ?",
+                [
+                    ["ref", "a-b", "a-b"],
+                    ["ref", "c_d", "c_d"],
+                ],
+            ],
+            ["?yolo", [], "2.28.0"],
+            ["?yolo", [["ref", "yolo", "yolo"]], "2.29.0"],
+            ["?yolo", [["ref", "yolo", "yolo"]], undefined],
+            ["?yolo", [["ref", "yolo", "yolo"]], "two.twentynine"],
+            ["@@color:red;?yolo@@", [["ref", "yolo", "yolo"]]],
+            // Not markup
+            ["<<set $x to true ?yolo : 1>>", []],
+            ["[[?yolo|P]]", []],
+            ["[[P][$x to $y ?yolo : 1]]", []],
+            ["/* ?yolo */", []],
+            ['<span title="?yolo">x</span>', []],
+            ["http://example.com/?yolo", []],
+            ['<SPAN TITLE="?yolo">x</SPAN>', []],
+            ['<span SC-EVAL:TITLE="$c ?yolo : 1">x</span>', []],
+            ['[[$c ?yolo : "P"]]', []],
+            ["<<script>>x ?yolo : 1<</script>>", []],
+            // Script code
+            [
+                '<<script>>Template.add("yolo", "YOLO"); Template.has("a")<</script>>',
+                [
+                    ["def", "yolo", "yolo"],
+                    ["ref", "a", "a"],
+                ],
+            ],
+            [
+                '<<script>>Template.add("yolo", "YOLO")<</script>>',
+                [["def", "yolo", "yolo"]],
+                "2.28.0",
+            ],
+        ] as const) {
+            const [passage, expected] = row;
+            const formatVersion = row.length === 3 ? row[2] : "2.37.3";
+            it(`should find templates ${JSON.stringify(expected)} in ${JSON.stringify(passage)} at ${formatVersion ?? "an unknown version"}`, () => {
+                expect(templates(passage, { formatVersion })).to.eql(expected);
+            });
+        }
+
+        it("should define templates in a script passage", () => {
+            expect(
+                templates('Template.add(["a", "b"], "X");', {
+                    isScript: true,
+                }),
+            ).to.eql([
+                ["def", "a", "a"],
+                ["def", "b", "b"],
+            ]);
+        });
+    });
+
     describe("block comments", () => {
         it("should produce semantic tokens for a /* */ block comment", () => {
             const header = ":: Passage\n";

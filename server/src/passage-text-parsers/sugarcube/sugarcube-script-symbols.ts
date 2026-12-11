@@ -41,6 +41,7 @@ import {
     sugarCubeExports,
     sugarCubeGlobal,
 } from "./sugarcube-api";
+import { isTemplateName } from "./sugarcube-templates";
 
 type Sigil = "$" | "_";
 
@@ -72,6 +73,15 @@ const settingMethods: ReadonlyMap<string, SettingUse> = new Map([
     ["addValue", "define"],
     ["setValue", "set"],
     ["getValue", "read"],
+]);
+
+// How a `Template` method uses the template names its first argument gives
+type TemplateUse = "template-definition" | "template-reference";
+const templateMethods: ReadonlyMap<string, TemplateUse> = new Map([
+    ["add", "template-definition"],
+    ["delete", "template-reference"],
+    ["get", "template-reference"],
+    ["has", "template-reference"],
 ]);
 
 type RootTracer = ReturnType<typeof createRootTracer>;
@@ -279,6 +289,30 @@ function createRootTracer(
         return { use: settingMethods.get(call.method)!, key: call.key };
     };
 
+    // Template names a `Template` call names w/literals and how it uses
+    // them.
+    const templateCall = (
+        node: acorn.CallExpression,
+    ): { use: TemplateUse; names: StaticName[] } | undefined => {
+        if (node.callee.type !== "MemberExpression") return undefined;
+        const use = templateMethods.get(memberName(node.callee)?.name ?? "");
+        if (!use || !isSugarCubeGlobal(node.callee.object, "Template"))
+            return undefined;
+        const arg = node.arguments[0];
+        // Only `add` takes an array of names
+        const elements =
+            arg?.type === "ArrayExpression" && use === "template-definition"
+                ? arg.elements
+                : [arg];
+        const names = elements
+            .map((e) => (e ? staticKeyName(e, true) : undefined))
+            .filter(
+                (name): name is StaticName =>
+                    name !== undefined && isTemplateName(name.name),
+            );
+        return { use, names };
+    };
+
     // `State.getVar`/`setVar` call with a literal key, if the node is one
     const stateVarCall = (
         node: acorn.CallExpression,
@@ -302,6 +336,7 @@ function createRootTracer(
         storyDataObjectOf,
         settingCall,
         stateVarCall,
+        templateCall,
         staticKeyName,
         memberName,
         objectAssignCall,
@@ -716,9 +751,11 @@ export function createSugarCubeScriptExtractor({
                     )
                   : [];
         return {
-            variables: [...stateRooted.variables, ...scriptLocalNames].sort(
-                (a, b) => a.at - b.at,
-            ),
+            variables: [
+                ...stateRooted.variables,
+                ...scriptLocalNames,
+                ...findTemplateNames(ast, tracer),
+            ].sort((a, b) => a.at - b.at),
             properties: [
                 ...stateRooted.properties,
                 ...extractStoryDataObjectAndAssignedProperties(
@@ -730,6 +767,27 @@ export function createSugarCubeScriptExtractor({
             diagnostics: findScriptDiagnostics(ast, tracer, formatVersion),
         };
     };
+}
+
+/**
+ * Find the template names that `Template` calls give as literals.
+ *
+ * @param ast Parsed code.
+ * @param tracer Root helpers for the code.
+ * @returns Occurrences of the names, w/a template role.
+ */
+function findTemplateNames(
+    ast: acorn.Node,
+    { templateCall }: RootTracer,
+): ScriptVariableOccurrence[] {
+    const templates: ScriptVariableOccurrence[] = [];
+    acornWalk.full(ast, (rawNode) => {
+        const node = rawNode as acorn.AnyNode;
+        if (node.type !== "CallExpression") return;
+        const call = templateCall(node);
+        if (call) templates.push(...roleOccurrences(call.names, call.use));
+    });
+    return templates;
 }
 
 /**

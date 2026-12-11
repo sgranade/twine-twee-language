@@ -43,6 +43,11 @@ import {
     isSupported,
 } from "./sugarcube-special-names";
 import {
+    areTemplatesAvailable,
+    bareUrlPattern,
+    templateNamePattern,
+} from "./sugarcube-templates";
+import {
     MacroLocationInfo,
     OSugarCubeSymbolKind,
     SugarCubeParserAPI,
@@ -199,6 +204,40 @@ function parseNakedVariables(
             ),
             state,
             sugarcubeState,
+        );
+    }
+}
+
+// SugarCube's template markup (`?name`), w/the name in group 1, and its bare
+// URLs, which it matches first
+const templateOrUrlRegex = new RegExp(
+    `${bareUrlPattern}|\\?(${templateNamePattern})`,
+    "g",
+);
+
+/**
+ * Parse template markup (`?name`) in passage markup.
+ *
+ * @param passageText Passage text to parse.
+ * @param textIndex Index of the text in the document (zero-based).
+ * @param state Parsing state.
+ */
+function parseTemplates(
+    passageText: string,
+    textIndex: number,
+    state: ParsingState,
+): void {
+    if (!areTemplatesAvailable(state.storyFormat?.formatVersion)) return;
+    for (const m of passageText.matchAll(templateOrUrlRegex)) {
+        const name = m[1];
+        if (name === undefined) continue;
+        state.callbacks.onSymbolReference(
+            createSymbolFor(
+                name,
+                textIndex + m.index + 1,
+                OSugarCubeSymbolKind.Template,
+                state.textDocument,
+            ),
         );
     }
 }
@@ -1551,6 +1590,8 @@ export function parsePassageText(
         parseCustomStyles(passageText, textIndex, state, sugarcubeState);
 
         parseNakedVariables(passageText, textIndex, state, sugarcubeState);
+
+        parseTemplates(passageText, textIndex, state);
     }
 
     // Submit semantic tokens in document order

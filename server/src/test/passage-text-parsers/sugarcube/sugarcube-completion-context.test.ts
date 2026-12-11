@@ -16,9 +16,13 @@ const header = ":: Passage\n";
  *
  * @param textWithCursor Passage text with `|` at the cursor. Text that
  * starts with `::` brings its own header.
+ * @param formatVersion The project's SugarCube version, if known.
  * @returns A one-line summary of the cursor's site.
  */
-function classify(textWithCursor: string): uut.CompletionContext & {
+function classify(
+    textWithCursor: string,
+    formatVersion?: string,
+): uut.CompletionContext & {
     summary: string;
 } {
     const fullText = textWithCursor.startsWith("::")
@@ -36,6 +40,7 @@ function classify(textWithCursor: string): uut.CompletionContext & {
         doc,
         doc.positionAt(offset),
         allMacros(),
+        formatVersion,
     );
     return {
         ...context,
@@ -60,6 +65,7 @@ function summarize(
         case "markup":
             return `markup ${path(site.path)}`;
         case "macro-name":
+        case "template-name":
             return `${site.kind} ${site.nameStart - base}-${site.nameEnd - base}`;
         case "macro-close-name":
             return (
@@ -83,7 +89,9 @@ function summarize(
 }
 
 describe("SugarCube Completion Context", () => {
-    for (const [text, summary] of [
+    // Each row is [text, summary] (unknown story version)
+    // or [text, summary, version]
+    for (const row of [
         // Markup
         ["It's a $_v|", 'markup "$_v"@7'],
         ["Plain wor|d", 'markup "wor|d"@6'],
@@ -193,9 +201,38 @@ describe("SugarCube Completion Context", () => {
         ["<style><<se|</style>", 'markup "se"@9'],
         ["<!-- <<se| -->", 'markup "se"@7'],
         ["/* $fo| */", 'markup "$fo"@3'],
+        // Template names, from 2.29.0
+        ["?yo|", "template-name 1-3"],
+        ["Really?|", "template-name 7-7"],
+        ["?yo|lo-x there", "template-name 1-7"],
+        ["?yo|", "template-name 1-3", "2.29.0"],
+        ["?yo|", 'markup "yo"@1', "2.28.0"],
+        ["?9|", 'markup "9"@1'],
+        ["? yo|", 'markup "yo"@2'],
+        ["[[?yo|", 'markup "yo"@3'],
+        ["[[?yo|->P]]", 'markup "yo"@3'],
+        ["[[P]] ?yo|", "template-name 7-9"],
+        ["/* ?yo| */", 'markup "yo"@4'],
+        ["http://example.com/?yo|", 'markup "yo"@20'],
+        ['<span title="?yo|">', 'markup "yo"@14'],
+        ['<a href="page.html?yo|', 'markup "yo"@19'],
+        ['<span title="x">?yo|', "template-name 17-19"],
+        ["a < b ?yo|", "template-name 7-9"],
+        ["If a <b then\n?yo|", "template-name 14-16"],
+        ['<span title="x\n?yo|">', 'markup "yo"@16'],
+        ['<SPAN TITLE="?yo|">', 'markup "yo"@14'],
+        ['<span DATA-SETTER="$x to ?yo|">', 'twinescript expression "yo"@26'],
+        ["[[$a ?yo|", 'markup "yo"@6'],
+        [
+            "<<set $x to true ?yo|",
+            'argument expression set #3 [$x,to,true] "yo"@18',
+        ],
+        ["[[P][$x to $y ?yo|]]", 'twinescript expression "yo"@15'],
     ] as const) {
-        it(`should classify ${JSON.stringify(text)} as ${summary}`, () => {
-            expect(classify(text).summary).to.equal(summary);
+        const [text, summary] = row;
+        const version = row.length === 3 ? row[2] : undefined;
+        it(`should classify ${JSON.stringify(text)} as ${summary}${version ? ` at ${version}` : ""}`, () => {
+            expect(classify(text, version).summary).to.equal(summary);
         });
     }
 

@@ -59,12 +59,18 @@ const typeofToSemantic: Record<string, TokenType> = {
  * - `global-export`: a name written as `window.<name>` or `globalThis.<name>`,
  *   which makes it an actual factual global.
  * - `unbound-name`: a bare name nothing binds where it's used.
+ * - `template-definition`: a SugarCube template name a `Template.add` call
+ *   defines.
+ * - `template-reference`: a SugarCube template name another `Template` method
+ *   is passed.
  */
 export type ScriptOccurrenceRole =
     | "conditional-reference"
     | "root-declaration"
     | "global-export"
-    | "unbound-name";
+    | "unbound-name"
+    | "template-definition"
+    | "template-reference";
 
 /**
  * Label for a parsed javascript variable.

@@ -1,9 +1,15 @@
 import "mocha";
 import { expect } from "chai";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import { DiagnosticTag, WorkspaceEdit } from "vscode-languageserver";
+import {
+    DiagnosticTag,
+    MarkupContent,
+    ResponseError,
+    WorkspaceEdit,
+} from "vscode-languageserver";
 
 import { getDefinitionAt } from "../definition";
+import { generateHover } from "../hover";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
 import { ParseLevel } from "../parser-types";
 import { Index, ScriptFileRole } from "../project-index";
@@ -1167,6 +1173,103 @@ describe(".js File Story Variable References", () => {
                     TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
                 ).to.contain("<<if settings.sound>>");
             });
+        });
+    });
+
+    describe("SugarCube templates across .tw and .js files", () => {
+        const js = 'Template.add("yolo", "YOLO");\nTemplate.has("yolo");\n';
+        const passageText = "Say ?yolo, then ?yolo again.";
+        const options = { formatVersion: "2.37.3" };
+        const atYolo = (doc: TextDocument) =>
+            doc.positionAt(doc.getText().indexOf("?yolo") + 1);
+
+        it("should go from ?yolo in a passage to the name in Template.add's quotes", () => {
+            const { index, tw, script } = build(js, passageText, options);
+
+            const definition = getDefinitionAt(tw, atYolo(tw), index);
+
+            expect(
+                [definition]
+                    .flat()
+                    .filter((d) => d !== undefined)
+                    .map(
+                        (d) =>
+                            `${d.uri}: ${script.getText(d.range)}@${d.range.start.line}:${d.range.start.character}`,
+                    ),
+            ).to.eql(["file:///s.js: yolo@0:14"]);
+        });
+
+        it("should find a template's definition and references in both files", () => {
+            const { index, tw, script } = build(js, passageText, options);
+
+            const refs = getReferencesToSymbolAt(
+                tw.uri,
+                atYolo(tw),
+                index,
+                true,
+            );
+
+            expect(
+                refs
+                    ?.map(
+                        (r) =>
+                            `${r.uri}@${r.range.start.line}:${r.range.start.character}`,
+                    )
+                    .sort(),
+            ).to.eql([
+                "file:///s.js@0:14",
+                "file:///s.js@1:14",
+                "file:///story.tw@4:17",
+                "file:///story.tw@4:5",
+            ]);
+            expect(
+                getReferencesToSymbolAt(
+                    script.uri,
+                    script.positionAt(15),
+                    index,
+                    true,
+                )?.length,
+            ).to.equal(4);
+        });
+
+        it("should rename a template's definition and every ?name", () => {
+            const { index, tw, script } = build(js, passageText, options);
+
+            const edit = generateRenames(
+                tw.uri,
+                atYolo(tw),
+                "hey",
+                index,
+            ) as WorkspaceEdit;
+
+            expect(
+                TextDocument.applyEdits(
+                    script,
+                    edit.changes?.[script.uri] ?? [],
+                ),
+            ).to.equal('Template.add("hey", "YOLO");\nTemplate.has("hey");\n');
+            expect(
+                TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
+            ).to.contain("Say ?hey, then ?hey again.");
+        });
+
+        it("should refuse to rename a template to a name SugarCube rejects", () => {
+            const { index, tw } = build(js, passageText, options);
+
+            const result = generateRenames(tw.uri, atYolo(tw), "9x", index);
+
+            expect(result).to.be.instanceOf(ResponseError);
+            expect((result as ResponseError).message).to.include("9x");
+        });
+
+        it("should name the template when hovering over ?yolo", async () => {
+            const { index, tw } = build(js, passageText, options);
+
+            const hover = await generateHover(tw, atYolo(tw), index);
+
+            expect(
+                (hover?.contents as MarkupContent | undefined)?.value,
+            ).to.include("template `yolo`");
         });
     });
 

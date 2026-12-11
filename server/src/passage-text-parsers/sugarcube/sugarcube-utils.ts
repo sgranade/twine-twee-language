@@ -43,6 +43,20 @@ export function createVariableAndPropertyReferences(
     isSet = false,
 ): void {
     for (const v of jsTokens.variables) {
+        if (
+            v.role === "template-definition" ||
+            v.role === "template-reference"
+        ) {
+            const template = {
+                contents: v.contents,
+                location: v.location,
+                kind: OSugarCubeSymbolKind.Template,
+            };
+            if (v.role === "template-definition")
+                state.callbacks.onSymbolDefinition(template);
+            else state.callbacks.onSymbolReference(template);
+            continue;
+        }
         if (v.role !== undefined) {
             const kind = roleKinds[v.role];
             // `output` is a local in a <<script>> macro

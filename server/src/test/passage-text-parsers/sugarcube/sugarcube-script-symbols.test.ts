@@ -54,6 +54,17 @@ function extract(
             !!v.sigilOutsideRange,
         ]),
         props: result.properties.map((p) => [p.prefix, p.contents]),
+        // Templates as [role, name, located text]
+        templates: result.variables
+            .filter((v) => v.role?.startsWith("template-"))
+            .map((v) => [
+                v.role,
+                v.contents,
+                text.slice(
+                    state.textDocument.offsetAt(v.location.range.start),
+                    state.textDocument.offsetAt(v.location.range.end),
+                ),
+            ]),
         // Properties as [prefix, contents, assigned, located text]
         located: result.properties.map((p) => [
             p.prefix,
@@ -391,6 +402,53 @@ describe("SugarCube Script Symbols", () => {
                 ["settings", "audio", true, "audio"],
                 ["settings.audio", "volume", true, "volume"],
             ]);
+        });
+    });
+
+    describe("Template Object", () => {
+        const def = "template-definition";
+        const ref = "template-reference";
+        // Each row is [code, templates as [role, name, located text]]
+        for (const [code, templates] of [
+            ['Template.add("yolo", "YOLO");', [[def, "yolo", "yolo"]]],
+            [
+                'Template.add(["a-b", `c`], f);',
+                [
+                    [def, "a-b", "a-b"],
+                    [def, "c", "c"],
+                ],
+            ],
+            ["Template.add('x', f, 1);", [[def, "x", "x"]]],
+            // SugarCube throws on an invalid name
+            ['Template.add("9lives", "X");', []],
+            ['Template.add(["ok", "no way"], "X");', [[def, "ok", "ok"]]],
+            // Only literal names
+            ['Template.add(name, "X");', []],
+            ['Template.add([name, "y"], "X");', [[def, "y", "y"]]],
+            ['Template.add(`a${b}`, "X");', []],
+            [
+                'Template.has("yolo"); Template.get("a"); Template.delete(`b`);',
+                [
+                    [ref, "yolo", "yolo"],
+                    [ref, "a", "a"],
+                    [ref, "b", "b"],
+                ],
+            ],
+            ['Template.has(["yolo"]);', []],
+            ['Template.size; Template.add; Template.nope("x");', []],
+            ['const Template = {}; Template.add("y", "Y");', []],
+            ['function f(Template) { Template.has("y"); }', []],
+        ] as const) {
+            it(`should find templates ${JSON.stringify(templates)} in ${JSON.stringify(code)}`, () => {
+                expect(extract(code).templates).to.eql(templates);
+            });
+        }
+
+        it("should find templates whatever the format version", () => {
+            expect(
+                extract('Template.add("a", "A");', { formatVersion: "2.28.0" })
+                    .templates,
+            ).to.eql([[def, "a", "a"]]);
         });
     });
 

@@ -18,6 +18,7 @@ import {
 import {
     htmlAttrName,
     htmlAttrValue,
+    htmlTag,
     sc2MacroNamePattern,
 } from "./sc2/sc2-patterns";
 import {
@@ -26,6 +27,11 @@ import {
     resolveMacroName,
     scriptMacroLanguage,
 } from "./sugarcube-macro-walk";
+import {
+    areTemplatesAvailable,
+    bareUrlPattern,
+    templateNamePattern,
+} from "./sugarcube-templates";
 import { MacroLocationInfo } from "./types";
 
 /**
@@ -86,6 +92,11 @@ export type CompletionSite =
     | { kind: "markup"; path: Path }
     /** A macro's name after `<<`, from `nameStart` to the end of the word */
     | { kind: "macro-name"; nameStart: number; nameEnd: number }
+    /**
+     * A template's name after `?` in markup, from `nameStart` to the end of
+     * the name
+     */
+    | { kind: "template-name"; nameStart: number; nameEnd: number }
     /** A closing macro's name after `<</` */
     | {
           kind: "macro-close-name";
@@ -479,6 +490,33 @@ const squareBracketClosings = ["", '"', "'", "`"].flatMap((quote) => [
  * if the position isn't in a link setter.
  */
 function linkSetterStartAt(erased: string, at: number): number | undefined {
+    const held = squareBracketMarkupAt(erased, at);
+    const setter = held?.markup.setter;
+    if (held === undefined || setter === undefined) return undefined;
+    // The setter starts after the last `][` before its text
+    return held.lineStart + held.line.lastIndexOf("][", setter.at) + 2;
+}
+
+/**
+ * Find the square bracket markup (a link or an image) a position is in.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param at Position in the passage text.
+ * @returns The markup, the line up to the position w/the closing that
+ * ends the markup, and the line's offset in the passage text; or undefined
+ * if the position isn't in square bracket markup.
+ */
+function squareBracketMarkupAt(
+    erased: string,
+    at: number,
+):
+    | {
+          markup: ReturnType<typeof parseSquareBracketedMarkup>;
+          line: string;
+          lineStart: number;
+      }
+    | undefined {
+    // The markup up to the position is parsed as if it closed there.
     const lineStart = erased.lastIndexOf("\n", at - 1) + 1;
     const lineText = erased.slice(lineStart, at);
     // The innermost markup that opens before the position holds it
@@ -490,12 +528,88 @@ function linkSetterStartAt(erased: string, at: number): number | undefined {
             if (markup.error !== undefined) continue;
             // Markup that closes before the position doesn't hold it
             if (markup.endPosition !== line.length) break;
-            if (markup.setter === undefined) return undefined;
-            // The setter starts after the last `][` before its text
-            return lineStart + line.lastIndexOf("][", markup.setter.at) + 2;
+            return { markup, line, lineStart };
         }
     }
     return undefined;
+}
+
+// A partial template name (`?yo`) that ends the text
+const partialTemplateNameRegex = new RegExp(`\\?(?:${templateNamePattern})?$`);
+// The rest of a template name after the position
+const templateNameRestRegex = /^[\w-]*/;
+// A bare URL that ends the text, which SugarCube matches before a template
+const urlEndRegex = new RegExp(`${bareUrlPattern}$`);
+// An HTML tag up to the position, which may end in an attribute value's
+// open quote
+const htmlTagPrefixRegex = new RegExp(
+    `^<[a-z][^\\s/>]*(?:\\s+${htmlAttrName}(?:\\s*=\\s*${htmlAttrValue})?)*` +
+        `(?:\\s+${htmlAttrName}\\s*=\\s*(?:"[^"]*|'[^']*))?\\s*$`,
+    "i",
+);
+// A whole HTML tag where the search starts
+const htmlTagAtRegex = new RegExp(htmlTag, "y");
+
+/**
+ * Is a position in an HTML tag? SugarCube doesn't wikify a tag's attribute
+ * values, so they hold no templates.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param at Position in the passage text.
+ * @returns True if the position is in an HTML tag.
+ */
+function isInHtmlTag(erased: string, at: number): boolean {
+    // A tag starts at a `<` followed by its name. The position is in it if the
+    // tag closes after the position, or if the tag is still being typed: it's
+    // unclosed, and starts on the position's line. A stray `<` on an earlier
+    // line (`if a <b then`) isn't a tag, as in SugarCube.
+
+    // A `<` operator (`1 < 2`) doesn't start a tag
+    let tagStart = erased.lastIndexOf("<", at - 1);
+    while (tagStart !== -1 && !/[A-Za-z]/.test(erased[tagStart + 1] ?? "")) {
+        tagStart = tagStart > 0 ? erased.lastIndexOf("<", tagStart - 1) : -1;
+    }
+    if (tagStart === -1) return false;
+    const prefix = erased.slice(tagStart, at);
+    if (!htmlTagPrefixRegex.test(prefix)) return false;
+    htmlTagAtRegex.lastIndex = tagStart;
+    const tag = htmlTagAtRegex.exec(erased);
+    if (tag !== null) return tagStart + tag[0].length > at;
+    return !prefix.includes("\n");
+}
+
+/**
+ * Get the template-name site of a position in markup, if it's in a `?name`.
+ * Link text, HTML tags and bare URLs hold no templates.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param passageOffset Document offset of the passage text.
+ * @param at Position in the passage text.
+ * @returns The site, or undefined if the position isn't in a template name.
+ */
+function templateNameSiteAt(
+    erased: string,
+    passageOffset: number,
+    at: number,
+): CompletionSite | undefined {
+    const lineStart = erased.lastIndexOf("\n", at - 1) + 1;
+    const lineText = erased.slice(lineStart, at);
+    const m = partialTemplateNameRegex.exec(lineText);
+    if (
+        m === null ||
+        urlEndRegex.test(lineText.slice(0, m.index)) ||
+        isInHtmlTag(erased, at) ||
+        squareBracketMarkupAt(erased, at) !== undefined
+    )
+        return undefined;
+    const nameStart = lineStart + m.index + 1;
+    const nameEnd =
+        at + templateNameRestRegex.exec(erased.slice(at))![0].length;
+    return {
+        kind: "template-name",
+        nameStart: passageOffset + nameStart,
+        nameEnd: passageOffset + nameEnd,
+    };
 }
 
 // An HTML tag up to the position in the value of an attribute SugarCube
@@ -632,12 +746,14 @@ function isScriptPassageHeader(header: string): boolean {
  * @param document Document containing the position.
  * @param position Completion position.
  * @param macros Known macros (`SugarCubeParserAPI.allMacros()`).
+ * @param formatVersion The project's SugarCube version, if known.
  * @returns The position's context.
  */
 export function classifyCompletionContext(
     document: TextDocument,
     position: Position,
     macros: Readonly<Record<string, MacroInfo>>,
+    formatVersion?: string,
 ): CompletionContext {
     const text = document.getText();
     const offset = document.offsetAt(position);
@@ -755,10 +871,13 @@ export function classifyCompletionContext(
             path,
         };
     } else {
-        site = markupTwineScriptSiteAt(text, erased, passage.start, offset) ?? {
-            kind: "markup",
-            path,
-        };
+        site = markupTwineScriptSiteAt(text, erased, passage.start, offset) ??
+            (areTemplatesAvailable(formatVersion)
+                ? templateNameSiteAt(erased, passage.start, at)
+                : undefined) ?? {
+                kind: "markup",
+                path,
+            };
     }
     return { site, ...containers };
 }

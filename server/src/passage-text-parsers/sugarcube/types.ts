@@ -19,6 +19,7 @@ export const OSugarCubeSymbolKind = {
     ScriptRootDeclaration: TwineSymbolKind._end + 7, // Recorded for the script-local declaration check
     GlobalExport: TwineSymbolKind._end + 8, // e.g. `window.<name>` writes in JavaScript
     UnboundName: TwineSymbolKind._end + 9, // Bare name unbound by TwineScript or `<<script>>`
+    Template: TwineSymbolKind._end + 10, // `Template.add` name or `?name` markup
 };
 export type SugarCubeSymbolKind =
     (typeof OSugarCubeSymbolKind)[keyof typeof OSugarCubeSymbolKind];

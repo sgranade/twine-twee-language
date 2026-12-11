@@ -16,6 +16,14 @@ export function generateHover(
     // See if we have any references to a macro. If so, return its
     // description (if it exists) as the hover information.
     const refs = index.getAllReferencesAt(document.uri, position);
+    if (refs?.kind === OSugarCubeSymbolKind.Template) {
+        return {
+            contents: {
+                kind: MarkupKind.Markdown,
+                value: `SugarCube template \`${refs.contents}\``,
+            },
+        };
+    }
     if (refs !== undefined && refs.kind === OSugarCubeSymbolKind.KnownMacro) {
         const macro = api.allMacros()[refs.contents];
         if (macro?.description !== undefined) {
