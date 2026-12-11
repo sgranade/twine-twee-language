@@ -39,9 +39,9 @@ Four big changes:
     - API methods and objects.
     - The `setup` and `settings` objects.
     - Special passage names and tags.
-    - Closing macros only after `<</`.
     - Passage names in macro arguments and attributes.
     - Keywords in macro arguments and TwineScript.
+    - Audio tracks, groups, and playlist IDs.
     - Templates.
     - Widget special variables (`$args` (before 2.36.0), and `_args` and `_contents` (after 2.36.0)).
 - Chapbook: Story variables and properties in script passages and `[JavaScript]` modifier blocks are now properly indexed, including those set in calls to `engine.state.set()`.
@@ -82,6 +82,7 @@ Four big changes:
     - Now includes story variables and properties only assigned to in e.g. `<<set>>` macros.
     - They no longer miss variables like `$_variable` or `_$variable` or properties after an API object's name like `Save.browser`.
     - Member-less API objects now show up in completions, as do properties on the `SugarCube` object.
+    - Only offers closing macros after `<</`.
 
 ## [1.1.5] - 2026 04 12
 

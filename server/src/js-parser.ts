@@ -63,6 +63,10 @@ const typeofToSemantic: Record<string, TokenType> = {
  *   defines.
  * - `template-reference`: a SugarCube template name another `Template` method
  *   is passed.
+ * - `audio-track-definition`, `audio-group-definition`, `playlist-definition`:
+ *   a SugarCube audio ID a `SimpleAudio` collection's `add` call defines.
+ * - `audio-track-reference`, `audio-group-reference`: a SugarCube audio ID in
+ *   a `SimpleAudio.select` selector.
  */
 export type ScriptOccurrenceRole =
     | "conditional-reference"
@@ -70,7 +74,12 @@ export type ScriptOccurrenceRole =
     | "global-export"
     | "unbound-name"
     | "template-definition"
-    | "template-reference";
+    | "template-reference"
+    | "audio-track-definition"
+    | "audio-group-definition"
+    | "playlist-definition"
+    | "audio-track-reference"
+    | "audio-group-reference";
 
 /**
  * Label for a parsed javascript variable.

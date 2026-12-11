@@ -1176,101 +1176,180 @@ describe(".js File Story Variable References", () => {
         });
     });
 
-    describe("SugarCube templates across .tw and .js files", () => {
-        const js = 'Template.add("yolo", "YOLO");\nTemplate.has("yolo");\n';
-        const passageText = "Say ?yolo, then ?yolo again.";
+    describe("SugarCube templates and audio IDs across .tw and .js files", () => {
+        const js =
+            'Template.add("yolo", "YOLO");\nTemplate.has("yolo");\n' +
+            'SimpleAudio.groups.add(":ui", "bgm");\nSimpleAudio.tracks.add("sfx", "s.mp3");\n';
+        const passageText =
+            "Say ?yolo, then ?yolo again. " +
+            '<<cacheaudio "bgm" "a.mp3">><<audio ":ui:not(bgm) bgm sfx" play>><<removeaudiogroup ":ui">>';
         const options = { formatVersion: "2.37.3" };
-        const atYolo = (doc: TextDocument) =>
-            doc.positionAt(doc.getText().indexOf("?yolo") + 1);
+        // Position just inside the first occurrence of some text
+        const at = (doc: TextDocument, text: string) =>
+            doc.positionAt(doc.getText().indexOf(text) + 1);
 
-        it("should go from ?yolo in a passage to the name in Template.add's quotes", () => {
-            const { index, tw, script } = build(js, passageText, options);
+        // Each row is [text in the passage at which to look, definition]
+        for (const [text, expected] of [
+            ["?yolo", "file:///s.js: yolo@0:14"],
+            [":ui:not", "file:///s.js: :ui@2:24"],
+            ['sfx" play', "file:///s.js: sfx@3:24"],
+            ["bgm sfx", "file:///story.tw: bgm@4:43"],
+        ] as const) {
+            it(`should go from ${JSON.stringify(text)} in a passage to ${expected}`, () => {
+                const { index, tw, script } = build(js, passageText, options);
 
-            const definition = getDefinitionAt(tw, atYolo(tw), index);
+                const definition = getDefinitionAt(tw, at(tw, text), index);
 
-            expect(
-                [definition]
-                    .flat()
-                    .filter((d) => d !== undefined)
-                    .map(
-                        (d) =>
-                            `${d.uri}: ${script.getText(d.range)}@${d.range.start.line}:${d.range.start.character}`,
-                    ),
-            ).to.eql(["file:///s.js: yolo@0:14"]);
-        });
+                expect(
+                    [definition]
+                        .flat()
+                        .filter((d) => d !== undefined)
+                        .map(
+                            (d) =>
+                                `${d.uri}: ${(d.uri === script.uri ? script : tw).getText(d.range)}@${d.range.start.line}:${d.range.start.character}`,
+                        ),
+                ).to.eql([expected]);
+            });
+        }
 
-        it("should find a template's definition and references in both files", () => {
-            const { index, tw, script } = build(js, passageText, options);
+        // Each row is [file, text in it at which to look, references]
+        for (const [file, text, expected] of [
+            [
+                "tw",
+                "?yolo",
+                [
+                    "file:///s.js@0:14",
+                    "file:///s.js@1:14",
+                    "file:///story.tw@4:17",
+                    "file:///story.tw@4:5",
+                ],
+            ],
+            [
+                "js",
+                'yolo", "YOLO',
+                [
+                    "file:///s.js@0:14",
+                    "file:///s.js@1:14",
+                    "file:///story.tw@4:17",
+                    "file:///story.tw@4:5",
+                ],
+            ],
+            [
+                "tw",
+                "bgm sfx",
+                [
+                    "file:///story.tw@4:43",
+                    "file:///story.tw@4:74",
+                    "file:///story.tw@4:79",
+                ],
+            ],
+        ] as const) {
+            it(`should find the references from ${JSON.stringify(text)} in the ${file} file`, () => {
+                const { index, tw, script } = build(js, passageText, options);
+                const doc = file === "js" ? script : tw;
 
-            const refs = getReferencesToSymbolAt(
-                tw.uri,
-                atYolo(tw),
-                index,
-                true,
-            );
-
-            expect(
-                refs
-                    ?.map(
-                        (r) =>
-                            `${r.uri}@${r.range.start.line}:${r.range.start.character}`,
-                    )
-                    .sort(),
-            ).to.eql([
-                "file:///s.js@0:14",
-                "file:///s.js@1:14",
-                "file:///story.tw@4:17",
-                "file:///story.tw@4:5",
-            ]);
-            expect(
-                getReferencesToSymbolAt(
-                    script.uri,
-                    script.positionAt(15),
+                const refs = getReferencesToSymbolAt(
+                    doc.uri,
+                    at(doc, text),
                     index,
                     true,
-                )?.length,
-            ).to.equal(4);
-        });
+                );
 
-        it("should rename a template's definition and every ?name", () => {
-            const { index, tw, script } = build(js, passageText, options);
+                expect(
+                    refs
+                        ?.map(
+                            (r) =>
+                                `${r.uri}@${r.range.start.line}:${r.range.start.character}`,
+                        )
+                        .sort(),
+                ).to.eql(expected);
+            });
+        }
 
-            const edit = generateRenames(
-                tw.uri,
-                atYolo(tw),
+        // Each row is [text in the passage at which to rename, new name,
+        // .js file after renaming, text the passage then contains]
+        for (const [text, newName, renamedJs, renamedPassage] of [
+            [
+                "?yolo",
                 "hey",
-                index,
-            ) as WorkspaceEdit;
+                'Template.add("hey", "YOLO");\nTemplate.has("hey");\n',
+                "Say ?hey, then ?hey again.",
+            ],
+            [
+                ":ui:not",
+                ":menu",
+                'SimpleAudio.groups.add(":menu", "bgm");',
+                '<<audio ":menu:not(bgm) bgm sfx" play>><<removeaudiogroup ":menu">>',
+            ],
+            [
+                "bgm sfx",
+                "music",
+                'SimpleAudio.groups.add(":ui", "bgm");',
+                '<<cacheaudio "music" "a.mp3">><<audio ":ui:not(music) music sfx" play>>',
+            ],
+        ] as const) {
+            it(`should rename ${JSON.stringify(text)} to ${newName} in its definition and references`, () => {
+                const { index, tw, script } = build(js, passageText, options);
 
-            expect(
-                TextDocument.applyEdits(
-                    script,
-                    edit.changes?.[script.uri] ?? [],
-                ),
-            ).to.equal('Template.add("hey", "YOLO");\nTemplate.has("hey");\n');
-            expect(
-                TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
-            ).to.contain("Say ?hey, then ?hey again.");
-        });
+                const edit = generateRenames(
+                    tw.uri,
+                    at(tw, text),
+                    newName,
+                    index,
+                ) as WorkspaceEdit;
 
-        it("should refuse to rename a template to a name SugarCube rejects", () => {
-            const { index, tw } = build(js, passageText, options);
+                expect(
+                    TextDocument.applyEdits(
+                        script,
+                        edit.changes?.[script.uri] ?? [],
+                    ),
+                ).to.contain(renamedJs);
+                expect(
+                    TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
+                ).to.contain(renamedPassage);
+            });
+        }
 
-            const result = generateRenames(tw.uri, atYolo(tw), "9x", index);
+        // Each row is [text in the passage at which to rename, a new name
+        // SugarCube rejects]
+        for (const [text, newName] of [
+            ["?yolo", "9x"],
+            [":ui:not", "ui"],
+            [":ui:not", ":all"],
+            ["bgm sfx", "a:b"],
+            ["bgm sfx", "a b"],
+        ] as const) {
+            it(`should refuse to rename ${JSON.stringify(text)} to ${JSON.stringify(newName)}`, () => {
+                const { index, tw } = build(js, passageText, options);
 
-            expect(result).to.be.instanceOf(ResponseError);
-            expect((result as ResponseError).message).to.include("9x");
-        });
+                const result = generateRenames(
+                    tw.uri,
+                    at(tw, text),
+                    newName,
+                    index,
+                );
 
-        it("should name the template when hovering over ?yolo", async () => {
-            const { index, tw } = build(js, passageText, options);
+                expect(result).to.be.instanceOf(ResponseError);
+                expect((result as ResponseError).message).to.include(newName);
+            });
+        }
 
-            const hover = await generateHover(tw, atYolo(tw), index);
+        // Each row is [text in the passage at which to hover, hover text]
+        for (const [text, expected] of [
+            ["?yolo", "template `yolo`"],
+            ["bgm sfx", "audio track `bgm`"],
+            [":ui:not", "audio group `:ui`"],
+        ] as const) {
+            it(`should name ${expected} when hovering over ${JSON.stringify(text)}`, async () => {
+                const { index, tw } = build(js, passageText, options);
 
-            expect(
-                (hover?.contents as MarkupContent | undefined)?.value,
-            ).to.include("template `yolo`");
-        });
+                const hover = await generateHover(tw, at(tw, text), index);
+
+                expect(
+                    (hover?.contents as MarkupContent | undefined)?.value,
+                ).to.include(expected);
+            });
+        }
     });
 
     describe("Chapbook script diagnostics", () => {

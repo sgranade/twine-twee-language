@@ -20,6 +20,9 @@ export const OSugarCubeSymbolKind = {
     GlobalExport: TwineSymbolKind._end + 8, // e.g. `window.<name>` writes in JavaScript
     UnboundName: TwineSymbolKind._end + 9, // Bare name unbound by TwineScript or `<<script>>`
     Template: TwineSymbolKind._end + 10, // `Template.add` name or `?name` markup
+    AudioTrack: TwineSymbolKind._end + 11, // `<<cacheaudio>>` or `SimpleAudio.tracks.add` ID
+    AudioGroup: TwineSymbolKind._end + 12, // `<<createaudiogroup>>` or `SimpleAudio.groups.add` ID
+    Playlist: TwineSymbolKind._end + 13, // `<<createplaylist>>` or `SimpleAudio.lists.add` ID
 };
 export type SugarCubeSymbolKind =
     (typeof OSugarCubeSymbolKind)[keyof typeof OSugarCubeSymbolKind];

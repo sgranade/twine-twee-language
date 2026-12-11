@@ -12,6 +12,11 @@ import {
     refuseInvalidPropertyName,
     refuseRename,
 } from "../types";
+import {
+    audioIdDescriptions,
+    audioIdKindOf,
+    isAudioId,
+} from "./sugarcube-audio";
 import { getReferencesToSymbolAt } from "./sugarcube-references";
 import { isTemplateName } from "./sugarcube-templates";
 import { OSugarCubeSymbolKind } from "./types";
@@ -57,6 +62,16 @@ export function generateRenames(
             ? null
             : refuseRename(
                   `Can't rename \`${symbol.contents}\` to \`${newName}\`: a template name starts with a letter and has only letters, digits, \`_\` and \`-\`.`,
+              );
+    }
+    const audioKind = audioIdKindOf(symbol.kind);
+    if (audioKind !== undefined) {
+        // Let regular rename logic take care of it as long as SugarCube
+        // would take the new ID
+        return isAudioId(audioKind, newName)
+            ? null
+            : refuseRename(
+                  `Can't rename \`${symbol.contents}\` to \`${newName}\`: ${audioIdDescriptions[audioKind].rules}.`,
               );
     }
     if (propertyKinds.includes(symbol.kind)) {

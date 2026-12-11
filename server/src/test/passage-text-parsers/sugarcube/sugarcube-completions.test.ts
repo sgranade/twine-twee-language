@@ -27,7 +27,8 @@ import * as uut from "../../../passage-text-parsers/sugarcube";
  * Completions at the `|` in a passage w/SugarCube's macros.
  *
  * Another file sets `$x`, `$gold`, `$player.name`, `_tmpOther`, and
- * `setup.difficulty`, and adds the templates `yolo` and `yodel`.
+ * `setup.difficulty`, and adds the templates `yolo` and `yodel`, the audio
+ * track `bgm`, the audio group `:ui` and the playlist `pl`.
  *
  * @param textWithCursor Document text with `|` at the cursor. A `:: Passage`
  * header goes before it unless it starts with `::`.
@@ -61,6 +62,9 @@ function completionListAt(
             ":: StoryInit\n<<set $x to 1>><<set $gold to 0>>" +
             '<<set $player to {}>><<set $player.name to "Pat">>\n\n' +
             ":: Other\n<<set _tmpOther to 1>><<set setup.difficulty to 1>>\n\n" +
+            ':: Audio\n<<cacheaudio "bgm" "a.mp3">>' +
+            '<<createaudiogroup ":ui">><<track "bgm">><</createaudiogroup>>' +
+            '<<createplaylist "pl">><<track "bgm">><</createplaylist>>\n\n' +
             ':: Templates [script]\nTemplate.add(["yolo", "yodel"], "YO");\n',
     );
     const index = new Index();
@@ -131,6 +135,19 @@ function completionLabelsAt(
         ([label]) => label,
     );
 }
+
+// What an audio selector offers in the test project
+const audioSelectorLabels = [
+    "bgm",
+    ":ui",
+    ":all",
+    ":looped",
+    ":muted",
+    ":paused",
+    ":playing",
+    ":stopped",
+    ":not(",
+];
 
 describe("SugarCube Completions", () => {
     describe("Variables", () => {
@@ -361,6 +378,19 @@ describe("SugarCube Completions", () => {
             ["?yo|", ["yolo", "yodel"], undefined],
             ["[[?yo|", []],
             ["/* ?yo| */", []],
+            // Audio IDs. A selector also offers the reserved groups and
+            // `:not(`, and the client filters them.
+            ['<<audio "b|', audioSelectorLabels],
+            ['<<audio "|', audioSelectorLabels],
+            ['<<audio ":ui:not(b|', audioSelectorLabels],
+            ['<<audio "bgm :u|i" play>>', audioSelectorLabels],
+            ['<<createplaylist "x">><<track "|', ["bgm"]],
+            ['<<playlist "|', ["pl"]],
+            ["<<removeplaylist '|", ["pl"]],
+            ['<<removeaudiogroup "|', [":ui"]],
+            // Not where an ID is defined, or in an action
+            ['<<cacheaudio "|', []],
+            ['<<audio "bgm" "|', []],
         ] as const) {
             const [text, labels] = row;
             const version = row.length === 3 ? row[2] : "2.37.3";
@@ -378,6 +408,22 @@ describe("SugarCube Completions", () => {
             ["$player.na|", "name", "Property", "$player.name"],
             ["Say ?yo|l there", "yolo", "Constant", "Say ?yolo there"],
             ["?yo|-ho", "yolo", "Constant", "?yolo"],
+            [
+                '<<audio "b|gm" play>>',
+                "bgm",
+                "Constant",
+                '<<audio "bgm" play>>',
+            ],
+            ['<<audio ":ui:not(b|', "bgm", "Constant", '<<audio ":ui:not(bgm'],
+            [
+                '<<audio "bgm :u|i:all">>',
+                ":ui",
+                "Constant",
+                '<<audio "bgm :ui:all">>',
+            ],
+            ['<<audio ":ui:|', ":not(", "Keyword", '<<audio ":ui:not('],
+            ["<<audio b|", "bgm", "Constant", "<<audio bgm"],
+            ["<<playlist p|l play>>", "pl", "Constant", "<<playlist pl play>>"],
             [
                 "<<= State.variables.go|",
                 "gold",
@@ -1063,6 +1109,22 @@ describe("SugarCube Completions", () => {
                 expect(completionLabelsAt(text, version)).to.eql(labels);
             });
         }
+
+        it("should offer audio IDs before variables and APIs in a bareword selector", () => {
+            const items = completionListAt("<<audio B|", "2.37.3").list?.items;
+
+            const sorted = items
+                ?.toSorted((a, b) =>
+                    (a.sortText ?? a.label).localeCompare(
+                        b.sortText ?? b.label,
+                    ),
+                )
+                .map((item) => item.label);
+            expect(
+                sorted?.slice(0, audioSelectorLabels.length),
+            ).to.have.members(audioSelectorLabels);
+            expect(sorted).to.include("Browser");
+        });
 
         it("should sort the closing names after <</, innermost first", () => {
             const items = completionListAt(

@@ -4900,10 +4900,11 @@ describe("SugarCube Parser", () => {
         }
     });
 
-    describe("templates", () => {
-        // Template symbols as [definition or reference, name, located
-        // text] from parsing a passage after a header line
-        const templates = (
+    describe("templates and audio IDs", () => {
+        // Template and audio ID symbols as [definition or reference and
+        // kind, name, located text] from parsing a passage after a header
+        // line
+        const namedSymbols = (
             passage: string,
             {
                 formatVersion,
@@ -4929,11 +4930,17 @@ describe("SugarCube Parser", () => {
             }
             const parser = uut.getSugarCubeParser(undefined);
             parser?.parsePassageText(passage, header.length, state);
+            const kindNames: Record<number, string> = {
+                [OSugarCubeSymbolKind.Template]: "template",
+                [OSugarCubeSymbolKind.AudioTrack]: "track",
+                [OSugarCubeSymbolKind.AudioGroup]: "group",
+                [OSugarCubeSymbolKind.Playlist]: "playlist",
+            };
             const located = (symbols: ProjSymbol[], role: string): string[][] =>
                 symbols
-                    .filter((s) => s.kind === OSugarCubeSymbolKind.Template)
+                    .filter((s) => kindNames[s.kind] !== undefined)
                     .map((s) => [
-                        role,
+                        `${role} ${kindNames[s.kind]}`,
                         s.contents,
                         state.textDocument.getText(s.location.range),
                     ]);
@@ -4943,24 +4950,24 @@ describe("SugarCube Parser", () => {
             ];
         };
 
-        // Each row is [passage, templates] at SugarCube 2.37.3, or else
+        // Each row is [passage, symbols] at SugarCube 2.37.3, or else
         // [passage, templates, version], where an undefined version is
         // unknown
         for (const row of [
-            ["Say ?yolo!", [["ref", "yolo", "yolo"]]],
-            ["Really?Yes", [["ref", "Yes", "Yes"]]],
+            ["Say ?yolo!", [["ref template", "yolo", "yolo"]]],
+            ["Really?Yes", [["ref template", "Yes", "Yes"]]],
             [
                 "?a-b ?c_d ?9x ?",
                 [
-                    ["ref", "a-b", "a-b"],
-                    ["ref", "c_d", "c_d"],
+                    ["ref template", "a-b", "a-b"],
+                    ["ref template", "c_d", "c_d"],
                 ],
             ],
             ["?yolo", [], "2.28.0"],
-            ["?yolo", [["ref", "yolo", "yolo"]], "2.29.0"],
-            ["?yolo", [["ref", "yolo", "yolo"]], undefined],
-            ["?yolo", [["ref", "yolo", "yolo"]], "two.twentynine"],
-            ["@@color:red;?yolo@@", [["ref", "yolo", "yolo"]]],
+            ["?yolo", [["ref template", "yolo", "yolo"]], "2.29.0"],
+            ["?yolo", [["ref template", "yolo", "yolo"]], undefined],
+            ["?yolo", [["ref template", "yolo", "yolo"]], "two.twentynine"],
+            ["@@color:red;?yolo@@", [["ref template", "yolo", "yolo"]]],
             // Not markup
             ["<<set $x to true ?yolo : 1>>", []],
             ["[[?yolo|P]]", []],
@@ -4976,31 +4983,111 @@ describe("SugarCube Parser", () => {
             [
                 '<<script>>Template.add("yolo", "YOLO"); Template.has("a")<</script>>',
                 [
-                    ["def", "yolo", "yolo"],
-                    ["ref", "a", "a"],
+                    ["def template", "yolo", "yolo"],
+                    ["ref template", "a", "a"],
                 ],
             ],
             [
                 '<<script>>Template.add("yolo", "YOLO")<</script>>',
-                [["def", "yolo", "yolo"]],
+                [["def template", "yolo", "yolo"]],
                 "2.28.0",
+            ],
+            // Audio IDs
+            ['<<cacheaudio "bgm" "a.mp3">>', [["def track", "bgm", "bgm"]]],
+            ["<<cacheaudio bgm a.mp3>>", [["def track", "bgm", "bgm"]]],
+            ['<<cacheaudio " bgm " "a.mp3">>', [["def track", "bgm", "bgm"]]],
+            ['<<cacheaudio "a b" "a.mp3">>', []],
+            ['<<cacheaudio "a:b" "a.mp3">>', []],
+            ['<<cacheaudio $id "a.mp3">>', []],
+            ['<<cacheaudio `"bgm"` "a.mp3">>', []],
+            [
+                '<<createaudiogroup ":ui">><<track "bgm">><</createaudiogroup>>',
+                [
+                    ["def group", ":ui", ":ui"],
+                    ["ref track", "bgm", "bgm"],
+                ],
+            ],
+            ['<<createaudiogroup "ui">><</createaudiogroup>>', []],
+            ['<<createaudiogroup ":all">><</createaudiogroup>>', []],
+            ['<<createaudiogroup ":a:b">><</createaudiogroup>>', []],
+            [
+                '<<createplaylist "pl">><<track bgm>><</createplaylist>>',
+                [
+                    ["def playlist", "pl", "pl"],
+                    ["ref track", "bgm", "bgm"],
+                ],
+            ],
+            ['<<playlist "pl" play>>', [["ref playlist", "pl", "pl"]]],
+            ["<<removeplaylist pl>>", [["ref playlist", "pl", "pl"]]],
+            ['<<removeaudiogroup ":ui">>', [["ref group", ":ui", ":ui"]]],
+            ["<<audio bgm play>>", [["ref track", "bgm", "bgm"]]],
+            [
+                '<<audio ":ui:not(bgm) bgm" play>>',
+                [
+                    ["ref group", ":ui", ":ui"],
+                    ["ref track", "bgm", "bgm"],
+                    ["ref track", "bgm", "bgm"],
+                ],
+            ],
+            [
+                "<<audio ':ui:sfx' play>>",
+                [
+                    ["ref group", ":ui", ":ui"],
+                    ["ref group", ":sfx", ":sfx"],
+                ],
+            ],
+            ['<<audio ":all:not(:ui)" stop>>', [["ref group", ":ui", ":ui"]]],
+            ['<<audio "bgm" "play">>', [["ref track", "bgm", "bgm"]]],
+            ["<<audio $sel play>>", []],
+            ['<<playlist "" play>><<audio " " play>>', []],
+            [
+                '<<removeaudiogroup ":all">><<removeaudiogroup "ui">><<track "a:b">><<removeplaylist "a b">>',
+                [],
+            ],
+            [
+                '<<script>>SimpleAudio.tracks.add("sfx", "s.mp3"); SugarCube.SimpleAudio.groups.add(":g", "sfx"); window.SugarCube.SimpleAudio.lists.add(`pl`, "sfx")<</script>>',
+                [
+                    ["def track", "sfx", "sfx"],
+                    ["def group", ":g", ":g"],
+                    ["def playlist", "pl", "pl"],
+                ],
+            ],
+            [
+                '<<script>>SimpleAudio.select("bgm :ui:not(sfx)").play()<</script>>',
+                [
+                    ["ref track", "bgm", "bgm"],
+                    ["ref group", ":ui", ":ui"],
+                    ["ref track", "sfx", "sfx"],
+                ],
+            ],
+            [
+                '<<script>>SimpleAudio.tracks.add("a b", "s.mp3"); SimpleAudio.groups.add(":all", "x"); SimpleAudio.tracks.add(name, "s.mp3")<</script>>',
+                [],
+            ],
+            [
+                '<<script>>const SimpleAudio = f(); SimpleAudio.tracks.add("sfx", "s.mp3")<</script>>',
+                [],
             ],
         ] as const) {
             const [passage, expected] = row;
             const formatVersion = row.length === 3 ? row[2] : "2.37.3";
-            it(`should find templates ${JSON.stringify(expected)} in ${JSON.stringify(passage)} at ${formatVersion ?? "an unknown version"}`, () => {
-                expect(templates(passage, { formatVersion })).to.eql(expected);
+            it(`should find ${JSON.stringify(expected)} in ${JSON.stringify(passage)} at ${formatVersion ?? "an unknown version"}`, () => {
+                expect(namedSymbols(passage, { formatVersion })).to.eql(
+                    expected,
+                );
             });
         }
 
-        it("should define templates in a script passage", () => {
+        it("should define templates and audio IDs in a script passage", () => {
             expect(
-                templates('Template.add(["a", "b"], "X");', {
-                    isScript: true,
-                }),
+                namedSymbols(
+                    'Template.add(["a", "b"], "X");\nSimpleAudio.tracks.add("sfx", "s.mp3");',
+                    { isScript: true },
+                ),
             ).to.eql([
-                ["def", "a", "a"],
-                ["def", "b", "b"],
+                ["def template", "a", "a"],
+                ["def template", "b", "b"],
+                ["def track", "sfx", "sfx"],
             ]);
         });
     });

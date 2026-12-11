@@ -13,6 +13,7 @@ import {
     parentOf,
     roleOccurrences,
     ScriptDiagnosticOccurrence,
+    ScriptOccurrenceRole,
     ScriptPropertyOccurrence,
     ScriptSymbolExtractor,
     ScriptVariableOccurrence,
@@ -41,6 +42,14 @@ import {
     sugarCubeExports,
     sugarCubeGlobal,
 } from "./sugarcube-api";
+import {
+    AudioIdKind,
+    audioIdDefinitionRoles,
+    audioSelectorIds,
+    audioSelectorRoles,
+    isAudioId,
+    trimAudioId,
+} from "./sugarcube-audio";
 import { isTemplateName } from "./sugarcube-templates";
 
 type Sigil = "$" | "_";
@@ -82,6 +91,13 @@ const templateMethods: ReadonlyMap<string, TemplateUse> = new Map([
     ["delete", "template-reference"],
     ["get", "template-reference"],
     ["has", "template-reference"],
+]);
+
+// Kind of audio ID each `SimpleAudio` collection holds
+const audioCollections: ReadonlyMap<string, AudioIdKind> = new Map([
+    ["tracks", "track"],
+    ["groups", "group"],
+    ["lists", "playlist"],
 ]);
 
 type RootTracer = ReturnType<typeof createRootTracer>;
@@ -313,6 +329,50 @@ function createRootTracer(
         return { use, names };
     };
 
+    // Audio IDs a `SimpleAudio` call names w/a literal first argument: the
+    // ID a collection's `add` defines, or the IDs in `select`'s selector
+    const audioCall = (
+        node: acorn.CallExpression,
+    ): { role: ScriptOccurrenceRole; name: StaticName }[] | undefined => {
+        const callee = node.callee;
+        if (callee.type !== "MemberExpression") return undefined;
+        const method = memberName(callee)?.name;
+        const arg = node.arguments[0];
+        const literal =
+            arg && arg.type !== "SpreadElement"
+                ? staticKeyName(arg, true)
+                : undefined;
+        if (method === "select") {
+            if (!isSugarCubeGlobal(callee.object, "SimpleAudio"))
+                return undefined;
+            return audioSelectorIds(literal?.name ?? "").map(
+                ({ id, kind, at }) => ({
+                    role: audioSelectorRoles[kind],
+                    name: { name: id, start: literal!.start + at },
+                }),
+            );
+        }
+        if (method !== "add" || callee.object.type !== "MemberExpression")
+            return undefined;
+        const kind = audioCollections.get(
+            memberName(callee.object)?.name ?? "",
+        );
+        if (
+            kind === undefined ||
+            !isSugarCubeGlobal(callee.object.object, "SimpleAudio")
+        )
+            return undefined;
+        if (literal === undefined) return [];
+        const { id, at } = trimAudioId(literal.name);
+        if (!isAudioId(kind, id)) return [];
+        return [
+            {
+                role: audioIdDefinitionRoles[kind],
+                name: { name: id, start: literal.start + at },
+            },
+        ];
+    };
+
     // `State.getVar`/`setVar` call with a literal key, if the node is one
     const stateVarCall = (
         node: acorn.CallExpression,
@@ -337,6 +397,7 @@ function createRootTracer(
         settingCall,
         stateVarCall,
         templateCall,
+        audioCall,
         staticKeyName,
         memberName,
         objectAssignCall,
@@ -754,7 +815,7 @@ export function createSugarCubeScriptExtractor({
             variables: [
                 ...stateRooted.variables,
                 ...scriptLocalNames,
-                ...findTemplateNames(ast, tracer),
+                ...findTemplateAndAudioNames(ast, tracer),
             ].sort((a, b) => a.at - b.at),
             properties: [
                 ...stateRooted.properties,
@@ -770,24 +831,28 @@ export function createSugarCubeScriptExtractor({
 }
 
 /**
- * Find the template names that `Template` calls give as literals.
+ * Find the template names that `Template` calls give as literals and the
+ * audio IDs that `SimpleAudio` calls do.
  *
  * @param ast Parsed code.
  * @param tracer Root helpers for the code.
- * @returns Occurrences of the names, w/a template role.
+ * @returns Occurrences of the names, w/a template or audio role.
  */
-function findTemplateNames(
+function findTemplateAndAudioNames(
     ast: acorn.Node,
-    { templateCall }: RootTracer,
+    { templateCall, audioCall }: RootTracer,
 ): ScriptVariableOccurrence[] {
-    const templates: ScriptVariableOccurrence[] = [];
+    const names: ScriptVariableOccurrence[] = [];
     acornWalk.full(ast, (rawNode) => {
         const node = rawNode as acorn.AnyNode;
         if (node.type !== "CallExpression") return;
-        const call = templateCall(node);
-        if (call) templates.push(...roleOccurrences(call.names, call.use));
+        const template = templateCall(node);
+        if (template)
+            names.push(...roleOccurrences(template.names, template.use));
+        for (const { role, name } of audioCall(node) ?? [])
+            names.push(...roleOccurrences([name], role));
     });
-    return templates;
+    return names;
 }
 
 /**

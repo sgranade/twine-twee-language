@@ -31,6 +31,14 @@ import {
     parseArgsAsTwineScript,
 } from "./macros";
 import {
+    audioFirstArgument,
+    audioIdSymbolKinds,
+    audioSelectorIds,
+    definesAudioId,
+    isAudioId,
+    trimAudioId,
+} from "./sugarcube-audio";
+import {
     eraseNonParsedText,
     MacroWalk,
     scriptMacroLanguage,
@@ -56,6 +64,7 @@ import {
 } from "./types";
 import { createVariableAndPropertyReferences } from "./sugarcube-utils";
 import {
+    ArgumentToken,
     MacroParse,
     parseSugarCubePassageRefOrTwinescriptExpr,
     parseSugarCubeTwineLink,
@@ -817,6 +826,80 @@ function parseMacroArgs(
     }
 }
 
+// Barewords SugarCube reads as something other than a string: variables,
+// `settings`/`setup` accesses, and literals
+const nonStringBarewordRegex =
+    /^(?:[$_]|(?:settings|setup)[.[]|(?:null|undefined|true|false|NaN|Infinity)$|[-+]?(?:\d|\.\d))/;
+
+/**
+ * Get the text SugarCube reads as a string from a macro argument.
+ *
+ * @param token The argument.
+ * @returns The text and its offset in the document, or undefined if the
+ * argument isn't a literal string, or has escapes.
+ */
+function literalStringArgument(
+    token: ArgumentToken,
+): { text: string; at: number } | undefined {
+    // SugarCube reads a quoted string's contents or a bareword's text as a string
+    let text: string;
+    let at = token.at;
+    if (token.type === MacroParse.Item.Bareword) {
+        if (nonStringBarewordRegex.test(token.text)) return undefined;
+        text = token.text;
+    } else if (token.type === MacroParse.Item.String) {
+        const quote = token.text[0];
+        if (token.text.length < 2 || !token.text.endsWith(quote))
+            return undefined;
+        text = token.text.slice(1, -1);
+        at++;
+        if (text.includes("\\")) return undefined;
+    } else return undefined;
+    return { text, at };
+}
+
+/**
+ * Parse the audio IDs in a macro's first argument as `audioFirstArgument`
+ * gives them: a definition, a reference, or the IDs in an audio selector.
+ *
+ * @param macroName The macro's name.
+ * @param args Unparsed arguments.
+ * @param argsIndex Index of the unparsed arguments in the document.
+ * @param state Parsing state.
+ */
+function parseAudioIds(
+    macroName: string,
+    args: string | undefined,
+    argsIndex: number,
+    state: ParsingState,
+): void {
+    const audio = audioFirstArgument(macroName);
+    if (args === undefined || audio === undefined) return;
+    const token = tokenizeMacroArguments(args, argsIndex).at(0);
+    const literal =
+        token !== undefined ? literalStringArgument(token) : undefined;
+    if (literal === undefined) return;
+    const trimmed = trimAudioId(literal.text);
+    // Selector IDs follow the ID rules, except for reserved groups, which
+    // `audioSelectorIds` leaves out
+    const ids =
+        audio.kind === "selector"
+            ? audioSelectorIds(literal.text)
+            : isAudioId(audio.kind, trimmed.id)
+              ? [{ id: trimmed.id, kind: audio.kind, at: trimmed.at }]
+              : [];
+    for (const { id, kind, at } of ids) {
+        const symbol = createSymbolFor(
+            id,
+            literal.at + at,
+            audioIdSymbolKinds[kind],
+            state.textDocument,
+        );
+        if (definesAudioId(audio)) state.callbacks.onSymbolDefinition(symbol);
+        else state.callbacks.onSymbolReference(symbol);
+    }
+}
+
 /**
  * Capture a reference to and semantic tokens for a macro.
  *
@@ -1174,6 +1257,12 @@ function parseAndRemoveMacros(
         // Handle arguments, if any. (We call this even if there are no
         // arguments b/c the macro may expect arguments)
         if (isOpenMacro) {
+            parseAudioIds(
+                macroName,
+                macroBody,
+                macroBodyIndex + textIndex,
+                state,
+            );
             parseMacroArgs(
                 (macroEnd ?? "") + macroName,
                 macroIndex + textIndex,

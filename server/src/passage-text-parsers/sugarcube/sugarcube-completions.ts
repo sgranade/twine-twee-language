@@ -16,6 +16,13 @@ import { ProjectIndex, References } from "../../project-index";
 import { isVersionAtLeast } from "../../utilities";
 import { MacroInfo, MacroParent, TwineScriptKind } from "./macros";
 import {
+    AudioIdKind,
+    audioFirstArgument,
+    audioIdSymbolKinds,
+    definesAudioId,
+    reservedAudioGroups,
+} from "./sugarcube-audio";
+import {
     apiIntroducedIn,
     apiKinds,
     deprecatedApis,
@@ -1185,32 +1192,59 @@ function withKeywordsFirst(
     keywords: string[],
     others: GeneratedCompletions | null,
 ): GeneratedCompletions | null {
-    if (keywords.length === 0) return others;
-    const editRange = Range.create(
-        document.positionAt(path.start),
-        document.positionAt(path.start + path.text.length),
+    return withCandidatesFirst(
+        document,
+        path.start,
+        path.start + path.text.length,
+        keywords.map((keyword) => ({
+            label: keyword,
+            kind: CompletionItemKind.Keyword,
+        })),
+        others,
     );
-    // Keywords replace their own range if the list's is different
+}
+
+/**
+ * Put completion candidates ahead of other completions.
+ *
+ * @param document Document in which to generate the completions.
+ * @param start Offset where the text the candidates replace starts.
+ * @param end Offset where that text ends.
+ * @param first The candidates to put first.
+ * @param others The other completions.
+ * @returns The combined completions, or null if there are none.
+ */
+function withCandidatesFirst(
+    document: TextDocument,
+    start: number,
+    end: number,
+    first: CompletionCandidate[],
+    others: GeneratedCompletions | null,
+): GeneratedCompletions | null {
+    if (first.length === 0) return others;
+    const editRange = Range.create(
+        document.positionAt(start),
+        document.positionAt(end),
+    );
+    // The first candidates replace their own range if the list's is different
     const sameRange =
         others === null ||
         (others.editRange !== undefined &&
-            document.offsetAt(others.editRange.start) === path.start &&
-            document.offsetAt(others.editRange.end) ===
-                path.start + path.text.length);
-    const keywordCandidates = keywords.map((keyword) => {
+            document.offsetAt(others.editRange.start) === start &&
+            document.offsetAt(others.editRange.end) === end);
+    const firstCandidates = first.map((c) => {
         const candidate: CompletionCandidate = {
-            label: keyword,
-            kind: CompletionItemKind.Keyword,
-            sortText: `0${keyword}`,
+            ...c,
+            sortText: `0${c.sortText ?? c.label}`,
         };
-        if (!sameRange)
-            candidate.textEdit = TextEdit.replace(editRange, keyword);
+        if (!sameRange && candidate.textEdit === undefined)
+            candidate.textEdit = TextEdit.replace(editRange, c.label);
         return candidate;
     });
-    if (others === null) return { candidates: keywordCandidates, editRange };
+    if (others === null) return { candidates: firstCandidates, editRange };
     return {
         candidates: [
-            ...keywordCandidates,
+            ...firstCandidates,
             ...others.candidates.map((c) => ({
                 ...c,
                 sortText: `1${c.sortText ?? c.label}`,
@@ -1246,6 +1280,90 @@ function generateArgumentCompletions(
     );
 }
 
+// An audio ID up to the position and the rest of it after the position
+const audioIdBeforeRegex = /:?[^\s:()]*$/;
+const audioIdAfterRegex = /^[^\s:()"'<>]*/;
+
+/**
+ * Generate audio ID completions for a macro argument that takes an audio
+ * ID or selector (`audioFirstArgument`), in a quoted string or a bareword.
+ *
+ * @param document Document in which to generate the completions.
+ * @param site The position's argument site.
+ * @param widget Kind of the innermost widget around the position, if any.
+ * @param index Project index.
+ * @returns Completions, null if there are none, or undefined if the
+ * argument doesn't take an audio ID.
+ */
+function generateAudioArgumentCompletions(
+    document: TextDocument,
+    site: ArgumentSite,
+    widget: CompletionContext["widget"],
+    index: ProjectIndex,
+): GeneratedCompletions | null | undefined {
+    // The IDs replace the whole ID at the position. In a bareword, the IDs
+    // come before the variables and APIs.
+    const audio =
+        site.argumentIndex === 0
+            ? audioFirstArgument(site.macro.name)
+            : undefined;
+    if (audio === undefined || definesAudioId(audio)) return undefined;
+    const token = site.currentArgument;
+    const cursor = site.path.start + site.path.text.length;
+    const quote = token?.text[0];
+    const isQuoted = quote === '"' || quote === "'";
+    if (!isQuoted && !couldBePassageBareword(site)) return undefined;
+
+    const text = document.getText();
+    const valueStart =
+        token === undefined ? cursor : token.at + (isQuoted ? 1 : 0);
+    const before = audioIdBeforeRegex.exec(text.slice(valueStart, cursor))![0];
+    const after = audioIdAfterRegex.exec(text.slice(cursor))![0];
+    const ids = (kind: AudioIdKind): CompletionCandidate[] =>
+        getSugarCubeDefinitions(audioIdSymbolKinds[kind], index).map((def) => ({
+            label: def.contents,
+            kind: CompletionItemKind.Constant,
+        }));
+    const candidates: CompletionCandidate[] =
+        audio.kind === "selector"
+            ? [
+                  ...ids("track"),
+                  ...ids("group"),
+                  ...reservedAudioGroups
+                      .filter((id) => id !== ":not")
+                      .map((id) => ({
+                          label: id,
+                          kind: CompletionItemKind.Constant,
+                      })),
+                  { label: ":not(", kind: CompletionItemKind.Keyword },
+              ]
+            : ids(audio.kind);
+    const start = cursor - before.length;
+    const end = cursor + after.length;
+    if (isQuoted) {
+        if (candidates.length === 0) return null;
+        return {
+            candidates,
+            editRange: Range.create(
+                document.positionAt(start),
+                document.positionAt(end),
+            ),
+        };
+    }
+    return withCandidatesFirst(
+        document,
+        start,
+        end,
+        candidates,
+        generateTwineScriptPathCompletions(
+            document,
+            site.in,
+            { path: site.path, widget },
+            index,
+        ),
+    );
+}
+
 /**
  * Generate completions for a macro argument's value.
  *
@@ -1270,6 +1388,13 @@ function generateArgumentValueCompletions(
         );
         if (imageLink !== null) return imageLink;
     }
+    const audio = generateAudioArgumentCompletions(
+        document,
+        site,
+        widget,
+        index,
+    );
+    if (audio !== undefined) return audio;
     if (argumentParameterType(document, site) === "passage") {
         const passages = generatePassageArgumentCompletions(
             document,

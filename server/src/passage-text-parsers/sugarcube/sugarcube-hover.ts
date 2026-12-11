@@ -3,6 +3,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { EmbeddedDocument } from "../../embedded-languages";
 import { ProjectIndex } from "../../project-index";
+import { audioIdDescriptions, audioIdKindOf } from "./sugarcube-audio";
 import { OSugarCubeSymbolKind, SugarCubeParserAPI } from "./types";
 import { parseEnums } from "./sc2/t3lt-parameters";
 
@@ -21,6 +22,15 @@ export function generateHover(
             contents: {
                 kind: MarkupKind.Markdown,
                 value: `SugarCube template \`${refs.contents}\``,
+            },
+        };
+    }
+    const audioKind = refs !== undefined ? audioIdKindOf(refs.kind) : undefined;
+    if (refs !== undefined && audioKind !== undefined) {
+        return {
+            contents: {
+                kind: MarkupKind.Markdown,
+                value: `SugarCube ${audioIdDescriptions[audioKind].name} \`${refs.contents}\``,
             },
         };
     }

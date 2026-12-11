@@ -11,6 +11,7 @@ import {
 import { positionInRange } from "../../utilities";
 import { ParsingState } from "../types";
 import { builtinVars, builtInVarsAndProperties } from "./sugarcube-api";
+import { audioRoleSymbols } from "./sugarcube-audio";
 import { findWidgetSpecialVariable } from "./sugarcube-special-names";
 import {
     OSugarCubeSymbolKind,
@@ -25,6 +26,22 @@ function isInScriptMacro(sugarcubeState: SugarCubeParsingState): boolean {
 // Symbol kinds for script-code names that aren't story variables
 const roleKinds: Partial<Record<ScriptOccurrenceRole, number>> =
     scriptLocalKinds;
+
+// The symbol each template or audio script occurrence role stands for and
+// whether the occurrence defines it
+const roleSymbols: Partial<
+    Record<ScriptOccurrenceRole, { kind: number; defines: boolean }>
+> = {
+    "template-definition": {
+        kind: OSugarCubeSymbolKind.Template,
+        defines: true,
+    },
+    "template-reference": {
+        kind: OSugarCubeSymbolKind.Template,
+        defines: false,
+    },
+    ...audioRoleSymbols,
+};
 
 /**
  * Create symbol references for tokenized variables and properties, and log
@@ -43,18 +60,15 @@ export function createVariableAndPropertyReferences(
     isSet = false,
 ): void {
     for (const v of jsTokens.variables) {
-        if (
-            v.role === "template-definition" ||
-            v.role === "template-reference"
-        ) {
-            const template = {
+        const named = v.role !== undefined ? roleSymbols[v.role] : undefined;
+        if (named !== undefined) {
+            const symbol = {
                 contents: v.contents,
                 location: v.location,
-                kind: OSugarCubeSymbolKind.Template,
+                kind: named.kind,
             };
-            if (v.role === "template-definition")
-                state.callbacks.onSymbolDefinition(template);
-            else state.callbacks.onSymbolReference(template);
+            if (named.defines) state.callbacks.onSymbolDefinition(symbol);
+            else state.callbacks.onSymbolReference(symbol);
             continue;
         }
         if (v.role !== undefined) {
