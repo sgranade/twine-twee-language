@@ -2,7 +2,10 @@ import { SC2MacroInfo } from "@tt3/shared";
 import { StoryFormatParser } from "../types";
 import { allMacros, allMacroEnums } from "./macros";
 import type { SugarCubeParserAPI } from "./types";
-import { generateCompletions } from "./sugarcube-completions";
+import {
+    generateCompletions,
+    startsWithVariableSigil,
+} from "./sugarcube-completions";
 import { getDefinitionAt } from "./sugarcube-definitions";
 import { generateDiagnostics } from "./sugarcube-diagnostics";
 import { generateHover } from "./sugarcube-hover";
@@ -61,6 +64,7 @@ export function getSugarCubeParser(
                 specialPassageTags,
                 index.getStoryData()?.storyFormat?.formatVersion,
             ),
+        linkTargetIsCode: startsWithVariableSigil,
         generateDiagnostics: generateDiagnostics,
         generateHover: (document, position, deferred, index) =>
             generateHover(document, position, deferred, index, api),

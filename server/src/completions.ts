@@ -21,6 +21,7 @@ import {
 import { getStoryFormatParser } from "./passage-text-parsers";
 import { Passage, ProjectIndex } from "./project-index";
 import { containingRange, positionInRange } from "./utilities";
+import type { StoryFormatParser } from "./passage-text-parsers/types";
 
 /**
  * Create a string completion.
@@ -263,15 +264,17 @@ async function generateEmbeddedDocumentCompletions(
  *
  * @param document Document to generate completions for.
  * @param completionOffset Offset into the document where to generate the completions.
- * @param index Twine project index.
  * @param hasCompletionListItemDefaults Whether the client supports CompletionList.itemDefaults.
+ * @param parser The story format's parser, if any.
+ * @param index Twine project index.
  * @returns Completion list, or null if no Twine link completions are possible.
  */
 function generateTwineLinkCompletions(
     document: TextDocument,
     completionOffset: number,
-    index: ProjectIndex,
     hasCompletionListItemDefaults: boolean,
+    parser: StoryFormatParser | undefined,
+    index: ProjectIndex,
 ): CompletionList | undefined {
     const text = document.getText();
     let i = completionOffset;
@@ -301,6 +304,14 @@ function generateTwineLinkCompletions(
         // If we found an arrow or pipe, that's where the link should begin
         if (arrowOrPipeOffset !== undefined) {
             linkBeginOffset = arrowOrPipeOffset;
+        }
+        // The story format completes code in place of a passage name
+        if (
+            parser?.linkTargetIsCode?.(
+                text.slice(linkBeginOffset, completionOffset),
+            )
+        ) {
+            return undefined;
         }
 
         // Find where the link should end: ]], ][, <-, or the end of the line
@@ -585,20 +596,21 @@ export async function generateCompletions(
         }
     }
 
-    // See if we're potentially inside a Twine link
-    const linkCompletions = generateTwineLinkCompletions(
-        document,
-        completionOffset,
-        index,
-        hasCompletionListItemDefaults,
-    );
-    if (linkCompletions) return linkCompletions;
-
     const storyFormat = index.getStoryData()?.storyFormat;
     const parser =
         storyFormat !== undefined
             ? api.getStoryFormatParser(storyFormat)
             : undefined;
+
+    // See if we're potentially inside a Twine link
+    const linkCompletions = generateTwineLinkCompletions(
+        document,
+        completionOffset,
+        hasCompletionListItemDefaults,
+        parser,
+        index,
+    );
+    if (linkCompletions) return linkCompletions;
 
     // See if we're in a passage header's name
     const specialPassageNames = parser?.getSpecialPassageNames?.(index) ?? [];

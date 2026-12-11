@@ -875,6 +875,16 @@ function delimitedTextEnd(
     return cursor;
 }
 
+/**
+ * Does text SugarCube reads as a passage name start with a variable's sigil?
+ *
+ * @param text Text up to the completion position.
+ * @returns True if the text starts with a sigil character after any whitespace.
+ */
+export function startsWithVariableSigil(text: string): boolean {
+    return /^\s*[$_]/.test(text);
+}
+
 // An HTML tag up to the position in its `data-passage` attribute's value,
 // w/attributes matched case-insensitively since browsers lower-case attribute names
 const dataPassageValueRegex =
@@ -901,6 +911,7 @@ function generateDataPassageCompletions(
     const [quote, entity] =
         m[1] !== undefined ? ['"', "&quot;"] : ["'", "&#39;"];
     const value = m[1] ?? m[2];
+    if (startsWithVariableSigil(value)) return null;
     return generatePassageNameCompletions(
         document,
         cursor - value.length,
@@ -931,7 +942,7 @@ function generateImageLinkCompletions(
         Position.create(document.positionAt(cursor).line, 0),
     );
     const m = imageLinkRegex.exec(text.slice(lineStart, cursor));
-    if (m === null) return null;
+    if (m === null || startsWithVariableSigil(m[1])) return null;
     return generatePassageNameCompletions(
         document,
         cursor - m[1].length,

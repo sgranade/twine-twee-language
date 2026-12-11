@@ -116,7 +116,18 @@ export interface StoryFormatParser {
      * @param index Twine project index.
      * @returns Special tags the project's format version supports.
      */
-    getSpecialPassageTags?(index: ProjectIndex): string[]; /**
+    getSpecialPassageTags?(index: ProjectIndex): string[];
+    /**
+     * Is a link's passage part code the format evaluates, rather than a
+     * passage name? If so, the format completes it instead of the shared
+     * link completions offering passage names.
+     *
+     * @param text Text of the link's passage part, up to the completion
+     * position.
+     * @returns True if the text is code.
+     */
+    linkTargetIsCode?(text: string): boolean;
+    /**
      * Generate diagnostics.
      *
      * @param document Document to generate diagnostics for.
