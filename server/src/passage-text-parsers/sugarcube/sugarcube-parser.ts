@@ -8,6 +8,7 @@ import {
     TokenizedJS,
     tokenizeJavaScript,
 } from "../../js-parser";
+import { tokenize } from "../../js-tokenize";
 import {
     createSymbolFor,
     findAndParseHtml,
@@ -38,11 +39,7 @@ import {
     isAudioId,
     trimAudioId,
 } from "./sugarcube-audio";
-import {
-    eraseNonParsedText,
-    MacroWalk,
-    scriptMacroLanguage,
-} from "./sugarcube-macro-walk";
+import { MacroWalk, scriptMacroLanguage } from "./sugarcube-macro-walk";
 import { createSugarCubeScriptExtractor } from "./sugarcube-script-symbols";
 import {
     findSpecialPassage,
@@ -963,6 +960,19 @@ function parseScriptMacro(
     state: ParsingState,
     sugarcubeState: SugarCubeParsingState,
 ): void {
+    // The macro walk leaves a script body's comments in place
+    tokenize(contents, (isBlock, start, end) => {
+        if (isBlock) {
+            capturePreSemanticTokenFor(
+                contents.slice(start, end),
+                start + contentsIndex,
+                ETokenType.comment,
+                [],
+                sugarcubeState,
+            );
+        }
+    });
+
     if (isTwinescript) {
         createVariableAndPropertyReferences(
             tokenizeTwineScript(
@@ -1029,7 +1039,7 @@ function checkMacroAvailability(
  * @param textIndex Index of the text in the document (zero-based).
  * @param state Parsing state.
  * @param sugarcubeState SugarCube-specific parsing state.
- * @returns The passage text with macros removed.
+ * @returns The passage text with macros and unparsed text removed.
  */
 function parseAndRemoveMacros(
     passageText: string,
@@ -1043,22 +1053,18 @@ function parseAndRemoveMacros(
     let lastIndex = 0;
     const knownMacros = sugarcubeState.api.allMacros();
 
-    // Warn on any macro that's inside of the setter portion of a link
-    for (const m of passageText.matchAll(macroInASetterRegex)) {
-        logDiagnosticFor(
-            DiagnosticCodes.SugarCubeLinkSetterIgnoresMacros,
-            m[2],
-            m.index + m[1].length + textIndex,
-            state,
-        );
-    }
-
     // If we ever go away from linear parsing and add recursion, we'll need
     // to revisit how we're tracking unclosed macros.
     sugarcubeState.unclosedMacros = [];
     const walk = new MacroWalk(knownMacros, sugarcubeState.unclosedMacros);
     const macroChildren: Record<number, MacroLocationInfo[]> = {}; // Map of parent macro ID to list of child macros
     for (const walked of walk.macros(passageText)) {
+        // A tag SugarCube never runs only counts for nesting
+        if (walked.inert) {
+            walk.update(walked);
+            continue;
+        }
+
         const m = walked.match;
         const macroIndex = m.index + 2; // Index of the start of the macro (inside the <<)
 
@@ -1071,6 +1077,10 @@ function parseAndRemoveMacros(
         const name = walked.name;
         const macroInfo = walked.info;
 
+        // If we're inside a <<script>> macro and the new macro isn't a
+        // <</script>>, then don't actually capture the macro
+        if (walked.inScriptBody) continue;
+
         // Mention that e.g. "<<endif>>" alternate ending macros are deprecated
         if (walked.endVariant) {
             logDiagnosticFor(
@@ -1081,10 +1091,6 @@ function parseAndRemoveMacros(
                 `<<end${macroName}>> is deprecated; use <</${macroName}>> instead`,
             );
         }
-
-        // If we're inside a <<script>> macro and the new macro isn't a
-        // <</script>>, then don't actually capture the macro.
-        if (walked.inScriptBody) continue;
 
         captureMacroRefAndTokens(
             isOpenMacro,
@@ -1190,21 +1196,9 @@ function parseAndRemoveMacros(
             if (macroInfo.parents) {
                 // Make sure we're within our parent
                 const parentNames = MacroParent.namesOf(macroInfo.parents);
-                let parentMacroInfo: MacroLocationInfo | undefined;
-                for (
-                    let i = sugarcubeState.unclosedMacros.length - 1;
-                    i >= 0;
-                    --i
-                ) {
-                    if (
-                        parentNames.includes(
-                            sugarcubeState.unclosedMacros[i].name,
-                        )
-                    ) {
-                        parentMacroInfo = sugarcubeState.unclosedMacros[i];
-                        break;
-                    }
-                }
+                const parentMacroInfo = walk.liveOpenMacros.findLast((m) =>
+                    parentNames.includes(m.name),
+                );
                 if (parentMacroInfo !== undefined) {
                     // Record the child and check the number of times it's appeared (if there's a limit)
                     if (macroChildren[parentMacroInfo.id] === undefined) {
@@ -1284,14 +1278,38 @@ function parseAndRemoveMacros(
 
         // Collect substrings with the macro erased so we don't double-parse its contents
         macrolessStrings.push(
-            passageText.slice(lastIndex, m.index),
+            walk.erasedText.slice(lastIndex, m.index),
             " ".repeat(m[0].length),
         );
         lastIndex = m.index + m[0].length;
     }
+    const erasedText = walk.erasedText;
+
+    // We need to produce semantic tokens for comments
+    for (const span of walk.unparsedSpans) {
+        if (span.kind === "comment") {
+            capturePreSemanticTokenFor(
+                span.text,
+                span.at + textIndex,
+                ETokenType.comment,
+                [],
+                sugarcubeState,
+            );
+        }
+    }
+
+    // Warn on any macro that's inside of the setter portion of a link
+    for (const m of erasedText.matchAll(macroInASetterRegex)) {
+        logDiagnosticFor(
+            DiagnosticCodes.SugarCubeLinkSetterIgnoresMacros,
+            m[2],
+            m.index + m[1].length + textIndex,
+            state,
+        );
+    }
 
     // If we have any lingering open tags, they're missing their close tags
-    for (const openTag of sugarcubeState.unclosedMacros) {
+    for (const openTag of walk.liveOpenMacros) {
         // If it's a widget, capture the range as being from its opening to the passage's end
         if (openTag.name === (knownMacros["widget"]?.name || "widget")) {
             sugarcubeState.widgetMacroRanges.push(
@@ -1314,7 +1332,7 @@ function parseAndRemoveMacros(
     sugarcubeState.unclosedMacros = [];
 
     // Include all text after the last macro
-    macrolessStrings.push(passageText.slice(lastIndex));
+    macrolessStrings.push(erasedText.slice(lastIndex));
 
     return macrolessStrings.join("");
 }
@@ -1412,42 +1430,6 @@ function parseHtmlAttributesAndDirectives(
     }
 
     return passageText;
-}
-
-/**
- * Remove all text that we won't parse for SugarCube contents.
- *
- * This includes:
- *   - `"""remove"""`
- *   - `<nowiki>remove</nowiki>`
- *   - `{{{remove}}}`
- *   - `<style>remove</style>`
- *   - `<script>remove</script>`
- *   - `<html>remove</html>`
- *   - `/* remove * /`
- *   - `/% remove %/`
- *   - `<!-- remove -->`
- *
- * @param text Text to remove unparsed text from.
- * @returns The subsection with unparsed text blanked out.
- */
-function removeNonParsedText(
-    text: string,
-    textIndex: number,
-    sugarcubeState: SugarCubeParsingState,
-): string {
-    // We need to produce semantic tokens for comments
-    return eraseNonParsedText(text, (m) => {
-        if (m !== null) {
-            capturePreSemanticTokenFor(
-                m[0],
-                m.index + textIndex,
-                ETokenType.comment,
-                [],
-                sugarcubeState,
-            );
-        }
-    });
 }
 
 /**
@@ -1646,15 +1628,8 @@ export function parsePassageText(
 
         passageText = findAndParseHtml(passageText, textIndex, state);
 
-        // The above gets rid of pure <style> tags; now take care
-        // of <script>, verbatim <html>, no-wiki text, and comments
-
-        passageText = removeNonParsedText(
-            passageText,
-            textIndex,
-            sugarcubeState,
-        );
-
+        // The above gets rid of pure <style> tags. The macro walk erases
+        // <script>, verbatim <html>, no-wiki text, and comments.
         passageText = parseAndRemoveMacros(
             passageText,
             textIndex,

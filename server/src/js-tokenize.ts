@@ -39,9 +39,13 @@ export interface TokenizeResult {
  * Tokenize `text`, keeping whatever was produced before any lexing fault.
  *
  * @param text Text to tokenize.
+ * @param onComment Called with each comment's kind, start and end.
  * @returns The tokens, and whether they reach the end of the text.
  */
-export function tokenize(text: string): TokenizeResult {
+export function tokenize(
+    text: string,
+    onComment?: (isBlock: boolean, start: number, end: number) => void,
+): TokenizeResult {
     // Acorn's `getToken()` function throws on a character it can't tokenize,
     // but I want to keep the tokens up to that point as context for improving
     // error messages.
@@ -50,6 +54,11 @@ export function tokenize(text: string): TokenizeResult {
     try {
         const tokenizer = acorn.tokenizer(text, {
             ecmaVersion: ParseEcmaVersion,
+            onComment:
+                onComment !== undefined
+                    ? (isBlock, _text, start, end) =>
+                          onComment(isBlock, start, end)
+                    : undefined,
         });
         // In theory we could tokenize until `eof` or an error, but just in
         // case Acorn ever changes how it works internally, let's make sure

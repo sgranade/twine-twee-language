@@ -1050,6 +1050,13 @@ describe("SugarCube Completions", () => {
             ["<<script>>x<</i|", undefined],
             ['<<script>>"<</|"', ["script"]],
             ["<<script>>x<</s|", ["script"]],
+            // A closing tag being typed ends the body, so a comment it's in
+            // is plain text
+            ["<<script>>/* <</| */", ["script"]],
+            ["<<if true>>/* <</| */", ["if"]],
+            ["/* <</| */", undefined],
+            // Closing name comes before script completions
+            ["<<script>>x<</s|", ["script"]],
             // A script passage has no macros to close
             [":: P [script]\n<</setu|", ["setup"]],
             // SugarCube wikifies a link's text, so a string still gets
