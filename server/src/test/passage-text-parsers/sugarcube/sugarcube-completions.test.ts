@@ -1110,6 +1110,23 @@ describe("SugarCube Completions", () => {
             ["[[a/*b->P]] <<pr| */", ["print", "prepend"]],
             ['<a title="<<pr|">', undefined],
             ["[[<<pr|", ["print", "prepend"]],
+            // An SVG block hides all but the <a> and <image> tags SugarCube
+            // reads
+            ["<svg><<pr|</svg>", undefined],
+            [
+                '<svg><a data-passage="|"></a></svg>',
+                [
+                    "Audio",
+                    "Other",
+                    "Passage",
+                    "StoryData",
+                    "StoryInit",
+                    "Templates",
+                ],
+            ],
+            ['<svg><a data-passage="P" @title="$go|"></a></svg>', ["$gold"]],
+            ['<svg><rect @title="$go|"/></svg>', undefined],
+            ['<svg><rect data-passage="|"/></svg>', undefined],
             // Script code gets APIs
             [":: S [script]\nSa|", ["Save"]],
             [":: S [script]\nSave.b|", ["Save.base64", "Save.browser"]],

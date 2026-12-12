@@ -115,9 +115,15 @@ export const htmlAttrValue = `(?:"[^"]*?"|'[^']*?'|[^\\s"'=<>\`]+)`;
  */
 export const htmlTag = `<${htmlTagName}(?:\\s+${htmlAttrName}(?:\\s*=\\s*${htmlAttrValue})?)*\\s*\\/?>`;
 /**
- * An `<svg>` opening tag (c.f. `src/markup/parserlib.js` at v2.37.3).
+ * An `<svg>` opening tag (c.f. `src/markup/parserlib.js`).
  */
 export const svgTag = "<[Ss][Vv][Gg][^>]*>";
+/**
+ * An `<svg>` or `</svg>` tag as SugarCube's `svgTag` parser's lookahead
+ * counts them to find the end of an SVG block. Group 1 is `/` for a closing
+ * tag.
+ */
+export const svgNestingTag = "<(\\/?)[Ss][Vv][Gg][^>]*>";
 /**
  * CSS ID or class sigil.
  */

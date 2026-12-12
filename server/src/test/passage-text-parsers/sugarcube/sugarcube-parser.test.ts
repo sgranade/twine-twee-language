@@ -5497,6 +5497,63 @@ describe("SugarCube Parser", () => {
             ],
             // Unparsed text comes before an HTML tag at the same start
             ["<html><<set $v to 1>></html>", [], [], []],
+            // An SVG block hides what's inside it
+            ["<svg><<set $w to 1>></svg>", [], [], []],
+            ["<svg>[[P]] $v</svg>", [], [], []],
+            ["<svg>/* x */</svg>", [], [], []],
+            [
+                "<svg>/* </svg> <<set $w to 1>> */",
+                [],
+                ["set@17", "$w@21"],
+                ["fn@17+3"],
+            ],
+            ["<svg><svg></svg><<set $w to 1>></svg>", [], [], []],
+            ["<svg><<set $w to 1>></svg\n>", [], [], []],
+            // Only an <a> or <image> with a data-passage attribute keeps
+            // its special attributes and attribute directives
+            [
+                '<svg><a data-passage="P" @title="$x" data-setter="$y to 1">t</a></svg>',
+                [],
+                ["P@22", "$x@33", "$y@50"],
+                [],
+            ],
+            [
+                '<svg><IMAGE DATA-PASSAGE="P" @title="$x"/></svg>',
+                [],
+                ["P@26", "$x@37"],
+                [],
+            ],
+            ['<svg><rect @title="$x" data-passage="Q"/></svg>', [], [], []],
+            ['<svg><a @data-passage="$p">t</a></svg>', [], [], []],
+            ['<svg><a title="data-passage" @x="$p">t</a></svg>', [], [], []],
+            // An unclosed <svg> is dropped
+            ["<svg> <<set $w to 1>>", [], ["set@8", "$w@12"], ["fn@8+3"]],
+            // An SVG block that crosses a body boundary doesn't count
+            [
+                "<<if true>><svg><</if>></svg>",
+                [],
+                ["if@2"],
+                ["fn@2+2", "fn@18+3"],
+            ],
+            // Same-name tags in claimed markup or an SVG block nest
+            [
+                "<<if true>>[[<<if x>>]] A <</if>> B <</if>>",
+                [],
+                ["if@2", "<      >@13"],
+                ["fn@2+2", "fn@38+3"],
+            ],
+            [
+                "<<if true>><svg><<if x>></svg> A <</if>> B <</if>>",
+                [],
+                ["if@2"],
+                ["fn@2+2", "fn@45+3"],
+            ],
+            [
+                "<<if true>>[[<<if x>> A <</if>> B <</if>>",
+                ["unterminated link markup@13"],
+                ["if@2"],
+                ["fn@2+2", "fn@36+3"],
+            ],
         ] as [string, string[], string[], string[], string[]?][]) {
             it(`should find body boundaries in the raw text of ${JSON.stringify(passage)}`, () => {
                 const header = ":: Passage\n";

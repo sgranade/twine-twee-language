@@ -1521,6 +1521,7 @@ export function generateCompletions(
             );
             break;
         case "header":
+        case "svg-block":
             break;
     }
 

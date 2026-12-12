@@ -89,6 +89,11 @@ export type CompletionSite =
     | { kind: "header" }
     /** Passage prose */
     | { kind: "markup"; path: Path }
+    /**
+     * Inside an SVG block & outside the tags SugarCube reads in it, where
+     * nothing completes
+     */
+    | { kind: "svg-block" }
     /** A macro's name after `<<`, from `nameStart` to the end of the word */
     | { kind: "macro-name"; nameStart: number; nameEnd: number }
     /**
@@ -889,6 +894,8 @@ export function classifyCompletionContext(
             language: scriptMacroLanguage(openScript.fullText),
             path,
         };
+    } else if (walk.isHiddenInSvgBlock(at)) {
+        site = { kind: "svg-block" };
     } else {
         site = markupTwineScriptSiteAt(text, erased, passage.start, offset) ??
             (areTemplatesAvailable(formatVersion)

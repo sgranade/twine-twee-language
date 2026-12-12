@@ -78,6 +78,7 @@ Four big changes:
 - SugarCube: Properties that contain word operators like `$p.to` no longer cause wrong errors.
 - SugarCube: Quotes or word operators in TwineScript template literals like ``<<set $m to `it's ${$x to 1}` + 'a'>>`` no longer cause wrong errors.
 - SugarCube: Now matches attribute names case-insensitively the way SugarCube does, fixing references, diagnostics, and completions for case-mixed attributes.
+- SugarCube: No longer incorrectly finds macros and markup inside `<svg>` tags.
 - SugarCube: A bunch of fixes to completions:
     - Now includes story variables and properties only assigned to in e.g. `<<set>>` macros.
     - They no longer miss variables like `$_variable` or `_$variable` or properties after an API object's name like `Save.browser`.

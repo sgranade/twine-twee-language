@@ -25,16 +25,34 @@ const claimedMarkupRegex = new RegExp(
         "//",
         "(?<style>@@)",
         SC2Patterns.nakedVariableWithAccessors,
-        SC2Patterns.svgTag,
+        `(?<svg>${SC2Patterns.svgTag})`,
         SC2Patterns.htmlTag,
     ].join("|"),
     "gm",
+);
+// The `<svg>` and `</svg>` tags SugarCube counts to find an SVG block's end
+const svgNestingRegex = new RegExp(SC2Patterns.svgNestingTag, "gm");
+const htmlTagRegex = new RegExp(SC2Patterns.htmlTag, "gm");
+// An HTML tag's name, which starts it
+const htmlTagNameRegex = /^<([^\s/>]+)/;
+// An attribute in an HTML tag after its name. Group 1 is the name.
+const htmlAttrRegex = new RegExp(
+    `\\s+(${SC2Patterns.htmlAttrName})(?:\\s*=\\s*${SC2Patterns.htmlAttrValue})?`,
+    "g",
 );
 // The inline CSS SugarCube reads after a `@@`
 const inlineCssRegex = new RegExp(
     `${SC2Patterns.legacyInlineCss}|${SC2Patterns.inlineCss}`,
     "y",
 );
+
+/**
+ * A span of the walked text.
+ */
+export interface TextSpan {
+    at: number;
+    length: number;
+}
 
 /**
  * Markup that SugarCube takes whole when it starts before a macro tag or
@@ -57,6 +75,12 @@ export interface ClaimedMarkup {
      * its pattern matched.
      */
     failed: boolean;
+    /**
+     * Set if it's an SVG block, which can have the opening tags in it that
+     * SugarCube reads the special attributes and attribute directives of:
+     * `<a>` and `<image>` tags with a `data-passage` attribute.
+     */
+    svgBlock?: { visibleTags: TextSpan[] };
 }
 
 /**
@@ -67,7 +91,8 @@ export interface ClaimedMarkup {
  * @returns The claimed markup.
  */
 function toClaimedMarkup(raw: string, m: RegExpExecArray): ClaimedMarkup {
-    const { link, image, style } = m.groups ?? {};
+    const { link, image, style, svg } = m.groups ?? {};
+    if (svg !== undefined) return toSvgBlock(raw, m);
     if (link !== undefined || image !== undefined) {
         const markup = parseSquareBracketedMarkup(raw, m.index);
         return markup.error === undefined
@@ -90,6 +115,64 @@ function toClaimedMarkup(raw: string, m: RegExpExecArray): ClaimedMarkup {
         }
     }
     return { at: m.index, length: end - m.index, failed: false };
+}
+
+/**
+ * Claim an `<svg>` tag without the SVG block it would start, as when no
+ * `</svg>` closes it.
+ *
+ * @param m The tag's match against `claimedMarkupRegex`.
+ * @returns The claimed markup.
+ */
+function svgTagAlone(m: RegExpExecArray): ClaimedMarkup {
+    return { at: m.index, length: m[0].length, failed: false };
+}
+
+/**
+ * Find an SVG block, which SugarCube's `svgTag` parser ends at the
+ * `</svg>` that closes its `<svg>`, counting nested `<svg>` tags.
+ *
+ * @param raw Raw text.
+ * @param m The block's `<svg>` tag's match against `claimedMarkupRegex`.
+ * @returns The SVG block, or the `<svg>` tag alone if nothing closes it.
+ */
+function toSvgBlock(raw: string, m: RegExpExecArray): ClaimedMarkup {
+    const tagEnd = m.index + m[0].length;
+    let depth = 1;
+    let close: RegExpExecArray | null = null;
+    for (
+        let n = execAt(svgNestingRegex, raw, tagEnd);
+        n !== null;
+        n = svgNestingRegex.exec(raw)
+    ) {
+        depth += n[1] === "/" ? -1 : 1;
+        if (depth === 0) {
+            close = n;
+            break;
+        }
+    }
+    if (close === null) return svgTagAlone(m);
+
+    // SugarCube processes only `<a>` and `<image>` elements with a
+    // `data-passage` attribute. The browser lowercases their names.
+    const visibleTags: TextSpan[] = [];
+    for (
+        let tag = execAt(htmlTagRegex, raw, tagEnd);
+        tag !== null && tag.index + tag[0].length <= close.index;
+        tag = htmlTagRegex.exec(raw)
+    ) {
+        const name = htmlTagNameRegex.exec(tag[0])?.[1].toLowerCase();
+        if (name !== "a" && name !== "image") continue;
+        const attrs = tag[0].slice(name.length + 1).matchAll(htmlAttrRegex);
+        if ([...attrs].some((a) => a[1].toLowerCase() === "data-passage"))
+            visibleTags.push({ at: tag.index, length: tag[0].length });
+    }
+    return {
+        at: m.index,
+        length: close.index + close[0].length - m.index,
+        failed: false,
+        svgBlock: { visibleTags },
+    };
 }
 
 /**
@@ -323,6 +406,7 @@ class UnparsedTextScanner {
     private pos = 0;
     private pending: Pending = { spans: [], macros: [], claimed: [], end: 0 }; // At or after `pos`
     private stale = true; // Whether the pending scan needs running again
+    private erasedPending = 0; // How many spans the pending scan erased
     private readonly claimedByIndex = new Map<number, ClaimedMarkup>(); // Claimed markup by index
 
     /**
@@ -424,17 +508,16 @@ class UnparsedTextScanner {
      * @param pending The new pending scan.
      */
     private setPending(pending: Pending): void {
-        const hadSpans = this.pending.spans.length > 0;
+        const erased = erasedSpans(pending);
+        const unchanged = erased.length === 0 && this.erasedPending === 0;
         this.pending = pending;
-        if (!hadSpans && pending.spans.length === 0) return;
+        this.erasedPending = erased.length;
+        if (unchanged) return;
         const parts = [this.erased.slice(0, this.pos)];
         let at = this.pos;
-        for (const span of pending.spans) {
-            parts.push(
-                this.raw.slice(at, span.at),
-                " ".repeat(span.text.length),
-            );
-            at = span.at + span.text.length;
+        for (const span of erased) {
+            parts.push(this.raw.slice(at, span.at), " ".repeat(span.length));
+            at = span.at + span.length;
         }
         parts.push(this.raw.slice(at));
         this.erased = parts.join("");
@@ -492,8 +575,14 @@ class UnparsedTextScanner {
                 claimed = toClaimedMarkup(this.raw, m);
                 this.claimedByIndex.set(m.index, claimed);
             }
-            // Claimed markup that crosses the boundary doesn't count
+            // Claimed markup that crosses the boundary doesn't count,
+            // but an SVG block's `<svg>` tag still does
             if (claimed.at + claimed.length <= boundary) return claimed;
+            if (
+                claimed.svgBlock !== undefined &&
+                m.index + m[0].length <= boundary
+            )
+                return svgTagAlone(m);
         }
         return null;
     }
@@ -570,6 +659,29 @@ class UnparsedTextScanner {
         }
         return found;
     }
+}
+
+/**
+ * Find the text a pending scan erases.
+ *
+ * @param pending The pending scan.
+ * @returns The erased spans in order.
+ */
+function erasedSpans(pending: Pending): TextSpan[] {
+    const erased: TextSpan[] = pending.spans.map((span) => ({
+        at: span.at,
+        length: span.text.length,
+    }));
+    for (const claimed of pending.claimed) {
+        if (claimed.svgBlock === undefined) continue;
+        let at = claimed.at;
+        for (const tag of claimed.svgBlock.visibleTags) {
+            erased.push({ at, length: tag.at - at });
+            at = tag.at + tag.length;
+        }
+        erased.push({ at, length: claimed.at + claimed.length - at });
+    }
+    return erased.sort((a, b) => a.at - b.at);
 }
 
 /**
@@ -668,6 +780,23 @@ export class MacroWalk {
     }
 
     /**
+     * Whether an index is hidden in an SVG block the walk has skipped so far
+     *
+     * @param index Index in the walked text.
+     * @returns True if it's hidden.
+     */
+    isHiddenInSvgBlock(index: number): boolean {
+        const inside = (span: TextSpan) =>
+            span.at < index && index < span.at + span.length;
+        return this.claimedMarkup.some(
+            (c) =>
+                c.svgBlock !== undefined &&
+                inside(c) &&
+                !c.svgBlock.visibleTags.some(inside),
+        );
+    }
+
+    /**
      * Get a new unique macro ID.
      *
      * @returns The ID.
@@ -702,10 +831,24 @@ export class MacroWalk {
         for (;;) {
             const inScriptBody = this.inScriptBody();
             const { match, committed, committedClaimedMarkup } = scanner.next();
+            this._unparsedSpans.push(...committed);
             this._claimedMarkup.push(...committedClaimedMarkup);
-            for (const span of committed) {
-                this._unparsedSpans.push(span);
-                yield* this.inertTags(span);
+            // Unparsed text and claimed markup hide inert tags, which have
+            // to nest in text order
+            const hidingSpans = [
+                ...committed.map((span) => ({
+                    at: span.at,
+                    end: span.at + span.text.length,
+                    whole: true,
+                })),
+                ...committedClaimedMarkup.map((claimed) => ({
+                    at: claimed.at,
+                    end: claimed.at + claimed.length,
+                    whole: false,
+                })),
+            ].sort((a, b) => a.at - b.at);
+            for (const { at, end, whole } of hidingSpans) {
+                yield* this.inertTags(at, end, whole);
             }
             if (match === null) return;
             yield inScriptBody
@@ -796,21 +939,28 @@ export class MacroWalk {
     }
 
     /**
-     * Find the inert tags in intact unparsed text: same-name opening &
-     * closing tags of open containers, which nest but never run.
+     * Find the inert tags in intact unparsed text, claimed markup, or an SVG
+     * block: same-name opening & closing tags of open containers, which nest
+     * but never run.
      *
-     * @param span The unparsed text.
+     * @param at Where the text that hides them starts.
+     * @param end Where it ends.
+     * @param whole Whether a tag must end inside the text, as in unparsed
+     * text, rather than only start in it, as in claimed markup.
      * @yields Each inert tag.
      */
-    private *inertTags(span: UnparsedSpan): Generator<WalkedMacro> {
+    private *inertTags(
+        at: number,
+        end: number,
+        whole: boolean,
+    ): Generator<WalkedMacro> {
         if (this.openMacros.length === 0) return;
-        const end = span.at + span.text.length;
         for (
-            let m = execAt(macroRegex, this.text, span.at);
+            let m = execAt(macroRegex, this.text, at);
             m !== null && m.index < end;
             m = execAt(macroRegex, this.text, m.index + 2)
         ) {
-            if (m.index + m[0].length > end) continue;
+            if (whole && m.index + m[0].length > end) continue;
             const { info } = resolveMatch(m, this.knownMacros);
             if (
                 info?.container &&
