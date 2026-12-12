@@ -12,14 +12,14 @@ export interface SC2MacroInfo {
 
 /**
  * The parts of a macro body that are entirely skipped in the order that
- * SugarCube tries them. Taken from SugarCube 2 `parserlib.js`.
+ * SugarCube tries them. Adapted from SugarCube 2 `parserlib.js`.
  */
 export const sc2MacroBodyPieces = {
     blockComment: `/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/`,
     lineComment: `//.*\\n`,
     templateString: `\`(?:\\\\.|[^\`\\\\])*?\``,
-    doubleQuotedString: `"(?:\\\\.|[^"\\\\\\n])*?"`,
-    singleQuotedString: `'(?:\\\\.|[^'\\\\\\n])*?'`,
+    doubleQuotedString: `"(?:\\\\.|[^"\\\\])*?"`,
+    singleQuotedString: `'(?:\\\\.|[^'\\\\])*?'`,
     squareBracketed: `\\[(?:[<>]?[Ii][Mm][Gg])?\\[[^\\r\\n]*?\\]\\]+`,
 } as const;
 

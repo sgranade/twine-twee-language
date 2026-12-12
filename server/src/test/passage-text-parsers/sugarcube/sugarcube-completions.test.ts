@@ -1080,6 +1080,8 @@ describe("SugarCube Completions", () => {
             ['<<set $z to "/*">> <<pr| */', ["print", "prepend"]],
             ['<<set $z to "/*" + $go|>> */', ["$gold"]],
             ['<<set $z to "/*" + $go| */', ["$gold"]],
+            // A quoted string in a macro tag can span newlines
+            ['<<set $x to "a\n>> <<pr|">>', undefined],
             [
                 '<<link "/*" "Oth|">> */',
                 [

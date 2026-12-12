@@ -5371,6 +5371,38 @@ describe("SugarCube Parser", () => {
                 ["fn@2+5", "fn@21+3"],
             ],
             ['<< "/*" >> <<set $y to 1>> */', [], [], ["comment@4+25"]],
+            // Quoted strings in a macro tag can span newlines
+            [
+                '<<foo "a\n>><<set $y to 1>>">>',
+                [
+                    "Unable to parse macro argument: unterminated double quoted string@6",
+                ],
+                ["foo@2"],
+                ["fn@2+3"],
+            ],
+            [
+                "<<foo 'a\n>><<set $y to 1>>'>>",
+                [
+                    "Unable to parse macro argument: unterminated single quoted string@6",
+                ],
+                ["foo@2"],
+                ["fn@2+3"],
+            ],
+            [
+                '<<set $x to "a\nb">> <<set $y to 1>>',
+                ["Unterminated string constant@12"],
+                ["set@2", "$x@6", "set@7", "$y@11"],
+                ["fn@2+3", "fn@7+3"],
+            ],
+            // A slash isn't a regex literal (this may change in SugarCube 23.8 btw)
+            [
+                "<<set $x to 4/2>> a <<set $y to 6/3>>",
+                [],
+                ["set@2", "$x@6", "set@22", "$y@26"],
+                ["fn@2+3", "fn@22+3"],
+            ],
+            // A self-closing `/` isn't part of the arguments
+            ["<<set $x to 1/>>", [], ["set@2", "$x@6"], ["fn@2+3"]],
             // A `<<` that doesn't form a tag is plain text
             ["<<set $x /* note */ text", [], ["$x@6"], ["comment@9+10"]],
             [

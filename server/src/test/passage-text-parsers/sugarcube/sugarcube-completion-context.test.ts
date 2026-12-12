@@ -150,7 +150,8 @@ describe("SugarCube Completion Context", () => {
         ['<<= ">>" + Sa|>>', 'argument expression = #2 [">>",+] "Sa"@11'],
         ['<<goto "|">>', 'argument string goto #0 [] ""@8'],
         ["<<goto 'Sa|", 'argument string goto #0 [] "Sa"@8'],
-        ['<<= "a\nSa|', 'argument expression = #0 [] "Sa"@7'],
+        // A quoted string can span lines
+        ['<<= "a\nSa|', 'argument string = #0 [] "Sa"@7'],
         ["<<= /* Sa|", 'argument comment = #1 [/*] "Sa"@7'],
         // A comment in a complete tag is part of the tag, so the arguments
         // are lexed as in an unclosed comment

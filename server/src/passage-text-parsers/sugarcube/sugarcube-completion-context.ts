@@ -267,8 +267,7 @@ function endsInTemplateSubstitution(text: string): boolean {
  */
 function lexicalSpotAtEnd(text: string): "expression" | "string" | "comment" {
     // Complete pieces are skipped. A piece that opens and isn't closed by the
-    // end of the text holds it, except a `"` or `'` string, which can't span
-    // lines.
+    // end of the text holds it.
     let at = 0;
     while (at < text.length) {
         const pieceLength = macroBodyPieceLengthAt(text, at);
@@ -278,7 +277,7 @@ function lexicalSpotAtEnd(text: string): "expression" | "string" | "comment" {
         }
         const c = text[at];
         if (c === '"' || c === "'") {
-            if (!/[\r\n]/.test(text.slice(at))) return "string";
+            return "string";
         } else if (c === "`") {
             return endsInTemplateSubstitution(text.slice(at + 1))
                 ? "expression"
