@@ -1547,6 +1547,9 @@ describe("Completions", () => {
             ["<<if |", unaryOperators, true],
             ["<<set $a to setup.f($b, |", unaryOperators, true],
             ["<<print ++ |", unaryOperators, true],
+            // A closing macro's name is longer than the macro it closes
+            ["<<endif n|", ["ndef", "not"], false],
+            ["<</if n|", ["ndef", "not"], false],
             // Positions that don't take a keyword
             ["<<set |", [], true],
             ["<<set $a to 1, |", [], true],

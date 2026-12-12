@@ -1146,10 +1146,7 @@ function argumentOperatorsAt(
     const kind = macro.info?.twineScriptArguments;
     if (kind === undefined || site.in !== "expression") return [];
     return twineScriptOperatorsAt(
-        // The macro's text from after its `<<` and name to the path
-        document
-            .getText()
-            .slice(macro.start + 2 + macro.name.length, path.start),
+        document.getText().slice(site.argumentsStart, path.start),
         path.text,
         kind,
         macro.name === "for",
