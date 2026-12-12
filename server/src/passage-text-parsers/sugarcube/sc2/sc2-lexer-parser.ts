@@ -88,6 +88,39 @@ function parseLinkSetter(
 }
 
 /**
+ * Parse an image's source, if any.
+ *
+ * @param markupData Markup data about the image.
+ * @param textIndex Index of the text the markup data's positions are relative to (zero-based).
+ * @param state Parsing state.
+ * @param sugarcubeState SugarCube-specific parsing state.
+ */
+export function parseSugarCubeImageSource(
+    markupData: LinkMarkupData,
+    textIndex: number,
+    state: ParsingState,
+    sugarcubeState: SugarCubeParsingState,
+): void {
+    // SugarCube evaluates an image source as TwineScript if it can.
+    if (
+        markupData.source === undefined ||
+        !isTwineScriptExpression(markupData.source.text)
+    )
+        return;
+    createVariableAndPropertyReferences(
+        tokenizeTwineScript(
+            markupData.source.text,
+            markupData.source.at + textIndex,
+            state.textDocument,
+            sugarcubeState,
+            { isProgram: false }, // SC2 checks it as an expression
+        ),
+        state,
+        sugarcubeState,
+    );
+}
+
+/**
  * Parse an SC2 Twine link.
  *
  * @param text Text to parse.
@@ -162,23 +195,7 @@ export function parseSugarCubeTwineLink(
             );
         }
     } else if (error === undefined && markupData.isImage) {
-        // SugarCube evaluates an image source as TwineScript if it can
-        if (
-            markupData.source !== undefined &&
-            isTwineScriptExpression(markupData.source.text)
-        ) {
-            createVariableAndPropertyReferences(
-                tokenizeTwineScript(
-                    markupData.source.text,
-                    markupData.source.at + textIndex,
-                    state.textDocument,
-                    sugarcubeState,
-                    { isProgram: false }, // SC2 checks it as an expression
-                ),
-                state,
-                sugarcubeState,
-            );
-        }
+        parseSugarCubeImageSource(markupData, textIndex, state, sugarcubeState);
         // An image's link and setter work like a regular link's
         if (markupData.link !== undefined) {
             parseSugarCubePassageRefOrTwinescriptExpr(

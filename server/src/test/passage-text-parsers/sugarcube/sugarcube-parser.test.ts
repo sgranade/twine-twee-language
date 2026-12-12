@@ -5356,6 +5356,39 @@ describe("SugarCube Parser", () => {
             ["<style>>p{}</style>", [], [], [], [">p{}@7"]],
             ["<style>p{}</style>>", [], [], [], ["p{}@7"]],
             ["<style>a</style>> b</style>", [], [], [], ["a@7"]],
+            // SugarCube rewrites image markup in a <style> block to `url()`
+            [
+                "<style>[img[$portrait]]</style> [img[$pic]]",
+                [],
+                ["$portrait@12", "$pic@37"],
+                [],
+                [`url(${" ".repeat(11)})@7`],
+            ],
+            [
+                "<style>body{background:[img[$p]]}</style>",
+                [],
+                ["$p@28"],
+                [],
+                [`body{background:url(${" ".repeat(4)})}@7`],
+            ],
+            [
+                "<style>[img[bg.png]]</style>",
+                [],
+                [],
+                [],
+                [`url(${" ".repeat(8)})@7`],
+            ],
+            [
+                "<style>[img[$a][$b]]</style>",
+                [],
+                ["$a@12"],
+                [],
+                [`url(${" ".repeat(8)})@7`],
+            ],
+            // Image markup that doesn't parse fully is left alone
+            ["<style>[img[$a]]]</style>", [], [], [], ["[img[$a]]]@7"]],
+            ["<style>[img[$a]</style>", [], [], [], ["[img[$a]@7"]],
+            ["<style>[img[$a\n]]</style>", [], [], [], ["[img[$a\n]]@7"]],
             [
                 "<style>p{} <<set $x to 1>>",
                 [],
