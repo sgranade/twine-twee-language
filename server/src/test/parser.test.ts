@@ -457,6 +457,99 @@ describe("Server Twine Parser", () => {
                 expect(result.range).to.eql(Range.create(1, 0, 1, 11));
             });
 
+            it("should leave image markup raw in a stylesheet passage if the story format has no stylesheet hook", () => {
+                const callbacks = new MockCallbacks();
+                const doc = TextDocument.create(
+                    "fake-uri",
+                    "",
+                    0,
+                    ":: Passage 1 [stylesheet]\nbody{background:[img[bg.png]]}",
+                );
+                const receivedContents: string[] = [];
+
+                uut.parse(
+                    doc,
+                    callbacks,
+                    ParseLevel.Full,
+                    undefined,
+                    () =>
+                        ({
+                            id: "FakeFormat",
+                            parsePassageText: (passageText: string) => {
+                                receivedContents.push(passageText);
+                            },
+                        }) as unknown as StoryFormatParser,
+                );
+
+                expect({
+                    css: callbacks.embeddedDocuments.map((d) =>
+                        d.document.getText(),
+                    ),
+                    receivedContents,
+                }).to.eql({
+                    css: ["body{background:[img[bg.png]]}"],
+                    receivedContents: [],
+                });
+            });
+
+            it("should leave image markup raw in a stylesheet passage if there's no story format", () => {
+                const callbacks = new MockCallbacks();
+                const doc = TextDocument.create(
+                    "fake-uri",
+                    "",
+                    0,
+                    ":: Passage 1 [stylesheet]\nbody{background:[img[bg.png]]}",
+                );
+
+                uut.parse(
+                    doc,
+                    callbacks,
+                    ParseLevel.Full,
+                    undefined,
+                    noStoryFormatParser,
+                );
+
+                expect(
+                    callbacks.embeddedDocuments.map((d) =>
+                        d.document.getText(),
+                    ),
+                ).to.eql(["body{background:[img[bg.png]]}"]);
+            });
+
+            it("should send a stylesheet passage to the story format's stylesheet hook", () => {
+                const callbacks = new MockCallbacks();
+                const doc = TextDocument.create(
+                    "fake-uri",
+                    "",
+                    0,
+                    ":: Passage 1 [stylesheet]\nP1 contents",
+                );
+                const received: [string, number][] = [];
+
+                uut.parse(
+                    doc,
+                    callbacks,
+                    ParseLevel.Full,
+                    undefined,
+                    () =>
+                        ({
+                            id: "FakeFormat",
+                            parsePassageText: () => {},
+                            parseStylesheetPassage: (
+                                passageText: string,
+                                textIndex: number,
+                            ) => {
+                                received.push([passageText, textIndex]);
+                            },
+                        }) as unknown as StoryFormatParser,
+                );
+
+                expect({
+                    css: callbacks.embeddedDocuments.length,
+                    received,
+                }).to.eql({ css: 0, received: [["P1 contents", 26]] });
+            });
+
             it("should call back with the passage's metadata captured", () => {
                 const callbacks = new MockCallbacks();
                 const doc = TextDocument.create(

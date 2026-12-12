@@ -6,7 +6,11 @@ import {
     Location,
     Range,
 } from "vscode-languageserver";
+import { TextDocument } from "vscode-languageserver-textdocument";
 
+import { doValidation } from "../../../embedded-languages";
+import { parse } from "../../../parser";
+import { ParseLevel } from "../../../parser-types";
 import { ProjSymbol, TwineSymbolKind } from "../../../project-index";
 import { ETokenModifier, ETokenType } from "../../../semantic-tokens";
 import { tweeConfigFileToMacrosAndEnums } from "../../../passage-text-parsers/sugarcube/macros";
@@ -37,29 +41,17 @@ class MockCallbacks extends BaseMockCallbacks {
 describe("SugarCube Parser", () => {
     describe("special passages", () => {
         it("should create an embedded css document for a stylesheet-tagged passage", () => {
-            const header = ":: Passage [stylesheet]\n";
-            const passage = "Contents!\n";
             const callbacks = new MockCallbacks();
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: header + passage,
-                callbacks: callbacks,
-            });
-            state.currentPassage = buildPassage({
-                label: "Passage",
-            });
-            state.currentPassage.tags = [
-                {
-                    contents: "stylesheet",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(0, 12, 0, 22),
-                    ),
-                },
-            ];
-            const parser = uut.getSugarCubeParser(undefined);
+            const doc = TextDocument.create(
+                "fake-uri",
+                "",
+                0,
+                ":: Passage [stylesheet]\nContents!\n",
+            );
 
-            parser?.parsePassageText(passage, header.length, state);
+            parse(doc, callbacks, ParseLevel.Full, undefined, () =>
+                uut.getSugarCubeParser(undefined),
+            );
             const result = callbacks.embeddedDocuments[0];
 
             expect(callbacks.embeddedDocuments.length).to.equal(1);
@@ -68,6 +60,63 @@ describe("SugarCube Parser", () => {
             expect(result.range).to.eql(Range.create(1, 0, 2, 0));
             expect(result.isPassage).to.be.false;
         });
+
+        // SugarCube rewrites image markup in a stylesheet passage to `url()`,
+        // using the source as literal text. Each row is [passage text, CSS
+        // document text, whether the CSS service should find no errors].
+        for (const [passage, css, cssIsValid] of [
+            [
+                "body{background:[img[bg.png]];color:red}",
+                `body{background:url(${" ".repeat(8)});color:red}`,
+                true,
+            ],
+            [
+                "body{background:[img[$bg]]}",
+                `body{background:url(${" ".repeat(5)})}`,
+                true,
+            ],
+            // Image markup that doesn't parse fully is left alone
+            [
+                "body{background:[img[a.png]]]}",
+                "body{background:[img[a.png]]]}",
+                false,
+            ],
+            ["body{color:red}", "body{color:red}", true],
+        ] as [string, string, boolean][]) {
+            it(`should mask image markup in the stylesheet passage ${JSON.stringify(passage)}`, async () => {
+                const callbacks = new MockCallbacks();
+                const doc = TextDocument.create(
+                    "fake-uri",
+                    "",
+                    0,
+                    ":: Passage [stylesheet]\n" + passage,
+                );
+
+                parse(doc, callbacks, ParseLevel.Full, undefined, () =>
+                    uut.getSugarCubeParser(undefined),
+                );
+                const [result] = callbacks.embeddedDocuments;
+                const cssErrors = cssIsValid ? await doValidation(result) : [];
+
+                expect({
+                    css: callbacks.embeddedDocuments.map((d) =>
+                        d.document.getText(),
+                    ),
+                    references: callbacks.references
+                        .filter((r) => r.kind !== TwineSymbolKind.Tag)
+                        .map((r) => r.contents),
+                    diagnostics: callbacks.errors.map((e) => e.message),
+                    tokens: callbacks.tokens.length,
+                    cssErrors: cssErrors.map((e) => e.message),
+                }).to.eql({
+                    css: [css],
+                    references: [],
+                    diagnostics: [],
+                    tokens: 0,
+                    cssErrors: [],
+                });
+            });
+        }
 
         it("should not create an embedded html document on a Twine.audio tagged passage", () => {
             const header = ":: Passage [Twine.audio]\n";

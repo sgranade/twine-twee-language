@@ -805,7 +805,15 @@ function parsePassageText(
     } else if (passage.name.contents === "StoryData") {
         // Do nothing -- we parsed it before parsing any other passages
     } else if (passage.isStylesheet) {
-        parseStylesheetPassage(passageText, textIndex, state);
+        if (state.storyFormatParser?.parseStylesheetPassage !== undefined) {
+            state.storyFormatParser.parseStylesheetPassage(
+                passageText,
+                textIndex,
+                state,
+            );
+        } else {
+            parseStylesheetPassage(passageText, textIndex, state);
+        }
     } else {
         state.storyFormatParser?.parsePassageText(
             passageText,
