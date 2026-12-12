@@ -7,23 +7,21 @@ import {
     Location,
     Range,
 } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes } from "@tt3/shared";
 import { Index } from "../../../project-index";
 import { OSugarCubeSymbolKind } from "../../../passage-text-parsers/sugarcube/types";
+import { buildDocument } from "../../builders";
 
 import * as uut from "../../../passage-text-parsers/sugarcube";
 
 describe("SugarCube Diagnostics", () => {
     describe("variables", () => {
         it("should warn on a variable with no matching variable setting", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try {var1}",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try {var1}",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -50,12 +48,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should support disabling variable with no matching variable setting warnings", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try {var1}",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try {var1}",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -77,12 +73,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should not warn on a variable with a matching variable setting", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try {var1}",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try {var1}",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -110,12 +104,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should not warn on a variable with no matching set variable that is a built-in SugarCube variable", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try {State.passage}",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try {State.passage}",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -134,12 +126,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should not warn on a property with no matching set property if it matches a built-in JS object's instance property", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try {arrayvar.length}",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try {arrayvar.length}",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -158,12 +148,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should not warn on a property with no matching set property if it matches a SugarCube object's property", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try {State.bottom}",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try {State.bottom}",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -182,7 +170,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should warn on `$player.name` that is never set", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -201,7 +192,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should warn on `$item.description` that is never set", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -220,7 +214,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should not warn on `$inventory.length` that is never set", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -239,7 +236,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should not warn on `$player.stats.length` that is never set", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -258,7 +258,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should not warn on `$arr.push` when called that is never set", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -278,7 +281,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should warn on `$quest.find` that is never set", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -297,7 +303,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should warn on `$player.keys` that is never set", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -316,7 +325,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should not warn on `$quest.find` when called that is never set", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -353,7 +365,7 @@ describe("SugarCube Diagnostics", () => {
             });
 
             it("should not warn on a property of an opaque variable set in another file", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "");
+                const doc = buildDocument({ uri: "fake-uri" });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     read("_r.isError", OSugarCubeSymbolKind.Property),
@@ -369,7 +381,7 @@ describe("SugarCube Diagnostics", () => {
             });
 
             it("should not warn on a nested property beneath an opaque variable", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "");
+                const doc = buildDocument({ uri: "fake-uri" });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     read("_r.a.b", OSugarCubeSymbolKind.Property),
@@ -385,7 +397,7 @@ describe("SugarCube Diagnostics", () => {
             });
 
             it("should not warn on a property beneath an opaque property path", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "");
+                const doc = buildDocument({ uri: "fake-uri" });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     read("$a.b.c", OSugarCubeSymbolKind.Property),
@@ -401,7 +413,7 @@ describe("SugarCube Diagnostics", () => {
             });
 
             it("should warn on a never-set sibling of an opaque property path", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "");
+                const doc = buildDocument({ uri: "fake-uri" });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     read("$a.x", OSugarCubeSymbolKind.Property),
@@ -417,7 +429,7 @@ describe("SugarCube Diagnostics", () => {
             });
 
             it("should warn on a property of a variable whose only write isn't opaque", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "");
+                const doc = buildDocument({ uri: "fake-uri" });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     read("$x.foo", OSugarCubeSymbolKind.Property),
@@ -439,12 +451,10 @@ describe("SugarCube Diagnostics", () => {
 
     describe("macros", () => {
         it("should warn on an unrecognized macro", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try <<this>>",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try <<this>>",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -471,12 +481,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should support disabling unrecognized macro warnings", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try <<this>>",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try <<this>>",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -500,12 +508,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should not warn on an unrecognized macro if there's a matching macro definition", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try <<this>>",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try <<this>>",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -534,7 +540,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should error on a macro (widget) definition with the same name as a built-in macro", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Placeholder",
+            });
             const index = new Index();
             index.setDefinitions("fake-uri", [
                 {
@@ -562,7 +571,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should support disabling a no-macro-with-same-name-as-a-built-in-one error", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Placeholder",
+            });
             const index = new Index();
             index.setDefinitions("fake-uri", [
                 {
@@ -587,7 +599,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should error on a macro (widget) that's defined twice", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Placeholder",
+            });
             const index = new Index();
             index.setDefinitions("fake-uri", [
                 {
@@ -634,7 +649,10 @@ describe("SugarCube Diagnostics", () => {
         });
 
         it("should support disabling duplicate macro (widget) definition errors", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Placeholder",
+            });
             const index = new Index();
             index.setDefinitions("fake-uri", [
                 {

@@ -1,8 +1,8 @@
 import "mocha";
 import { expect } from "chai";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { allMacros } from "../../../passage-text-parsers/sugarcube/macros";
+import { buildDocument } from "../../builders";
 
 import * as uut from "../../../passage-text-parsers/sugarcube/sugarcube-completion-context";
 
@@ -30,12 +30,9 @@ function classify(
         : header + textWithCursor;
     const base = textWithCursor.startsWith("::") ? 0 : header.length;
     const offset = fullText.indexOf("|");
-    const doc = TextDocument.create(
-        "fake-uri",
-        "",
-        0,
-        fullText.slice(0, offset) + fullText.slice(offset + 1),
-    );
+    const doc = buildDocument({
+        content: fullText.slice(0, offset) + fullText.slice(offset + 1),
+    });
     const context = uut.classifyCompletionContext(
         doc,
         doc.positionAt(offset),
@@ -86,6 +83,7 @@ function summarize(
         case "twinescript":
             return `twinescript ${site.in} ${path(site.path)}`;
     }
+    return "this should never happen";
 }
 
 describe("SugarCube Completion Context", () => {

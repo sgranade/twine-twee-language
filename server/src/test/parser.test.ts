@@ -2,14 +2,13 @@ import "mocha";
 import { expect } from "chai";
 
 import { Range, Position, Location } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes, StoryFormat } from "@tt3/shared";
 import { ParseLevel } from "../parser-types";
 import { ParsingState, StoryFormatParser } from "../passage-text-parsers/types";
 import { TwineSymbolKind } from "../project-index";
 import { ETokenType } from "../semantic-tokens";
-import { MockCallbacks, buildParsingState } from "./builders";
+import { MockCallbacks, buildDocument, buildParsingState } from "./builders";
 
 import * as uut from "../parser";
 
@@ -38,12 +37,10 @@ describe("Server Twine Parser", () => {
         describe("General", () => {
             it("should call back on a passage", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1\nP1 contents\n\n:: Passage 2\nP2 contents",
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: Passage 1\nP1 contents\n\n:: Passage 2\nP2 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -58,12 +55,10 @@ describe("Server Twine Parser", () => {
 
             it("should create a folding range on a passage", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1\nP1 contents\n\n:: Passage 2\nP2 contents",
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: Passage 1\nP1 contents\n\n:: Passage 2\nP2 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -81,12 +76,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back with the passage's name", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 \nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 \nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -103,12 +95,9 @@ describe("Server Twine Parser", () => {
 
             it("should properly decode escaped characters", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: \\[Passage\\] \\1 \nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: \\[Passage\\] \\1 \nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -125,12 +114,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back with the passage name's location", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 \nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 \nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -146,12 +132,10 @@ describe("Server Twine Parser", () => {
 
             it("should call back with the passage's tag names and locations captured", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [tag-1  tag_2]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: ":: Passage 1 [tag-1  tag_2]\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -182,12 +166,10 @@ describe("Server Twine Parser", () => {
 
             it("should capture the passage tags as tag references", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [tag-1  tag_2]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: ":: Passage 1 [tag-1  tag_2]\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -220,12 +202,9 @@ describe("Server Twine Parser", () => {
 
             it("should ignore repeated tags", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [tag-1 tag_2 tag-1]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 [tag-1 tag_2 tag-1]\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -278,12 +257,10 @@ describe("Server Twine Parser", () => {
             ][]) {
                 it(`should locate the tags in ${JSON.stringify(header)}`, () => {
                     const callbacks = new MockCallbacks();
-                    const doc = TextDocument.create(
-                        "fake-uri",
-                        "",
-                        0,
-                        `${header}\nP1 contents`,
-                    );
+                    const doc = buildDocument({
+                        uri: "fake-uri",
+                        content: `${header}\nP1 contents`,
+                    });
 
                     uut.parse(
                         doc,
@@ -320,12 +297,10 @@ describe("Server Twine Parser", () => {
 
             it("should capture passage tags with escaped metacharacters", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [tag-1 \\[tag_2\\]]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: ":: Passage 1 [tag-1 \\[tag_2\\]]\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -356,12 +331,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back on passages with the script tag with the passage's isScript set", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [script]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 [script]\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -376,12 +348,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back on passages without the script tag with the passage's isScript not set", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [not-a-script]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 [not-a-script]\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -396,12 +365,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back on passages with the stylesheet tag with the passage's isStylesheet set", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [stylesheet]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 [stylesheet]\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -416,12 +382,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back on passages without the stylesheet tag with the passage's isStylesheet not set", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [not-a-stylesheet]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 [not-a-stylesheet]\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -436,12 +399,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back on stylesheet passages with an embedded passage", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [stylesheet]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 [stylesheet]\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -459,12 +419,10 @@ describe("Server Twine Parser", () => {
 
             it("should leave image markup raw in a stylesheet passage if the story format has no stylesheet hook", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [stylesheet]\nbody{background:[img[bg.png]]}",
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: Passage 1 [stylesheet]\nbody{background:[img[bg.png]]}",
+                });
                 const receivedContents: string[] = [];
 
                 uut.parse(
@@ -494,12 +452,10 @@ describe("Server Twine Parser", () => {
 
             it("should leave image markup raw in a stylesheet passage if there's no story format", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [stylesheet]\nbody{background:[img[bg.png]]}",
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: Passage 1 [stylesheet]\nbody{background:[img[bg.png]]}",
+                });
 
                 uut.parse(
                     doc,
@@ -518,12 +474,9 @@ describe("Server Twine Parser", () => {
 
             it("should send a stylesheet passage to the story format's stylesheet hook", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 [stylesheet]\nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 [stylesheet]\nP1 contents",
+                });
                 const received: [string, number][] = [];
 
                 uut.parse(
@@ -552,12 +505,11 @@ describe("Server Twine Parser", () => {
 
             it("should call back with the passage's metadata captured", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ':: Passage 1 {"position":"600,400", "size":"100,200"}\nP1 contents',
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content:
+                        ':: Passage 1 {"position":"600,400", "size":"100,200"}\nP1 contents',
+                });
 
                 uut.parse(
                     doc,
@@ -583,12 +535,10 @@ describe("Server Twine Parser", () => {
 
             it("should call back on passage metadata with an embedded passage", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ':: Passage 1 {"position":"600,400", "size":"100,200"}\nP1 contents',
-                );
+                const doc = buildDocument({
+                    content:
+                        ':: Passage 1 {"position":"600,400", "size":"100,200"}\nP1 contents',
+                });
 
                 uut.parse(
                     doc,
@@ -608,12 +558,11 @@ describe("Server Twine Parser", () => {
 
             it("should call back with both the passage's tags and metadata", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ':: Passage 1 [tag-1] {"position":"600,400"}\nP1 contents',
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content:
+                        ':: Passage 1 [tag-1] {"position":"600,400"}\nP1 contents',
+                });
 
                 uut.parse(
                     doc,
@@ -647,12 +596,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back with the passage's scope", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 \nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 \nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -669,12 +615,9 @@ describe("Server Twine Parser", () => {
 
             it("should set a passage's scope to end before the next one", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 \nP1 contents\n:: Passage 2",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 \nP1 contents\n:: Passage 2",
+                });
 
                 uut.parse(
                     doc,
@@ -691,12 +634,9 @@ describe("Server Twine Parser", () => {
 
             it("should set a passage's scope to end before the next one, even on Windows", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1 \r\nP1 contents\r\n:: Passage 2",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1 \r\nP1 contents\r\n:: Passage 2",
+                });
 
                 uut.parse(
                     doc,
@@ -713,12 +653,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back on a passage even when told to parse Passage Names only", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1\nP1 contents\n",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1\nP1 contents\n",
+                });
 
                 uut.parse(
                     doc,
@@ -736,12 +673,9 @@ describe("Server Twine Parser", () => {
 
             it("should not call back on a passage when told to parse StoryData only", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage 1\nP1 contents",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage 1\nP1 contents",
+                });
 
                 uut.parse(
                     doc,
@@ -758,12 +692,9 @@ describe("Server Twine Parser", () => {
         describe("Special Passages", () => {
             it("should call back on StoryTitle with the story's title", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryTitle\nSweet title!\n",
-                );
+                const doc = buildDocument({
+                    content: ":: StoryTitle\nSweet title!\n",
+                });
 
                 uut.parse(
                     doc,
@@ -778,12 +709,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back on StoryTitle with the title's range", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryTitle\nSweet title!",
-                );
+                const doc = buildDocument({
+                    content: ":: StoryTitle\nSweet title!",
+                });
 
                 uut.parse(
                     doc,
@@ -803,12 +731,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back on StoryTitle with the title's range, even on Windows", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryTitle\r\nSweet title!",
-                );
+                const doc = buildDocument({
+                    content: ":: StoryTitle\r\nSweet title!",
+                });
 
                 uut.parse(
                     doc,
@@ -828,12 +753,9 @@ describe("Server Twine Parser", () => {
 
             it("should call back on StoryTitle even if told to parse only passage names", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryTitle\r\nSweet title!",
-                );
+                const doc = buildDocument({
+                    content: ":: StoryTitle\r\nSweet title!",
+                });
 
                 uut.parse(
                     doc,
@@ -853,12 +775,9 @@ describe("Server Twine Parser", () => {
 
             it("should not call back on StoryTitle if told to parse only StoryData passages", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryTitle\r\nSweet title!",
-                );
+                const doc = buildDocument({
+                    content: ":: StoryTitle\r\nSweet title!",
+                });
 
                 uut.parse(
                     doc,
@@ -873,16 +792,14 @@ describe("Server Twine Parser", () => {
 
             it("should call back on StoryData with an embedded passage", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" +
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
                         "{\n" +
                         '\t"ifid": "62891577-8D8E-496F-B46C-9FF0194C0EAC"\n' +
                         "}\n\n" +
                         ":: NextPassage\nContent",
-                );
+                });
 
                 uut.parse(
                     doc,
@@ -904,15 +821,13 @@ describe("Server Twine Parser", () => {
 
             it("should call back on StoryData with the data's range", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" +
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
                         "{\n" +
                         '\t"ifid": "62891577-8D8E-496F-B46C-9FF0194C0EAC"\n' +
                         "}\n",
-                );
+                });
 
                 uut.parse(
                     doc,
@@ -932,15 +847,13 @@ describe("Server Twine Parser", () => {
 
             it("should call back on StoryData with the data's range, even on Windows", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\r\n" +
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\r\n" +
                         "{\r\n" +
                         '\t"ifid": "62891577-8D8E-496F-B46C-9FF0194C0EAC"\r\n' +
                         "}\r\n",
-                );
+                });
 
                 uut.parse(
                     doc,
@@ -963,12 +876,11 @@ describe("Server Twine Parser", () => {
                 const storyData = buildStoryData({
                     ifid: "62891577-8D8E-496F-B46C-9FF0194C0EAC",
                 });
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" + JSON.stringify(storyData, null, "\t"),
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
+                        JSON.stringify(storyData, null, "\t"),
+                });
 
                 uut.parse(
                     doc,
@@ -988,12 +900,11 @@ describe("Server Twine Parser", () => {
                 const storyData = buildStoryData({
                     format: "MySuperSweetFormat",
                 });
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" + JSON.stringify(storyData, null, "\t"),
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
+                        JSON.stringify(storyData, null, "\t"),
+                });
 
                 uut.parse(
                     doc,
@@ -1014,12 +925,11 @@ describe("Server Twine Parser", () => {
                     format: "MySuperSweetFormat",
                     formatVersion: "17.2",
                 });
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" + JSON.stringify(storyData, null, "\t"),
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
+                        JSON.stringify(storyData, null, "\t"),
+                });
 
                 uut.parse(
                     doc,
@@ -1040,12 +950,11 @@ describe("Server Twine Parser", () => {
                     ifid: "9F187C0A-AE64-465A-8B13-B30B9DE446E2",
                     "format-version": "17.2",
                 };
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" + JSON.stringify(storyData, null, "\t"),
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
+                        JSON.stringify(storyData, null, "\t"),
+                });
 
                 uut.parse(
                     doc,
@@ -1063,12 +972,11 @@ describe("Server Twine Parser", () => {
                 const storyData = buildStoryData({
                     start: "17.2",
                 });
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" + JSON.stringify(storyData, null, "\t"),
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
+                        JSON.stringify(storyData, null, "\t"),
+                });
 
                 uut.parse(
                     doc,
@@ -1089,12 +997,11 @@ describe("Server Twine Parser", () => {
                         "tag-1": "black",
                     },
                 };
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" + JSON.stringify(storyData, null, "\t"),
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
+                        JSON.stringify(storyData, null, "\t"),
+                });
 
                 uut.parse(
                     doc,
@@ -1112,12 +1019,11 @@ describe("Server Twine Parser", () => {
             it("should call back on StoryData with the zoom level included", () => {
                 const callbacks = new MockCallbacks();
                 const storyData = buildStoryData({ zoom: 0.83 });
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" + JSON.stringify(storyData, null, "\t"),
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
+                        JSON.stringify(storyData, null, "\t"),
+                });
 
                 uut.parse(
                     doc,
@@ -1132,15 +1038,13 @@ describe("Server Twine Parser", () => {
 
             it("should call back on StoryData even if told to parse passage names only", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" +
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
                         "{\n" +
                         '\t"ifid": "62891577-8D8E-496F-B46C-9FF0194C0EAC"\n' +
                         "}\n",
-                );
+                });
 
                 uut.parse(
                     doc,
@@ -1160,15 +1064,13 @@ describe("Server Twine Parser", () => {
 
             it("should call back on StoryData if told to parse StoryData only", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: StoryData\n" +
+                const doc = buildDocument({
+                    content:
+                        ":: StoryData\n" +
                         "{\n" +
                         '\t"ifid": "62891577-8D8E-496F-B46C-9FF0194C0EAC"\n' +
                         "}\n",
-                );
+                });
 
                 uut.parse(
                     doc,
@@ -1190,12 +1092,9 @@ describe("Server Twine Parser", () => {
         describe("Passage Text Parsing", () => {
             it("should parse passage text based on the initial story format", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage\nI am the passage contents!\n",
-                );
+                const doc = buildDocument({
+                    content: ":: Passage\nI am the passage contents!\n",
+                });
                 const receivedContents: string[] = [];
 
                 uut.parse(
@@ -1225,18 +1124,16 @@ describe("Server Twine Parser", () => {
 
             it("should parse passage text based on the story format in the StoryData passage", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage\nI am the passage contents!\n\n" +
+                const doc = buildDocument({
+                    content:
+                        ":: Passage\nI am the passage contents!\n\n" +
                         ":: StoryData\n" +
                         "{\n" +
                         '\t"ifid": "62891577-8D8E-496F-B46C-9FF0194C0EAC"\n' +
                         '\t"format": "FakeFormat"\n' +
                         "}\n\n" +
                         ":: Other Passage\nMe? Also contents!\n\n",
-                );
+                });
                 const receivedContents: string[] = [];
 
                 uut.parse(
@@ -1267,12 +1164,10 @@ describe("Server Twine Parser", () => {
 
             it("should set the current passage in the parsing state before parsing passage text", () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage to be parsed\nI am the passage contents!\n",
-                );
+                const doc = buildDocument({
+                    content:
+                        ":: Passage to be parsed\nI am the passage contents!\n",
+                });
                 const receivedContents: string[] = [];
 
                 uut.parse(
@@ -1727,12 +1622,10 @@ describe("Server Twine Parser", () => {
             describe("General", () => {
                 it("should flag passages with metadata before tags", () => {
                     const callbacks = new MockCallbacks();
-                    const doc = TextDocument.create(
-                        "fake-uri",
-                        "",
-                        0,
-                        ':: Passage 1 {"position":"600,400"} [tag]\nP1 contents',
-                    );
+                    const doc = buildDocument({
+                        content:
+                            ':: Passage 1 {"position":"600,400"} [tag]\nP1 contents',
+                    });
 
                     uut.parse(
                         doc,
@@ -1753,12 +1646,10 @@ describe("Server Twine Parser", () => {
 
                 it("should flag passages with text after metadata", () => {
                     const callbacks = new MockCallbacks();
-                    const doc = TextDocument.create(
-                        "fake-uri",
-                        "",
-                        0,
-                        ':: Passage 1 {"position":"600,400"} Bad!\nP1 contents',
-                    );
+                    const doc = buildDocument({
+                        content:
+                            ':: Passage 1 {"position":"600,400"} Bad!\nP1 contents',
+                    });
 
                     uut.parse(
                         doc,
@@ -1779,12 +1670,9 @@ describe("Server Twine Parser", () => {
 
                 it("should flag passages with text after tags when there is no metadata", () => {
                     const callbacks = new MockCallbacks();
-                    const doc = TextDocument.create(
-                        "fake-uri",
-                        "",
-                        0,
-                        ":: Passage 1 [tag1] Bad!\nP1 contents",
-                    );
+                    const doc = buildDocument({
+                        content: ":: Passage 1 [tag1] Bad!\nP1 contents",
+                    });
 
                     uut.parse(
                         doc,
@@ -1805,12 +1693,9 @@ describe("Server Twine Parser", () => {
 
                 it("should flag passages with names containing unescaped link markup metacharacters", () => {
                     const callbacks = new MockCallbacks();
-                    const doc = TextDocument.create(
-                        "fake-uri",
-                        "",
-                        0,
-                        ":: Passage ] 1 } Bad!\nP1 contents",
-                    );
+                    const doc = buildDocument({
+                        content: ":: Passage ] 1 } Bad!\nP1 contents",
+                    });
 
                     uut.parse(
                         doc,
@@ -1837,12 +1722,9 @@ describe("Server Twine Parser", () => {
 
                 it("should flag passages with badly-formatted tags", () => {
                     const callbacks = new MockCallbacks();
-                    const doc = TextDocument.create(
-                        "fake-uri",
-                        "",
-                        0,
-                        ":: Passage 1 [nopers\nP1 contents",
-                    );
+                    const doc = buildDocument({
+                        content: ":: Passage 1 [nopers\nP1 contents",
+                    });
 
                     uut.parse(
                         doc,
@@ -1863,12 +1745,10 @@ describe("Server Twine Parser", () => {
 
                 it("should warn when trying to disable non-existent diagnostics", () => {
                     const callbacks = new MockCallbacks();
-                    const doc = TextDocument.create(
-                        "fake-uri",
-                        "",
-                        0,
-                        ":: Passage 1 [tt3-disable missing-passage,nope,incorrect-javascript]\nP1 contents",
-                    );
+                    const doc = buildDocument({
+                        content:
+                            ":: Passage 1 [tt3-disable missing-passage,nope,incorrect-javascript]\nP1 contents",
+                    });
 
                     uut.parse(
                         doc,

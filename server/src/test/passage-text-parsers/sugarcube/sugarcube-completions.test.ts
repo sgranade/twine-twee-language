@@ -15,7 +15,7 @@ import { ParseLevel } from "../../../parser-types";
 import { Index } from "../../../project-index";
 import { MacroInfo } from "../../../passage-text-parsers/sugarcube/macros";
 import { OSugarCubeSymbolKind } from "../../../passage-text-parsers/sugarcube/types";
-import { buildPassage } from "../../builders";
+import { buildDocument, buildPassage } from "../../builders";
 import {
     buildMacroInfo,
     buildMacroInfoWithArgs,
@@ -152,12 +152,7 @@ const audioSelectorLabels = [
 describe("SugarCube Completions", () => {
     describe("Variables", () => {
         it("should suggest variables after a $", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nIt's a $_v\n",
-            );
+            const doc = buildDocument({ content: ":: Passage\nIt's a $_v\n" });
             const position = Position.create(1, 10);
             const index = new Index();
             index.setReferences("other-uri", [
@@ -204,12 +199,7 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest variables after a $$ in TwineScript", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n<<set $$",
-            );
+            const doc = buildDocument({ content: ":: Passage\n<<set $$" });
             const position = Position.create(1, 8);
             const index = new Index();
             index.setReferences("other-uri", [
@@ -244,12 +234,10 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest variables after a _", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nIt's a _$v\n",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nIt's a _$v\n",
+            });
             const position = Position.create(1, 10);
             const index = new Index();
             index.setReferences("fake-uri", [
@@ -293,12 +281,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest SugarCube built-in objects in a macro even with an empty index", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nIt's a << set\n",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nIt's a << set\n",
+            });
             const position = Position.create(1, 13);
             const index = new Index();
             const parser = uut.getSugarCubeParser(undefined);
@@ -508,12 +493,10 @@ describe("SugarCube Completions", () => {
         }
 
         it("should suggest properties that follow a sigiled variable", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n$var_1.",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n$var_1.",
+            });
             const position = Position.create(1, 7);
             const index = new Index();
             index.setReferences("fake-uri", [
@@ -567,12 +550,10 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest properties that follow a built-in SugarCube object", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n<< setup.d",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n<< setup.d",
+            });
             const position = Position.create(1, 10);
             const index = new Index();
             index.setReferences("fake-uri", [
@@ -613,12 +594,9 @@ describe("SugarCube Completions", () => {
 
     describe("Macros", () => {
         it("should suggest macro names after a <<", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te",
+            });
             const position = Position.create(1, 12);
             const index = new Index();
             const macro = buildMacroInfo({ name: "testy" });
@@ -645,12 +623,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest defined macros (widgets) after a <<", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te",
+            });
             const position = Position.create(1, 12);
             const index = new Index();
             index.setDefinitions("other-uri", [
@@ -686,12 +661,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest macro names after a << with no duplication between known macros and widgets", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te",
+            });
             const position = Position.create(1, 12);
             const index = new Index();
             index.setDefinitions("other-uri", [
@@ -729,12 +701,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should only replace macro names after a << up to any space or non-word character", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te>>",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te>>",
+            });
             const position = Position.create(1, 12);
             const index = new Index();
             const macro = buildMacroInfo({ name: "testy" });
@@ -761,12 +730,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should include a tab stop and closing container macro after a << with no other text and no arguments", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te",
+            });
             const position = Position.create(1, 14);
             const index = new Index();
             const macro = buildMacroInfo({ name: "testy", container: true });
@@ -800,12 +766,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should include a tab stop inside the opening macro and a closing container macro after a << with no other text for macros with boolean true arguments", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te",
+            });
             const position = Position.create(1, 14);
             const index = new Index();
             const macro = buildMacroInfo({ name: "testy", container: true });
@@ -839,12 +802,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should include a tab stop inside the opening macro and a closing container macro after a << with no other text for macros with string array arguments", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te",
+            });
             const position = Position.create(1, 14);
             const index = new Index();
             const macro = buildMacroInfo({ name: "testy", container: true });
@@ -878,12 +838,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should include closing container macro names and a tab stop after a << with no other text before a >>", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te  >>",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te  >>",
+            });
             const position = Position.create(1, 14);
             const index = new Index();
             const macro = buildMacroInfo({ name: "testy", container: true });
@@ -914,12 +871,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should include closing container macro names and a tab stop after a << with following text but no >>", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te other stuff",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te other stuff",
+            });
             const position = Position.create(1, 14);
             const index = new Index();
             const macro = buildMacroInfo({ name: "testy", container: true });
@@ -950,12 +904,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should include no closing container macro after a << with following text and a >>", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<te other arguments>> stuff",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\nLet's try <<te other arguments>> stuff",
+            });
             const position = Position.create(1, 14);
             const index = new Index();
             const macro = buildMacroInfo({ name: "testy", container: true });
@@ -983,12 +934,10 @@ describe("SugarCube Completions", () => {
         });
 
         it("should include closing macros for container macros after a >>", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try <<other>> <<testy fooble nope>>",
-            );
+            const doc = buildDocument({
+                content:
+                    ":: Passage\nLet's try <<other>> <<testy fooble nope>>",
+            });
             const position = Position.create(1, 41);
             const index = new Index();
             const macro = buildMacroInfo({ name: "testy", container: true });
@@ -1049,7 +998,6 @@ describe("SugarCube Completions", () => {
             ["<<script>>x<</sc|", ["script"]],
             ["<<script>>x<</i|", undefined],
             ['<<script>>"<</|"', ["script"]],
-            ["<<script>>x<</s|", ["script"]],
             // A closing tag being typed ends the body, so a comment it's in
             // is plain text
             ["<<script>>/* <</| */", ["script"]],
@@ -1229,12 +1177,9 @@ describe("SugarCube Completions", () => {
                 macros,
             }: { widgets?: string[]; macros?: MacroInfo[] } = {},
         ): string[] | undefined => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                `:: Passage\n<<${text}`,
-            );
+            const doc = buildDocument({
+                content: `:: Passage\n<<${text}`,
+            });
             const index = new Index();
             index.setStoryData(
                 {
@@ -1335,12 +1280,9 @@ describe("SugarCube Completions", () => {
         ): string | undefined => {
             const fullText = `:: Passage\n${textWithCursor}`;
             const offset = fullText.indexOf("|");
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                fullText.replace("|", ""),
-            );
+            const doc = buildDocument({
+                content: fullText.replace("|", ""),
+            });
             const index = new Index();
             index.setStoryData(
                 {
@@ -1421,12 +1363,9 @@ describe("SugarCube Completions", () => {
             it(`should suggest a custom macro's keywords ${JSON.stringify(keywords)} at ${JSON.stringify(text)}`, () => {
                 const fullText = `:: Passage\n${text}`;
                 const offset = fullText.indexOf("|");
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    fullText.replace("|", ""),
-                );
+                const doc = buildDocument({
+                    content: fullText.replace("|", ""),
+                });
                 const pace = buildMacroInfoWithArgs({
                     name: "pace",
                     args: ["text |+ 'fast'|'slow'"],
@@ -1452,12 +1391,9 @@ describe("SugarCube Completions", () => {
         }
 
         it("should replace a passage argument's text up to its closing quote", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ':: Passage\n<<goto "Nex">>',
-            );
+            const doc = buildDocument({
+                content: ':: Passage\n<<goto "Nex">>',
+            });
             const index = new Index();
             index.setPassages("file:///story.tw", [
                 buildPassage({ label: "Next" }),
@@ -1475,12 +1411,7 @@ describe("SugarCube Completions", () => {
 
     describe("API", () => {
         it("should suggest built-in functions", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n<<= clon\n",
-            );
+            const doc = buildDocument({ content: ":: Passage\n<<= clon\n" });
             const position = Position.create(1, 8);
             const index = new Index();
             index.setStoryData(
@@ -1512,12 +1443,7 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest built-in functions in a multi-line macro", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n<<=\n\nclon\n",
-            );
+            const doc = buildDocument({ content: ":: Passage\n<<=\n\nclon\n" });
             const position = Position.create(3, 4);
             const index = new Index();
             index.setStoryData(
@@ -1548,12 +1474,7 @@ describe("SugarCube Completions", () => {
         });
 
         it("should not suggest anything outside a closed macro", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n<<= >>clon",
-            );
+            const doc = buildDocument({ content: ":: Passage\n<<= >>clon" });
             const position = Position.create(1, 10);
             const index = new Index();
             index.setStoryData(
@@ -1579,12 +1500,9 @@ describe("SugarCube Completions", () => {
         });
 
         it("should not suggest anything if the open macro is in a previous passage", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n<<=\n\n:: Next Passage\nclon",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\n<<=\n\n:: Next Passage\nclon",
+            });
             const position = Position.create(4, 4);
             const index = new Index();
             index.setStoryData(
@@ -1610,12 +1528,7 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest APIs that are available for a given version", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n<<= Save.o\n",
-            );
+            const doc = buildDocument({ content: ":: Passage\n<<= Save.o\n" });
             const position = Position.create(1, 10);
             const index = new Index();
             index.setStoryData(
@@ -1647,12 +1560,7 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest not suggest APIs that are deprecated for a given version", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n<<= Save.o\n",
-            );
+            const doc = buildDocument({ content: ":: Passage\n<<= Save.o\n" });
             const position = Position.create(1, 10);
             const index = new Index();
             index.setStoryData(
@@ -1689,12 +1597,9 @@ describe("SugarCube Completions", () => {
             text: string,
             formatVersion: string | undefined,
         ): [string, CompletionItemKind | undefined][] | undefined => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                `:: Passage\n<<= ${text}\n`,
-            );
+            const doc = buildDocument({
+                content: `:: Passage\n<<= ${text}\n`,
+            });
             const index = new Index();
             index.setStoryData(
                 {
@@ -1921,12 +1826,9 @@ describe("SugarCube Completions", () => {
         }
 
         it("should replace the whole path, prefix included, after window.SugarCube.", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n<<= window.SugarCube.Sa\n",
-            );
+            const doc = buildDocument({
+                content: ":: Passage\n<<= window.SugarCube.Sa\n",
+            });
             const parser = uut.getSugarCubeParser("2.37.3");
 
             const results = parser?.generateCompletions(

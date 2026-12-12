@@ -6,7 +6,6 @@ import {
     Location,
     Range,
 } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { doValidation } from "../../../embedded-languages";
 import { parse } from "../../../parser";
@@ -20,6 +19,7 @@ import {
 } from "../../../passage-text-parsers/sugarcube/types";
 import {
     MockCallbacks as BaseMockCallbacks,
+    buildDocument,
     buildParsingState,
     buildPassage,
 } from "../../builders";
@@ -42,12 +42,9 @@ describe("SugarCube Parser", () => {
     describe("special passages", () => {
         it("should create an embedded css document for a stylesheet-tagged passage", () => {
             const callbacks = new MockCallbacks();
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage [stylesheet]\nContents!\n",
-            );
+            const doc = buildDocument({
+                content: ":: Passage [stylesheet]\nContents!\n",
+            });
 
             parse(doc, callbacks, ParseLevel.Full, undefined, () =>
                 uut.getSugarCubeParser(undefined),
@@ -85,12 +82,9 @@ describe("SugarCube Parser", () => {
         ] as [string, string, boolean][]) {
             it(`should mask image markup in the stylesheet passage ${JSON.stringify(passage)}`, async () => {
                 const callbacks = new MockCallbacks();
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    ":: Passage [stylesheet]\n" + passage,
-                );
+                const doc = buildDocument({
+                    content: ":: Passage [stylesheet]\n" + passage,
+                });
 
                 parse(doc, callbacks, ParseLevel.Full, undefined, () =>
                     uut.getSugarCubeParser(undefined),

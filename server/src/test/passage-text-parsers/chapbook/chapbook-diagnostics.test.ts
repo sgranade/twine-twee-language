@@ -6,7 +6,6 @@ import {
     Location,
     Range,
 } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes } from "@tt3/shared";
 import { Index } from "../../../project-index";
@@ -15,18 +14,17 @@ import {
     OChapbookSymbolKind,
 } from "../../../passage-text-parsers/chapbook/types";
 import { ArgumentRequirement } from "../../../passage-text-parsers/chapbook/types";
+import { buildDocument } from "../../builders";
 
 import * as uut from "../../../passage-text-parsers/chapbook";
 
 describe("Chapbook Diagnostics", () => {
     describe("variables", () => {
         it("should warn on a variable with no matching variable setting", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "Let's try {var1}",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Let's try {var1}",
+            });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -53,7 +51,7 @@ describe("Chapbook Diagnostics", () => {
         });
 
         it("should neither raise nor suppress variable-never-set for conditional references", () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Text");
+            const doc = buildDocument({ uri: "fake-uri", content: "Text" });
             const index = new Index();
             index.setReferences("fake-uri", [
                 {
@@ -87,12 +85,10 @@ describe("Chapbook Diagnostics", () => {
             ]);
 
             it("should support disabling non-set variable errors", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {var1}",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {var1}",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -119,12 +115,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on a variable with a matching variable setting", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {var1}",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {var1}",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -158,12 +152,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on a property with no matching property setting if it matches a built-in JS object's instance property", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {arrayvar.length}",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {arrayvar.length}",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -185,7 +177,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should warn on `$player.name` that is never set", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -207,7 +202,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should warn on `$item.description` that is never set", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -229,7 +227,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on `$inventory.length` that is never set", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -251,7 +252,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on `$player.stats.length` that is never set", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -273,7 +277,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on `$arr.push` when called that is never set", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -296,7 +303,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should warn on `$quest.find` that is never set", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -318,7 +328,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should warn on `$player.keys` that is never set", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -340,7 +353,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on `$quest.find` when called that is never set", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "Let's try");
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -363,12 +379,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on a reference to a built-in lookup variable", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {passage.name}",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {passage.name}",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -390,12 +404,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should warn on a property with no matching property setting", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {var1.prop}",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {var1.prop}",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -447,12 +459,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on a property with a matching property setting", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {var1.prop}",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {var1.prop}",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -506,7 +516,7 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on a property beneath an opaque variable", () => {
-                const doc = TextDocument.create("fake-uri", "", 0, "");
+                const doc = buildDocument({ uri: "fake-uri" });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -543,12 +553,10 @@ describe("Chapbook Diagnostics", () => {
 
         describe("inserts and modifiers", () => {
             it("should warn on an unrecognized insert", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {test insert, one: 'here',",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {test insert, one: 'here',",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -578,12 +586,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should support disabling unrecognized insert warnings", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {test insert, one: 'here',",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {test insert, one: 'here',",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -610,12 +616,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on an insert that matches a custom insert definition", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {custom insert, one: 'here',",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {custom insert, one: 'here',",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -648,12 +652,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should error on a custom insert reference with a missing required first argument", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {custom insert ",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {custom insert ",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -698,12 +700,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should support disabling  custom insert reference with a missing required first argument errors", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {custom insert ",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {custom insert ",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -745,12 +745,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should warn on a custom insert reference with an ignored first argument", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {custom insert: 'nope' ",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {custom insert: 'nope' ",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -795,12 +793,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should support disabling custom insert ignored first argument warning", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try {custom insert: 'nope' ",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try {custom insert: 'nope' ",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -842,12 +838,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should error on a custom insert reference with a missing required property", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try { custom insert } ",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try { custom insert } ",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -894,12 +888,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should support disablong custom insert missing required property errors", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try { custom insert } ",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try { custom insert } ",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -943,12 +935,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should warn about a custom insert reference with unexpected properties", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try { custom insert, prop: 'nope' } ",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try { custom insert, prop: 'nope' } ",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -993,12 +983,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should support disabling custom insert with unexpected properties warnings", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "Let's try { custom insert, prop: 'nope' } ",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Let's try { custom insert, prop: 'nope' } ",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -1040,12 +1028,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should warn on an unrecognized modifier", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "[mod-me]\nI'm modified!",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "[mod-me]\nI'm modified!",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -1075,12 +1061,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should support disabling unrecognized modifier warnings", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "[mod-me]\nI'm modified!",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "[mod-me]\nI'm modified!",
+                });
                 const index = new Index();
                 index.setReferences("fake-uri", [
                     {
@@ -1107,12 +1091,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should not warn on a modifier that matches a custom modifier definition", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "[mod-me additional parameters]\nI'm modified!",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "[mod-me additional parameters]\nI'm modified!",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -1145,12 +1127,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should error on a custom modifier reference with a missing required first argument", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "[mod-me]\nI'm modified!",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "[mod-me]\nI'm modified!",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {
@@ -1195,12 +1175,10 @@ describe("Chapbook Diagnostics", () => {
             });
 
             it("should warn on a custom modifier reference with an ignored required first argument", () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "[mod-me arg]\nI'm modified!",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "[mod-me arg]\nI'm modified!",
+                });
                 const index = new Index();
                 index.setDefinitions("source-uri", [
                     {

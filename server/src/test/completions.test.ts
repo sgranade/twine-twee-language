@@ -11,13 +11,13 @@ import {
     Range,
     TextEdit,
 } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
+import type { TextDocument } from "vscode-languageserver-textdocument";
 
 import { diagnosticCodeSet, DisableDiagnosticTag } from "@tt3/shared";
 import type { StoryFormatParser } from "../passage-text-parsers/types";
 import { OSugarCubeSymbolKind } from "../passage-text-parsers/sugarcube/types";
 import { Index, Passage } from "../project-index";
-import { buildPassage, buildTag } from "./builders";
+import { buildDocument, buildPassage, buildTag } from "./builders";
 import type { CompletionsWorkerData } from "./completions-worker";
 import * as embeddedLanguagesModule from "../embedded-languages";
 
@@ -73,12 +73,10 @@ function generateCompletionsInWorker(
 describe("Completions", () => {
     describe("Embedded Documents", () => {
         it("should let embedded documents create their own completions", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "0123456789\n123456789\n123456789",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "0123456789\n123456789\n123456789",
+            });
             const position = Position.create(1, 9);
             const index = new Index();
             index.setEmbeddedDocuments("fake-uri", [
@@ -117,12 +115,10 @@ describe("Completions", () => {
         });
 
         it("should adjust embedded document completions' edit range to be relative to the enclosing document", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "0123456789\n123456789\n123456789",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "0123456789\n123456789\n123456789",
+            });
             const position = Position.create(1, 9);
             const index = new Index();
             index.setEmbeddedDocuments("fake-uri", [
@@ -167,12 +163,10 @@ describe("Completions", () => {
         });
 
         it("should not let deferred-to-story-format documents create their own completions", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                "0123456789\n123456789\n123456789",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "0123456789\n123456789\n123456789",
+            });
             const position = Position.create(1, 9);
             const index = new Index();
             index.setEmbeddedDocuments("fake-uri", [
@@ -214,12 +208,10 @@ describe("Completions", () => {
 
         describe("StoryData JSON", () => {
             it("should add an IFID value when completing the ifid property", async () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    1,
-                    "0123456789\n123456789\n123456789\n123456789",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "0123456789\n123456789\n123456789\n123456789",
+                });
                 const position = Position.create(1, 3);
                 const index = new Index();
                 index.setEmbeddedDocuments("fake-uri", [
@@ -249,12 +241,10 @@ describe("Completions", () => {
             });
 
             it("should generate and suggest an IFID value", async () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "0123456789\n123456789\n123456789\n123456789",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "0123456789\n123456789\n123456789\n123456789",
+                });
                 const position = Position.create(2, 7);
                 const index = new Index();
                 index.setEmbeddedDocuments("fake-uri", [
@@ -290,12 +280,10 @@ describe("Completions", () => {
             });
 
             it("should suggest story formats", async () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "0123456789\n123456789\n123456789\n123456789",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "0123456789\n123456789\n123456789\n123456789",
+                });
                 const position = Position.create(2, 9);
                 const index = new Index();
                 index.setEmbeddedDocuments("fake-uri", [
@@ -326,12 +314,10 @@ describe("Completions", () => {
             });
 
             it("should suggest passage names for the starting passage", async () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "0123456789\n123456789\n123456789\n123456789",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "0123456789\n123456789\n123456789\n123456789",
+                });
                 const position = Position.create(2, 8);
                 const index = new Index();
                 index.setPassages("fake-uri", [
@@ -363,12 +349,11 @@ describe("Completions", () => {
             });
 
             it("should suggest color names for tag-colors", async () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    "0123456789\n123456789\n12345678901234567890123456789\n123456789",
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content:
+                        "0123456789\n123456789\n12345678901234567890123456789\n123456789",
+                });
                 const position = Position.create(2, 23);
                 const index = new Index();
                 index.setEmbeddedDocuments("fake-uri", [
@@ -406,7 +391,7 @@ describe("Completions", () => {
 
     describe("Links", () => {
         it("should suggest a passage just after a [[", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, " [[ ");
+            const doc = buildDocument({ uri: "fake-uri", content: " [[ " });
             const position = Position.create(0, 4);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -426,7 +411,7 @@ describe("Completions", () => {
         });
 
         it("should suggest a passage just after a [[ (without item defaults)", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, " [[ ");
+            const doc = buildDocument({ uri: "fake-uri", content: " [[ " });
             const position = Position.create(0, 4);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -446,7 +431,10 @@ describe("Completions", () => {
         });
 
         it("should suggest a replacement passage just after a [[", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, " [[ toupe");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: " [[ toupe",
+            });
             const position = Position.create(0, 5);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -466,7 +454,10 @@ describe("Completions", () => {
         });
 
         it("should not suggest a passage within a [[ ... |", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, " [[ toupe |");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: " [[ toupe |",
+            });
             const position = Position.create(0, 5);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -482,12 +473,10 @@ describe("Completions", () => {
         });
 
         it("should suggest a replacement passage just after a [[...|", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                " [[ toupe | other passage \nother",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: " [[ toupe | other passage \nother",
+            });
             const position = Position.create(0, 19);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -507,7 +496,10 @@ describe("Completions", () => {
         });
 
         it("should not suggest a passage within a [[ ... ->", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, " [[ toupe ->");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: " [[ toupe ->",
+            });
             const position = Position.create(0, 5);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -523,12 +515,10 @@ describe("Completions", () => {
         });
 
         it("should suggest a replacement passage just after a [[...->", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                " [[ toupe -> other passage \nother",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: " [[ toupe -> other passage \nother",
+            });
             const position = Position.create(0, 19);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -548,12 +538,10 @@ describe("Completions", () => {
         });
 
         it("should suggest a passage replacement within the limits of [[ ... ]]", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                " [[ replace all of this ]] but not this",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: " [[ replace all of this ]] but not this",
+            });
             const position = Position.create(0, 4);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -573,12 +561,10 @@ describe("Completions", () => {
         });
 
         it("should suggest a replacement passage within [[...| here ]]", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                " [[ toupe | replace this ]] but not this",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: " [[ toupe | replace this ]] but not this",
+            });
             const position = Position.create(0, 19);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -598,12 +584,10 @@ describe("Completions", () => {
         });
 
         it("should suggest a replacement passage within [[...-> here ]]", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                " [[ toupe -> other passage ]] not here",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: " [[ toupe -> other passage ]] not here",
+            });
             const position = Position.create(0, 19);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -623,12 +607,10 @@ describe("Completions", () => {
         });
 
         it("should end a passage replacement at a setter's ][", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                " [[ toupe | replace this ][$x to 1]]",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: " [[ toupe | replace this ][$x to 1]]",
+            });
             const position = Position.create(0, 19);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -652,12 +634,10 @@ describe("Completions", () => {
             " [[ go | Testy]",
         ]) {
             it(`should not suggest a passage in a link's setter at ${JSON.stringify(text)}`, async () => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    `${text}[$x]]`,
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: `${text}[$x]]`,
+                });
                 const position = Position.create(0, text.length);
                 const index = new Index();
                 index.setPassages("fake-uri", [
@@ -678,12 +658,10 @@ describe("Completions", () => {
 
     describe("Tags", () => {
         it("should suggest tags from across all passages as well as the diagnostic disabling tag", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Testy []\nContents",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Testy []\nContents",
+            });
             const passage1 = buildPassage({
                 label: "Testy",
                 location: {
@@ -738,12 +716,10 @@ describe("Completions", () => {
         });
 
         it("should suggest tags after an existing tag other than ones already existing", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Testy [tag ]\nContents",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Testy [tag ]\nContents",
+            });
             const passage1 = buildPassage({
                 label: "Testy",
                 location: {
@@ -796,12 +772,10 @@ describe("Completions", () => {
         });
 
         it("should suggest diagnostic codes after a diagnostic-disabling tag", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Testy [tt3-disable ]\nContents",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Testy [tt3-disable ]\nContents",
+            });
             const position = Position.create(0, 22);
             const passage1 = buildPassage({
                 label: "Testy",
@@ -836,12 +810,10 @@ describe("Completions", () => {
         });
 
         it("should suggest diagnostic codes other than existing ones after a diagnostic-disabling tag", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Testy [tt3-disable missing-passage,]\nContents",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Testy [tt3-disable missing-passage,]\nContents",
+            });
             const position = Position.create(0, 38);
             const passage1 = buildPassage({
                 label: "Testy",
@@ -876,12 +848,11 @@ describe("Completions", () => {
         });
 
         it("should keep suggesting the diagnostic code being typed after a comma", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Testy [tt3-disable missing-passage,missing-close-paren]\nContents",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content:
+                    ":: Testy [tt3-disable missing-passage,missing-close-paren]\nContents",
+            });
             const position = Position.create(0, 57);
             const passage1 = buildPassage({
                 label: "Testy",
@@ -910,12 +881,10 @@ describe("Completions", () => {
         });
 
         it("should set the edit range to cover a tag typed before a space", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Testy [ta other]\nContents",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Testy [ta other]\nContents",
+            });
             const passage1 = buildPassage({
                 label: "Testy",
                 location: {
@@ -941,12 +910,10 @@ describe("Completions", () => {
         });
 
         it("should set the edit range to cover a partly typed tag", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Testy [ta]\nContents",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Testy [ta]\nContents",
+            });
             const passage1 = buildPassage({
                 label: "Testy",
                 location: {
@@ -986,12 +953,10 @@ describe("Completions", () => {
         });
 
         it("should not suggest tags in the metadata after the tags", async () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ':: Testy [tag] {"position":"1,1"}\nContents',
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ':: Testy [tag] {"position":"1,1"}\nContents',
+            });
             const passage1 = buildPassage({
                 label: "Testy",
                 location: {
@@ -1024,12 +989,10 @@ describe("Completions", () => {
              * @returns The completions.
              */
             const completeInHeader = (header: string, character: number) => {
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    `${header}\nContents`,
-                );
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: `${header}\nContents`,
+                });
                 const passage = buildPassage({
                     label: "P",
                     location: {
@@ -1225,7 +1188,7 @@ describe("Completions", () => {
                 variables = [] as string[],
             } = {},
         ) => {
-            const doc = TextDocument.create("fake-uri", "", 0, text);
+            const doc = buildDocument({ uri: "fake-uri", content: text });
             const passage = buildPassage({
                 label: name,
                 location: {
@@ -1496,12 +1459,10 @@ describe("Completions", () => {
             it(`should suggest ${suggestion} at ${JSON.stringify(text)}`, async () => {
                 const fullText = `:: P\n${text}`;
                 const offset = fullText.lastIndexOf("|");
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    fullText.slice(0, offset) + fullText.slice(offset + 1),
-                );
+                const doc = buildDocument({
+                    content:
+                        fullText.slice(0, offset) + fullText.slice(offset + 1),
+                });
 
                 const results = await completeInSugarCube(
                     doc.getText(),
@@ -1596,12 +1557,10 @@ describe("Completions", () => {
             it(`should suggest the keywords ${JSON.stringify(keywords)} at ${JSON.stringify(text)}`, async () => {
                 const fullText = `:: P\n${text}`;
                 const offset = fullText.lastIndexOf("|");
-                const doc = TextDocument.create(
-                    "fake-uri",
-                    "",
-                    0,
-                    fullText.slice(0, offset) + fullText.slice(offset + 1),
-                );
+                const doc = buildDocument({
+                    content:
+                        fullText.slice(0, offset) + fullText.slice(offset + 1),
+                });
 
                 const results = await completeInSugarCube(
                     doc.getText(),
@@ -1628,7 +1587,7 @@ describe("Completions", () => {
 
     describe("Story Formats", () => {
         it("should call story formats' generateCompletions method", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "words");
+            const doc = buildDocument({ uri: "fake-uri", content: "words" });
             const position = Position.create(0, 4);
             const index = new Index();
             index.setStoryData(
@@ -1663,7 +1622,7 @@ describe("Completions", () => {
         });
 
         it("should pass deferred embedded documents to story formats' generateCompletions method", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "words");
+            const doc = buildDocument({ uri: "fake-uri", content: "words" });
             const position = Position.create(0, 4);
             const index = new Index();
             index.setStoryData(
@@ -1724,7 +1683,10 @@ describe("Completions", () => {
 
     describe("Passage-wide Embedded Documents vs Other Completions", () => {
         it("should complete links before passage-wide embedded documents", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Passage [[ ");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Passage [[ ",
+            });
             const position = Position.create(0, 10);
             const index = new Index();
             index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
@@ -1765,7 +1727,10 @@ describe("Completions", () => {
         });
 
         it("should complete story format-specific items before passage-wide embedded documents", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Passage cont");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Passage cont",
+            });
             const position = Position.create(0, 10);
             const index = new Index();
             index.setStoryData(
@@ -1820,7 +1785,10 @@ describe("Completions", () => {
         });
 
         it("should complete passage-wide embedded documents", async () => {
-            const doc = TextDocument.create("fake-uri", "", 0, "Passage cont");
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Passage cont",
+            });
             const position = Position.create(0, 10);
             const index = new Index();
             index.setEmbeddedDocuments("fake-uri", [

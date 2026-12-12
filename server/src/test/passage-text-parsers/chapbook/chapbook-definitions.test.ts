@@ -1,24 +1,22 @@
 import "mocha";
 import { expect } from "chai";
 import { Location, Position, Range } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { Index } from "../../../project-index";
 import {
     ChapbookSymbol,
     OChapbookSymbolKind,
 } from "../../../passage-text-parsers/chapbook/types";
+import { buildDocument } from "../../builders";
 
 import * as uut from "../../../passage-text-parsers/chapbook";
 
 describe("Chapbook Definitions", () => {
     it("should return undefined from a position not inside an insert or modifier", () => {
-        const doc = TextDocument.create(
-            "fake-uri",
-            "",
-            0,
-            "Let's try {custom insert, one: 'here',",
-        );
+        const doc = buildDocument({
+            uri: "fake-uri",
+            content: "Let's try {custom insert, one: 'here',",
+        });
         const index = new Index();
         index.setDefinitions("source-uri", [
             {
@@ -52,12 +50,10 @@ describe("Chapbook Definitions", () => {
     });
 
     it("should return a custom insert's definition from a position in a use of that insert", () => {
-        const doc = TextDocument.create(
-            "fake-uri",
-            "",
-            0,
-            "Let's try {custom insert, one: 'here',",
-        );
+        const doc = buildDocument({
+            uri: "fake-uri",
+            content: "Let's try {custom insert, one: 'here',",
+        });
         const index = new Index();
         index.setDefinitions("source-uri", [
             {
@@ -93,12 +89,10 @@ describe("Chapbook Definitions", () => {
     });
 
     it("should return a custom modifier's definition from a position in a use of that modifier", () => {
-        const doc = TextDocument.create(
-            "fake-uri",
-            "",
-            0,
-            "[mod-me additional parameters]\nI'm modified!",
-        );
+        const doc = buildDocument({
+            uri: "fake-uri",
+            content: "[mod-me additional parameters]\nI'm modified!",
+        });
         const index = new Index();
         index.setDefinitions("source-uri", [
             {

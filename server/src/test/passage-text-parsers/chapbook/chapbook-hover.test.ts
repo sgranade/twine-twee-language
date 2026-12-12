@@ -1,7 +1,6 @@
 import "mocha";
 import { expect } from "chai";
 import { Location, MarkupKind, Position, Range } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { buildInsertInfo } from "./inserts/insert-builders";
 import { buildModifierInfo } from "./modifiers/modifier-builders";
@@ -10,12 +9,13 @@ import {
     ChapbookSymbol,
     OChapbookSymbolKind,
 } from "../../../passage-text-parsers/chapbook/types";
+import { buildDocument } from "../../builders";
 
 import * as uut from "../../../passage-text-parsers/chapbook";
 
 describe("Chapbook Hover", () => {
     it("should return a built-in modifier's definition for a position inside a reference to that modifier", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setReferences("fake-uri", [
             {
@@ -51,7 +51,7 @@ describe("Chapbook Hover", () => {
     });
 
     it("should return a built-in modifier's definition along with its syntax for a position inside a reference to that modifier", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setReferences("fake-uri", [
             {
@@ -88,7 +88,7 @@ describe("Chapbook Hover", () => {
     });
 
     it("should return a custom modifier's description for a position inside a reference to that modifier if that description is defined", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setDefinitions("source-uri", [
             {
@@ -132,7 +132,7 @@ describe("Chapbook Hover", () => {
     });
 
     it("should return a custom modifier's description and syntax for a position inside a reference to that modifier if its description and syntax are defined", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setDefinitions("source-uri", [
             {
@@ -177,7 +177,7 @@ describe("Chapbook Hover", () => {
     });
 
     it("should return null for a position inside a reference to a custom modifier if that modifier's description isn't defined", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setDefinitions("source-uri", [
             {
@@ -215,7 +215,7 @@ describe("Chapbook Hover", () => {
     });
 
     it("should return a built-in insert's description for a position inside a reference to that insert", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setReferences("fake-uri", [
             {
@@ -251,7 +251,7 @@ describe("Chapbook Hover", () => {
     });
 
     it("should return a built-in insert's description and syntax for a position inside a reference to that insert", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setReferences("fake-uri", [
             {
@@ -288,7 +288,7 @@ describe("Chapbook Hover", () => {
     });
 
     it("should return a custom insert's description for a position inside a reference to that insert if its description is defined", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setDefinitions("source-uri", [
             {
@@ -332,7 +332,7 @@ describe("Chapbook Hover", () => {
     });
 
     it("should return a custom insert's description and syntax for a position inside a reference to that insert if its description and syntax are defined", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setDefinitions("source-uri", [
             {
@@ -377,7 +377,7 @@ describe("Chapbook Hover", () => {
     });
 
     it("should return null for a position inside a reference to a custom insert whose description isn't defined", () => {
-        const doc = TextDocument.create("fake-uri", "", 0, "Placeholder");
+        const doc = buildDocument({ uri: "fake-uri", content: "Placeholder" });
         const index = new Index();
         index.setDefinitions("source-uri", [
             {

@@ -1,11 +1,10 @@
 import "mocha";
 import { expect } from "chai";
 import { Location, Position, Range, TextEdit } from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { buildInsertInfo } from "./inserts/insert-builders";
 import { buildModifierInfo } from "./modifiers/modifier-builders";
-import { buildPassage } from "../../builders";
+import { buildDocument, buildPassage } from "../../builders";
 import { EmbeddedDocument } from "../../../embedded-languages";
 import { Index } from "../../../project-index";
 import {
@@ -23,12 +22,10 @@ import * as uut from "../../../passage-text-parsers/chapbook";
 describe("Chapbook Completions", () => {
     describe("Variables", () => {
         it("should suggest variables (both set and otherwise) in the vars section", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nv\n--\nContent",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nv\n--\nContent",
+            });
             const pos = Position.create(1, 1);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -62,12 +59,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest properties (both set and otherwise) that follow a variable in the vars section", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nvar1.\n--\nContent",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nvar1.\n--\nContent",
+            });
             const pos = Position.create(1, 5);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -121,12 +116,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should not suggest variables in the vars section inside a string", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ':: Passage\nvar: ""--\nContent',
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ':: Passage\nvar: ""--\nContent',
+            });
             const pos = Position.create(1, 6);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -159,12 +152,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should not suggest variables in the vars section just past a string", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ':: Passage\nvar: ""--\nContent',
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ':: Passage\nvar: ""--\nContent',
+            });
             const pos = Position.create(1, 7);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -199,12 +190,10 @@ describe("Chapbook Completions", () => {
 
     describe("Modifiers", () => {
         it("should suggest built-in modifiers after a [ at the start of the line", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ here ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ here ",
+            });
             const pos = Position.create(1, 4);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -223,12 +212,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest custom modifiers after a [ at the start of the line", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ here ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ here ",
+            });
             const pos = Position.create(1, 4);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -260,12 +247,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest modifiers within [ ...;", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ here; not here ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ here; not here ",
+            });
             const pos = Position.create(1, 4);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -284,12 +269,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest modifiers within [...; here", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ not here; here \nnot here",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ not here; here \nnot here",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -308,12 +291,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest modifiers within [...]", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ here ] not here",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ here ] not here",
+            });
             const pos = Position.create(1, 4);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -332,12 +313,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest modifiers within [...; ^here]", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ not here; here] not here",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ not here; here] not here",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -362,12 +341,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest modifiers within [...; here^]", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ not here; here] not here",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ not here; here] not here",
+            });
             const pos = Position.create(1, 16);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -392,12 +369,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest a built-in modifier's required first argument's placeholder after a [ and the modifier name", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ mod ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ mod ",
+            });
             const pos = Position.create(1, 6);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -426,12 +401,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest a built-in modifier's required first argument's placeholder after a [ and the modifier name and before a ;", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ mod ;",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ mod ;",
+            });
             const pos = Position.create(1, 6);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -460,12 +433,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest a custom modifier's required first argument's placeholder after a [ and the modifier name", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ custom mod ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ custom mod ",
+            });
             const pos = Position.create(1, 4);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -506,12 +477,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest variables after a [ and modifier name for a built-in modifier's first argument that takes an expression", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ mod ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ mod ",
+            });
             const pos = Position.create(1, 6);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -547,12 +516,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest properties after a [, modifier name, and variable for a built-in modifier's first argument that takes an expression", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ mod var1.",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ mod var1.",
+            });
             const pos = Position.create(1, 11);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -605,12 +572,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest passages after a [ and modifier name for a built-in modifier's first argument that takes a passage", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ mod ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ mod ",
+            });
             const pos = Position.create(1, 6);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -640,12 +605,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest passages after a [ and modifier name for a custom modifier's first argument that takes a passage", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ custom mod ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ custom mod ",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -684,12 +647,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest passages after a [ and modifier name for a built-in modifier's first argument that takes a urlOrPassage", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ mod ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ mod ",
+            });
             const pos = Position.create(1, 6);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -719,12 +680,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest passages after a [ and modifier name for a custom modifier's first argument that takes a urlOrPassage", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[ custom mod ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[ custom mod ",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -765,12 +724,10 @@ describe("Chapbook Completions", () => {
 
     describe("Inserts", () => {
         it("should suggest built-in insert names after a {", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -806,12 +763,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest custom insert names after a {", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -842,12 +797,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest no insert names after a { in a [JavaScript] modifier", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\n[JavaScript]\nLet's try {te",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\n[JavaScript]\nLet's try {te",
+            });
             const pos = Position.create(2, 12);
             const scriptEmbeddedDocument = EmbeddedDocument.create(
                 "script",
@@ -892,12 +845,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest set variables after a { with no other contents in the insert", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {va",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {va",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -936,12 +887,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest set properties after a { and var. with no other contents in the insert", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {var1.o",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {var1.o",
+            });
             const pos = Position.create(1, 17);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -993,12 +942,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should not suggest variables after a { if there are other contents in the insert", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {va nope",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {va nope",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1027,12 +974,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest built-in insert names after a { and only replace the word the position is in", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te nope",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te nope",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1068,12 +1013,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest built-in insert names after a { and before a ,", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te, prop: 'yep'",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te, prop: 'yep'",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1109,12 +1052,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest built-in insert names after a { and before a :", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te: 'first arg'",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te: 'first arg'",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1151,12 +1092,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest custom insert names after a { and before a :", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te: 'first arg'",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te: 'first arg'",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1191,12 +1130,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should add a colon for a built-in insert with a required first argument after a { with no colon of its own", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1234,12 +1171,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should add a colon for a custom insert with a required first argument after a { with no colon of its own", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1284,12 +1219,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should add a colon for a built-in insert with a required first argument after a { with a comma", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te ,",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te ,",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1327,12 +1260,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should add a colon for a custom insert with a required first argument after a { with a comma", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te ,",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te ,",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1377,12 +1308,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should include a built-in insert's required first argument's placeholder after a { with a comma", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te ,",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te ,",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1416,12 +1345,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should include a custom insert's required first argument's placeholder after a { with a comma", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te ,",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te ,",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1468,12 +1395,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should include a built-in insert's required first argument and properties' placeholders after a {", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te ",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1508,12 +1433,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should include a custom insert's required first argument and properties' placeholders after a {", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te ",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1570,12 +1493,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should include a built-in insert's required first argument's placeholder but no required properties' placeholders after a { with a comma", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te ,",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te ,",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1609,12 +1530,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should include a custom insert's required first argument's placeholder but no required properties' placeholders after a { with a comma", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te ,",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te ,",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1666,12 +1585,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should not add a colon after a { with a colon already there for a built-in insert with a required first argument", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te :",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te :",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1703,12 +1620,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should not add a colon after a { with a colon already there for a custom insert with a required first argument", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {te :",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {te :",
+            });
             const pos = Position.create(1, 12);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1749,12 +1664,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest variables after a { and a , and a : for a built-in insert's first argument that takes an expression", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {test insert: }",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {test insert: }",
+            });
             const pos = Position.create(1, 24);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1793,12 +1706,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest properties after a { and a , and a :, and a variable for a built-in insert's first argument that takes an expression", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {test insert: var1.}",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {test insert: var1.}",
+            });
             const pos = Position.create(1, 29);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1847,12 +1758,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest passages after a { and a , and a : for a built-in insert's first argument that takes a passage", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {test insert: }",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {test insert: }",
+            });
             const pos = Position.create(1, 24);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1885,12 +1794,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest passages after a { and a , and a : for a custom insert's first argument that takes a passage", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {custom insert: }",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {custom insert: }",
+            });
             const pos = Position.create(1, 26);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1930,12 +1837,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest passages after a { and a , and a : for a built-in insert's first argument that takes a urlOrPassage", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {test insert: }",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {test insert: }",
+            });
             const pos = Position.create(1, 24);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -1968,12 +1873,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest passages after a { and a , and a : for a custom insert's first argument that takes a urlOrPassage", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {custom insert: }",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {custom insert: }",
+            });
             const pos = Position.create(1, 26);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -2013,12 +1916,11 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest first argument passages inside existing quote marks", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: I'm a passage!\nLet's try {test insert: 'placeholder' }",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content:
+                    ":: I'm a passage!\nLet's try {test insert: 'placeholder' }",
+            });
             const pos = Position.create(1, 27);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -2051,12 +1953,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest built-in insert properties after a { and a ,", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {test insert, ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {test insert, ",
+            });
             const pos = Position.create(1, 23);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -2092,12 +1992,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest custom insert properties after a { and a ,", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {custom insert, ",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {custom insert, ",
+            });
             const pos = Position.create(1, 25);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -2151,12 +2049,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest built-in insert properties after a { and a , changing only the property at the completion position", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {test insert, :",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {test insert, :",
+            });
             const pos = Position.create(1, 23);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -2192,12 +2088,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest custom insert properties after a { and a , changing only the property at the completion position", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {custom insert, :",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {custom insert, :",
+            });
             const pos = Position.create(1, 25);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -2251,12 +2145,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should not suggest built-in insert property values after a { and a , and a : for general properties", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {test insert, : 'here'",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {test insert, : 'here'",
+            });
             const pos = Position.create(1, 28);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -2286,12 +2178,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest variables for built-in insert property values that take an expression after a { and a , and a :", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {test insert, one: 'here',",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {test insert, one: 'here',",
+            });
             const pos = Position.create(1, 30);
             const index = new Index();
             index.setPassages("fake-uri", [
@@ -2336,12 +2226,10 @@ describe("Chapbook Completions", () => {
         });
 
         it("should suggest passages for built-in insert property values that take a passage after a { and a , and a :", () => {
-            const doc = TextDocument.create(
-                "fake-uri",
-                "",
-                0,
-                ":: Passage\nLet's try {test insert, one: 'here',",
-            );
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: ":: Passage\nLet's try {test insert, one: 'here',",
+            });
             const pos = Position.create(1, 30);
             const index = new Index();
             index.setPassages("fake-uri", [
