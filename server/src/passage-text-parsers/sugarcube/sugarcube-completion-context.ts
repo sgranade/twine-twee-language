@@ -818,13 +818,19 @@ export function classifyCompletionContext(
     let macroText = erased;
 
     // Any other `<<` opens a macro, even one the pattern doesn't match
-    // as it has no name (`<< set`)
+    // as it has no name (`<< set`), unless it's in complete claimed markup.
+    // (p.s. a failed link's opener doesn't count)
     if (macroAt === undefined && openScript === undefined) {
         for (
             let start = erased.indexOf("<<", markupFrom);
             start !== -1 && start + 2 <= at;
             start = erased.indexOf("<<", markupFrom)
         ) {
+            const claimed = walk.completeClaimedMarkup(start);
+            if (claimed !== undefined) {
+                markupFrom = claimed.at + claimed.length;
+                continue;
+            }
             // In a run of `<`, the macro opens at the last two, as
             // SugarCube's pattern finds it
             while (erased[start + 2] === "<" && start + 3 <= at) ++start;

@@ -1,5 +1,6 @@
 import { MacroInfo } from "./macros";
 import { MacroLocationInfo } from "./types";
+import { parseSquareBracketedMarkup } from "./sc2/sc2-lexer-parser";
 import * as SC2Patterns from "./sc2/sc2-patterns";
 
 // Unparsed text: group 1 is a comment, otherwise it's a no-parse block
@@ -13,6 +14,83 @@ const unparsedRegex = new RegExp(
 );
 // Matches a no-parse block that is a `<style>` block
 const styleBlockRegex = /^<style/i;
+
+// The start of SugarCube's claimed markup in its parser's order, so
+// the first alternative that matches at an index is the one SugarCube takes
+const claimedMarkupRegex = new RegExp(
+    [
+        "(?<link>\\[\\[[^[])",
+        SC2Patterns.url,
+        "(?<image>\\[[<>]?[Ii][Mm][Gg]\\[)",
+        "//",
+        "(?<style>@@)",
+        SC2Patterns.nakedVariableWithAccessors,
+        SC2Patterns.svgTag,
+        SC2Patterns.htmlTag,
+    ].join("|"),
+    "gm",
+);
+// The inline CSS SugarCube reads after a `@@`
+const inlineCssRegex = new RegExp(
+    `${SC2Patterns.legacyInlineCss}|${SC2Patterns.inlineCss}`,
+    "y",
+);
+
+/**
+ * Markup that SugarCube takes whole when it starts before a macro tag or
+ * unparsed text, so the openers and macro tags that start inside it are
+ * part of it. This includes a link, an image, an HTML or `<svg>` tag, a `@@`
+ * style's CSS, a naked variable with its accessors, a URL, or `//`.
+ */
+export interface ClaimedMarkup {
+    /**
+     * Index of the claimed markup in the walked text.
+     */
+    at: number;
+    /**
+     * The claimed markup's length.
+     */
+    length: number;
+    /**
+     * Whether it's a link or image that SugarCube's square-bracket parser
+     * rejects, such as one still being typed. It claims only the opener
+     * its pattern matched.
+     */
+    failed: boolean;
+}
+
+/**
+ * Find how far claimed markup reaches.
+ *
+ * @param raw Raw text.
+ * @param m The markup's match against `claimedMarkupRegex`.
+ * @returns The claimed markup.
+ */
+function toClaimedMarkup(raw: string, m: RegExpExecArray): ClaimedMarkup {
+    const { link, image, style } = m.groups ?? {};
+    if (link !== undefined || image !== undefined) {
+        const markup = parseSquareBracketedMarkup(raw, m.index);
+        return markup.error === undefined
+            ? {
+                  at: m.index,
+                  length: markup.endPosition - m.index,
+                  failed: false,
+              }
+            : { at: m.index, length: m[0].length, failed: true };
+    }
+    let end = m.index + m[0].length;
+    if (style !== undefined) {
+        // SugarCube reads the CSS right after the `@@`
+        for (
+            let css = execAt(inlineCssRegex, raw, end);
+            css !== null;
+            css = execAt(inlineCssRegex, raw, end)
+        ) {
+            end += css[0].length;
+        }
+    }
+    return { at: m.index, length: end - m.index, failed: false };
+}
 
 /**
  * Unparsed text the macro walk erased, which SugarCube doesn't parse for macros
@@ -202,10 +280,17 @@ interface Pending {
      */
     spans: UnparsedSpan[];
     /**
-     * The complete macros the scan took because they start before an
-     * opener, which they hide.
+     * The complete macros, which hide any opener inside them.
      */
     macros: RegExpExecArray[];
+    /**
+     * The claimed markup, which hide any opener or macro inside them.
+     */
+    claimed: ClaimedMarkup[];
+    /**
+     * Where the scan stopped, which is either the boundary or the end of the text.
+     */
+    end: number;
 }
 
 /**
@@ -217,23 +302,28 @@ interface ScanStep {
      */
     match: RegExpExecArray | null;
     /**
-     * The unparsed text erased before the macro's end, in order.
+     * The unparsed text erased before the macro's end in order.
      */
     committed: UnparsedSpan[];
+    /**
+     * The claimed markup taken before the macro's end in order.
+     */
+    committedClaimedMarkup: ClaimedMarkup[];
 }
 
 /**
  * Scan raw passage text for complete macros, erasing the unparsed text
- * that ends before the next body boundary.
+ * that ends before the next body boundary and skipping claimed markup.
  *
- * Unparsed text after the last macro is pending: it's erased as the open
- * containers stand, and found again after `invalidate()`.
+ * What the scan found after the last macro is pending: it's found as the
+ * open containers stand, and found again after `invalidate()`.
  */
 class UnparsedTextScanner {
     private erased: string; // Final up to `pos`, pending after
     private pos = 0;
-    private pending: Pending = { spans: [], macros: [] }; // At or after `pos`
+    private pending: Pending = { spans: [], macros: [], claimed: [], end: 0 }; // At or after `pos`
     private stale = true; // Whether the pending scan needs running again
+    private readonly claimedByIndex = new Map<number, ClaimedMarkup>(); // Claimed markup by index
 
     /**
      * @param raw Raw text to scan.
@@ -252,15 +342,22 @@ class UnparsedTextScanner {
     }
 
     /**
-     * The text with the unparsed text erased: final up to the last macro,
-     * and pending after it.
+     * The text with the unparsed text erased. It's final up to the last
+     * macro and pending after it.
      */
     get erasedText(): string {
         return this.erased;
     }
 
     /**
-     * Mark the pending spans out of date, as when the open containers change.
+     * The claimed markup after the last macro, as the open containers stand.
+     */
+    get pendingClaimedMarkup(): readonly ClaimedMarkup[] {
+        return this.pending.claimed;
+    }
+
+    /**
+     * Mark the pending scan out of date as when e.g. open containers change.
      */
     invalidate(): void {
         this.stale = true;
@@ -269,41 +366,56 @@ class UnparsedTextScanner {
     /**
      * Scan to the next complete macro.
      *
-     * @returns The macro and the unparsed text erased before its end.
+     * @returns The macro and the unparsed text and claimed markup before its end.
      */
     next(): ScanStep {
         if (this.nesting.inScriptBody()) {
-            // A script body has no unparsed text
-            this.setPending({ spans: [], macros: [] });
+            // A script body has no unparsed text or claimed markup
+            this.setPending({
+                spans: [],
+                macros: [],
+                claimed: [],
+                end: this.raw.length,
+            });
             const match = execAt(macroRegex, this.raw, this.pos);
             if (match !== null) this.pos = match.index + match[0].length;
-            return { match, committed: [] };
+            return { match, committed: [], committedClaimedMarkup: [] };
         }
 
         if (this.stale) {
-            this.setPending(this.findUnparsedText());
+            this.setPending(this.scan(this.pos, this.findBoundary(), true));
             this.stale = false;
         }
-        const { spans, macros } = this.pending;
-        // A macro the scan didn't take comes after the pending spans
-        const lastSpan = spans.at(-1);
-        const match =
-            macros.shift() ??
-            execAt(
-                macroRegex,
-                this.raw,
+        const pending = this.pending;
+        let match = pending.macros.shift();
+        if (match === undefined && pending.end < this.raw.length) {
+            // Past a boundary that no macro took, such as a closing tag
+            // being typed, the open containers' bodies are over
+            const lastSpan = pending.spans.at(-1);
+            const after = this.scan(
                 Math.max(
                     this.pos,
+                    pending.end,
                     lastSpan === undefined
                         ? 0
                         : lastSpan.at + lastSpan.text.length,
                 ),
+                Infinity,
+                false,
             );
-        const end = match === null ? Infinity : match.index + match[0].length;
-        let count = 0;
-        while (count < spans.length && spans[count].at < end) ++count;
-        this.pos = match === null ? this.raw.length : end;
-        return { match, committed: spans.splice(0, count) };
+            pending.macros = after.macros;
+            pending.claimed.push(...after.claimed);
+            pending.end = after.end;
+            match = pending.macros.shift();
+        }
+        const end =
+            match === undefined ? Infinity : match.index + match[0].length;
+        this.pos = match === undefined ? this.raw.length : end;
+        return {
+            match: match ?? null,
+            committed: takeBefore(pending.spans, end),
+            committedClaimedMarkup: takeBefore(pending.claimed, end),
+        };
     }
 
     /**
@@ -329,10 +441,11 @@ class UnparsedTextScanner {
     }
 
     /**
-     * Find the next body boundary at or after `pos`: the raw closing tag
-     * that ends an open container's body, or the closing tag being typed.
+     * Find the next body boundary at or after `pos`, which is either the raw
+     * closing tag that ends an open container's body or the closing tag being typed.
      *
-     * As in SugarCube, raw same-name tags nest inside a body.
+     * As in SugarCube, raw same-name tags nest inside a body. Claimed markup
+     * doesn't hide a boundary.
      *
      * @returns The boundary's index, or Infinity if there's none.
      */
@@ -359,50 +472,117 @@ class UnparsedTextScanner {
     }
 
     /**
-     * Find the unparsed text at or after `pos` that ends before the next
-     * body boundary.
+     * Find the first claimed markup at or after an index that ends by the boundary.
      *
-     * @returns The unparsed text and the macros taken before openers.
+     * @param at Index to start at.
+     * @param boundary The next body boundary.
+     * @returns The claimed markup, or null if there's none before the boundary.
      */
-    private findUnparsedText(): Pending {
-        const boundary = this.findBoundary();
-        const spans: UnparsedSpan[] = [];
-        const macros: RegExpExecArray[] = [];
-        let at = this.pos;
-        let macro = execAt(macroRegex, this.raw, at);
+    private findClaimedMarkup(
+        at: number,
+        boundary: number,
+    ): ClaimedMarkup | null {
         for (
-            let m = execAt(unparsedRegex, this.raw, at);
+            let m = execAt(claimedMarkupRegex, this.raw, at);
             m !== null && m.index < boundary;
-            m = execAt(unparsedRegex, this.raw, at)
+            m = execAt(claimedMarkupRegex, this.raw, m.index + 1)
         ) {
-            if (macro !== null && macro.index < at)
-                macro = execAt(macroRegex, this.raw, at);
-            if (macro !== null && macro.index < m.index) {
-                // The macro starts first and hides any opener inside it
-                macros.push(macro);
-                at = macro.index + macro[0].length;
-                continue;
+            let claimed = this.claimedByIndex.get(m.index);
+            if (claimed === undefined) {
+                claimed = toClaimedMarkup(this.raw, m);
+                this.claimedByIndex.set(m.index, claimed);
             }
-            const end = m.index + m[0].length;
-            if (end <= boundary) {
-                spans.push({
-                    at: m.index,
-                    text: m[0],
-                    kind:
-                        m[1] !== undefined
-                            ? "comment"
-                            : styleBlockRegex.test(m[0])
-                              ? "style"
-                              : "no-parse",
-                });
-                at = end;
-            } else {
-                // Cut off by the boundary: plain text
-                at = m.index + 1;
+            // Claimed markup that crosses the boundary doesn't count
+            if (claimed.at + claimed.length <= boundary) return claimed;
+        }
+        return null;
+    }
+
+    /**
+     * Scan from an index up to the next body boundary.
+     *
+     * As in SugarCube, whichever starts first out of a complete macro, unparsed
+     * text, or claimed markup, is taken whole, so an opener inside a macro
+     * or claimed markup is part of it, as is a macro that starts inside
+     * claimed markup. At the same index, unparsed text comes before claimed
+     * markup.
+     *
+     * @param from Index to start at.
+     * @param boundary The next body boundary. A macro there is taken.
+     * @param withSpans Whether to look for unparsed text.
+     * @returns What the scan found.
+     */
+    private scan(from: number, boundary: number, withSpans: boolean): Pending {
+        const found: Pending = {
+            spans: [],
+            macros: [],
+            claimed: [],
+            end: Math.min(boundary, this.raw.length),
+        };
+        // The next of each kind, kept while it's at or after `at`
+        let macro: RegExpExecArray | null | undefined;
+        let unparsed: RegExpExecArray | null | undefined;
+        let claimed: ClaimedMarkup | null | undefined;
+        for (let at = from; ;) {
+            if (macro === undefined || (macro !== null && macro.index < at))
+                macro = execAt(macroRegex, this.raw, at);
+            if (
+                withSpans &&
+                (unparsed === undefined ||
+                    (unparsed !== null && unparsed.index < at))
+            )
+                unparsed = execAt(unparsedRegex, this.raw, at);
+            if (claimed === undefined || (claimed !== null && claimed.at < at))
+                claimed = this.findClaimedMarkup(at, boundary);
+
+            const macroAt = macro?.index ?? Infinity;
+            const unparsedAt = unparsed?.index ?? Infinity;
+            const claimedAt = claimed?.at ?? Infinity;
+            const first = Math.min(macroAt, unparsedAt, claimedAt);
+            if (first === Infinity || first > boundary) break;
+            if (macro && macroAt === first) {
+                found.macros.push(macro);
+                at = macroAt + macro[0].length;
+            } else if (first === boundary) {
+                break; // Only a macro counts at the boundary
+            } else if (unparsed && unparsedAt === first) {
+                const end = unparsedAt + unparsed[0].length;
+                if (end <= boundary) {
+                    found.spans.push({
+                        at: unparsedAt,
+                        text: unparsed[0],
+                        kind:
+                            unparsed[1] !== undefined
+                                ? "comment"
+                                : styleBlockRegex.test(unparsed[0])
+                                  ? "style"
+                                  : "no-parse",
+                    });
+                    at = end;
+                } else {
+                    // Cut off by the boundary: plain text
+                    at = unparsedAt + 1;
+                }
+            } else if (claimed) {
+                found.claimed.push(claimed);
+                at = claimedAt + claimed.length;
             }
         }
-        return { spans, macros };
+        return found;
     }
+}
+
+/**
+ * Remove the items that start before an index from the front of a list.
+ *
+ * @param items Items in order. Changed in place.
+ * @param end The index.
+ * @returns The removed items.
+ */
+function takeBefore<T extends { at: number }>(items: T[], end: number): T[] {
+    let count = 0;
+    while (count < items.length && items[count].at < end) ++count;
+    return items.splice(0, count);
 }
 
 /**
@@ -416,6 +596,7 @@ export class MacroWalk {
     private text = "";
     private scanner: UnparsedTextScanner | undefined;
     private _unparsedSpans: UnparsedSpan[] = [];
+    private _claimedMarkup: ClaimedMarkup[] = [];
 
     /**
      * @param knownMacros Known macros. Only known macros open or close.
@@ -463,7 +644,31 @@ export class MacroWalk {
     }
 
     /**
-     * Get a new macro ID, unique among the IDs of the open macros' entries.
+     * The claimed markup the walk skipped in order. They're final up to the
+     * last walked macro, and as the open macros stand after it.
+     */
+    get claimedMarkup(): readonly ClaimedMarkup[] {
+        return [
+            ...this._claimedMarkup,
+            ...(this.scanner?.pendingClaimedMarkup ?? []),
+        ];
+    }
+
+    /**
+     * Find the complete claimed markup an index is in among what the walk's
+     * skipped so far. A failed link or image's opener doesn't count.
+     *
+     * @param index Index in the walked text.
+     * @returns The claimed markup, if any.
+     */
+    completeClaimedMarkup(index: number): ClaimedMarkup | undefined {
+        return this.claimedMarkup.find(
+            (c) => !c.failed && c.at <= index && index < c.at + c.length,
+        );
+    }
+
+    /**
+     * Get a new unique macro ID.
      *
      * @returns The ID.
      */
@@ -482,6 +687,7 @@ export class MacroWalk {
     *macros(text: string, typedBoundary?: number): Generator<WalkedMacro> {
         this.text = text;
         this._unparsedSpans = [];
+        this._claimedMarkup = [];
         const scanner = new UnparsedTextScanner(
             text,
             this.knownMacros,
@@ -495,7 +701,8 @@ export class MacroWalk {
 
         for (;;) {
             const inScriptBody = this.inScriptBody();
-            const { match, committed } = scanner.next();
+            const { match, committed, committedClaimedMarkup } = scanner.next();
+            this._claimedMarkup.push(...committedClaimedMarkup);
             for (const span of committed) {
                 this._unparsedSpans.push(span);
                 yield* this.inertTags(span);

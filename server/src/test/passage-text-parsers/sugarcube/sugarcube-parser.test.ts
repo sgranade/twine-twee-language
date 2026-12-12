@@ -5380,6 +5380,91 @@ describe("SugarCube Parser", () => {
                 ["fn@2+2", "fn@13+3", "fn@31+3"],
             ],
             ["/* <<set $a to 1>> */", [], [], ["comment@0+21"]],
+            // Markup that starts before an opener takes it, as in SugarCube
+            [
+                "[[a/*b|P]] text <<set $w to 1>> */",
+                [],
+                ["set@18", "$w@22", "P@7"],
+                ["fn@18+3"],
+            ],
+            [
+                '<a title="/*">x</a> <<set $w to 1>> */',
+                [],
+                ["set@22", "$w@26"],
+                ["fn@22+3"],
+            ],
+            [
+                "[img[a/*b]] <<set $w to 1>> */",
+                [],
+                ["set@14", "$w@18"],
+                ["fn@14+3"],
+            ],
+            [
+                "@@color:/*;x@@ <<set $w to 1>> */",
+                [],
+                ["set@17", "$w@21"],
+                ["fn@17+3"],
+            ],
+            [
+                "@@color(/*):x@@ <<set $w to 1>> */",
+                [],
+                ["set@18", "$w@22"],
+                ["fn@18+3"],
+            ],
+            [
+                '$x["/*"] <<set $w to 1>> */',
+                [],
+                ["set@11", "$w@15", "$x@0"],
+                ["fn@11+3"],
+            ],
+            [
+                "http://a/*b <<set $w to 1>> */",
+                [],
+                ["set@14", "$w@18"],
+                ["fn@14+3"],
+            ],
+            [
+                '<svg title="/*"> <<set $w to 1>> */',
+                [],
+                ["set@19", "$w@23"],
+                ["fn@19+3"],
+            ],
+            ["//* <<set $w to 1>> */", [], ["set@6", "$w@10"], ["fn@6+3"]],
+            // A failed link takes only its opener
+            [
+                "[[a/* <<set $w to 1>> */",
+                ["unterminated link markup@2"],
+                [],
+                ["comment@3+21"],
+            ],
+            // Markup that starts before a macro tag takes it
+            ['<a title="<<print $x>>">y</a>', [], [], []],
+            ["http://site/<<print $x>>", [], [], []],
+            // The setter has the macro, so it's a syntax error too
+            [
+                "[[a|P][$x to <<a>>]]",
+                [
+                    "Macros aren't evaluated inside link setters@13",
+                    "Incomplete expression after the operator '='@10",
+                ],
+                ["P@4", "$x@7"],
+                [],
+            ],
+            // Claimed markup that crosses a body boundary doesn't count
+            [
+                '<<if true>><a title="<</if>>">',
+                [],
+                ["if@2"],
+                ["fn@2+2", "fn@23+3"],
+            ],
+            [
+                '<<if true>><a title="/*<</if>> <<set $w to 1>> */">',
+                [],
+                ["if@2", "set@33", "$w@37"],
+                ["fn@2+2", "fn@25+3", "fn@33+3"],
+            ],
+            // Unparsed text comes before an HTML tag at the same start
+            ["<html><<set $v to 1>></html>", [], [], []],
         ] as [string, string[], string[], string[], string[]?][]) {
             it(`should find body boundaries in the raw text of ${JSON.stringify(passage)}`, () => {
                 const header = ":: Passage\n";
@@ -7021,14 +7106,17 @@ describe("SugarCube Parser", () => {
                 });
 
                 parser?.parsePassageText(passage, header.length, state);
-                const [result] = callbacks.errors;
+                // The link hides the macro, so it's also a syntax error in
+                // the setter
+                const [result, syntaxError] = callbacks.errors;
 
-                expect(callbacks.errors.length).to.equal(1);
+                expect(callbacks.errors.length).to.equal(2);
                 expect(result.severity).to.eql(DiagnosticSeverity.Warning);
                 expect(result.message).to.include(
                     "Macros aren't evaluated inside link setters",
                 );
                 expect(result.range).to.eql(Range.create(1, 21, 1, 30));
+                expect(syntaxError.message).to.equal("Unexpected token '<'");
             });
 
             it("should error on a closing macro that isn't a container", () => {
