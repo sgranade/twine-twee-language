@@ -6,6 +6,7 @@ import {
     CompletionItem,
     CompletionItemKind,
     CompletionList,
+    InsertTextFormat,
     Location,
     Position,
     Range,
@@ -1174,7 +1175,8 @@ describe("Completions", () => {
          * @param name The header passage's name, as indexed.
          * @param position Position to complete at.
          * @param options Story format version, the project's other passages,
-         * and story variables set by another document.
+         * and story variables set by another document,a nd whether the client
+         * supports completion list item defaults.
          * @returns The completions.
          */
         const completeInSugarCube = (
@@ -1186,6 +1188,7 @@ describe("Completions", () => {
                 otherPassages = [] as Passage[],
                 tags = undefined as Passage["tags"],
                 variables = [] as string[],
+                itemDefaults = true,
             } = {},
         ) => {
             const doc = buildDocument({ uri: "fake-uri", content: text });
@@ -1220,8 +1223,25 @@ describe("Completions", () => {
                     kind: OSugarCubeSymbolKind.VariableSet,
                 })),
             );
-            return uut.generateCompletions(doc, position, index, true);
+            return uut.generateCompletions(doc, position, index, itemDefaults);
         };
+
+        it("should put the edit range on each item for clients without item defaults", async () => {
+            const results = await completeInSugarCube(
+                ":: P\n<<= Sa",
+                "P",
+                Position.create(1, 6),
+                { itemDefaults: false },
+            );
+
+            expect(results?.itemDefaults).to.be.undefined;
+            expect(
+                results?.items.find((i) => i.label === "Save")?.textEdit,
+            ).to.eql({
+                range: Range.create(1, 4, 1, 6),
+                newText: "Save",
+            });
+        });
 
         it("should suggest special passages in a passage header's name", async () => {
             const results = await completeInSugarCube(

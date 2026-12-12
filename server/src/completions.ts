@@ -161,30 +161,34 @@ function generateStoryDataCompletions(
  * Remove item defaults from a completion list.
  *
  * Not all clients support completion item defaults. For those, add the default
- * values to each individual completion item.
+ * values to each completion item that doesn't set its own, as an item's own
+ * values override the defaults. An item's `textEditText` becomes its edit's
+ * text.
  *
  * @param completionList Completion list with item defaults.
- * @returns List with defaults added to each individual completion item.
+ * @returns List with the defaults added to completion items that don't set their own.
  */
 function removeCompletionListItemDefaults(
     completionList: CompletionList,
 ): CompletionList {
     const insertTextFormat = completionList.itemDefaults?.insertTextFormat;
     const editRange = completionList.itemDefaults?.editRange;
-    if (
-        insertTextFormat !== undefined &&
-        editRange !== undefined &&
-        Range.is(editRange)
-    ) {
-        completionList.items = completionList.items.map((item) => {
-            item.insertTextFormat = insertTextFormat;
-            item.textEdit = TextEdit.replace(editRange, item.label);
-            if (item.textEditText !== undefined) {
-                item.label = item.textEditText;
-            }
-            return item;
-        });
-    }
+    // An item's own values override the list's defaults
+    completionList.items = completionList.items.map((item) => {
+        item.insertTextFormat ??= insertTextFormat;
+        if (
+            item.textEdit === undefined &&
+            editRange !== undefined &&
+            Range.is(editRange)
+        ) {
+            item.textEdit = TextEdit.replace(
+                editRange,
+                item.textEditText ?? item.label,
+            );
+            item.textEditText = undefined;
+        }
+        return item;
+    });
     completionList.itemDefaults = undefined;
     return completionList;
 }
