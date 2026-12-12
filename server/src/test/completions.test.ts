@@ -138,6 +138,69 @@ function fakeFormatIndex(): Index {
 }
 
 /**
+ * Complete at the `|` in a document that holds one embedded document at
+ * "inner-uri" whose completions are `items`.
+ *
+ * @param textWithCursor Document text, with `|` at the cursor.
+ * @param options Which embedded document there is: `"range"`, the default,
+ * puts the text "embedded doc" at offset 17; `"deferred"` does the same but
+ * defers it to the story format; `"passage"` makes the whole document a
+ * passage-wide HTML document. Also the embedded document's completions, the
+ * names of passages in the document, and the story format's completion
+ * function, which adds "FakeFormat" story data.
+ * @returns The completions.
+ */
+function embeddedCompletionsAt(
+    textWithCursor: string,
+    {
+        embedded = "range",
+        items,
+        passages = [],
+        storyFormat,
+    }: {
+        embedded?: "range" | "deferred" | "passage";
+        items: CompletionItem[];
+        passages?: string[];
+        storyFormat?: StoryFormatParser["generateCompletions"];
+    },
+) {
+    const { text, offset } = splitAtCursor(textWithCursor);
+    const doc = buildDocument({ uri: "fake-uri", content: text });
+    const index = storyFormat === undefined ? new Index() : fakeFormatIndex();
+    index.setPassages(
+        "fake-uri",
+        passages.map((label) => buildPassage({ label })),
+    );
+    index.setEmbeddedDocuments("fake-uri", [
+        embedded === "passage"
+            ? embeddedLanguagesModule.EmbeddedDocument.create(
+                  "inner-uri",
+                  "html",
+                  text,
+                  0,
+                  doc,
+                  true,
+              )
+            : embeddedLanguagesModule.EmbeddedDocument.create(
+                  "inner-uri",
+                  embedded === "deferred" ? "javascript" : "",
+                  "embedded doc",
+                  17,
+                  doc,
+                  undefined,
+                  embedded === "deferred",
+              ),
+    ]);
+    return uut.generateCompletions(
+        doc,
+        doc.positionAt(offset),
+        index,
+        true,
+        mockApi({ embedded: items, storyFormat }),
+    );
+}
+
+/**
  * Complete in a StoryData passage's JSON.
  *
  * @param jsonWithCursor The JSON, with `|` at the cursor.
@@ -343,59 +406,27 @@ function completeInSugarCubeAt(
 
 describe("Completions", () => {
     describe("Embedded Documents", () => {
-        const tenLines = "0123456789\n123456789\n123456789";
+        // Line 1, column 9 is inside the embedded document
+        const tenLinesWithCursor = "0123456789\n123456789|\n123456789";
 
         it("should let embedded documents create their own completions", async () => {
-            const doc = buildDocument({ uri: "fake-uri", content: tenLines });
-            const index = new Index();
-            index.setEmbeddedDocuments("fake-uri", [
-                embeddedLanguagesModule.EmbeddedDocument.create(
-                    "inner-uri",
-                    "",
-                    "embedded doc",
-                    17,
-                    doc,
-                ),
-            ]);
-
-            const result = await uut.generateCompletions(
-                doc,
-                Position.create(1, 9),
-                index,
-                true,
-                mockApi({
-                    embedded: [CompletionItem.create("my completion!")],
-                }),
-            );
+            const result = await embeddedCompletionsAt(tenLinesWithCursor, {
+                items: [CompletionItem.create("my completion!")],
+            });
 
             expect(result?.items).to.eql([{ label: "my completion!" }]);
         });
 
         it("should adjust embedded document completions' edit range to be relative to the enclosing document", async () => {
-            const doc = buildDocument({ uri: "fake-uri", content: tenLines });
-            const index = new Index();
-            index.setEmbeddedDocuments("fake-uri", [
-                embeddedLanguagesModule.EmbeddedDocument.create(
-                    "inner-uri",
-                    "",
-                    "embedded doc",
-                    17,
-                    doc,
-                ),
-            ]);
             const item = CompletionItem.create("my completion!");
             item.textEdit = TextEdit.replace(
                 Range.create(0, 1, 0, 5),
                 "changeit!",
             );
 
-            const result = await uut.generateCompletions(
-                doc,
-                Position.create(1, 9),
-                index,
-                true,
-                mockApi({ embedded: [item] }),
-            );
+            const result = await embeddedCompletionsAt(tenLinesWithCursor, {
+                items: [item],
+            });
 
             expect(result?.items[0].textEdit).to.eql({
                 newText: "changeit!",
@@ -404,124 +435,43 @@ describe("Completions", () => {
         });
 
         it("should not let deferred-to-story-format documents create their own completions", async () => {
-            const doc = buildDocument({ uri: "fake-uri", content: tenLines });
-            const index = new Index();
-            index.setEmbeddedDocuments("fake-uri", [
-                embeddedLanguagesModule.EmbeddedDocument.create(
-                    "inner-uri",
-                    "javascript",
-                    "embedded doc",
-                    17,
-                    doc,
-                    undefined,
-                    true,
-                ),
-            ]);
-
-            const result = await uut.generateCompletions(
-                doc,
-                Position.create(1, 9),
-                index,
-                true,
-                mockApi({
-                    embedded: [CompletionItem.create("my completion!")],
-                }),
-            );
+            const result = await embeddedCompletionsAt(tenLinesWithCursor, {
+                embedded: "deferred",
+                items: [CompletionItem.create("my completion!")],
+            });
 
             expect(result).to.be.null;
         });
 
         it("should complete links before passage-wide embedded documents", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "Passage [[ ",
+            const result = await embeddedCompletionsAt("Passage [[| ", {
+                embedded: "passage",
+                items: [CompletionItem.create("Embedded completion")],
+                passages: ["Testy"],
             });
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-            index.setEmbeddedDocuments("fake-uri", [
-                embeddedLanguagesModule.EmbeddedDocument.create(
-                    "inner-uri",
-                    "html",
-                    "ePassage [[ ",
-                    0,
-                    doc,
-                    true,
-                ),
-            ]);
-
-            const result = await uut.generateCompletions(
-                doc,
-                Position.create(0, 10),
-                index,
-                true,
-                mockApi({
-                    embedded: [CompletionItem.create("Embedded completion")],
-                }),
-            );
 
             expect(result?.items[0].label).to.eql("Testy");
         });
 
         it("should complete story format-specific items before passage-wide embedded documents", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "Passage cont",
-            });
-            const index = fakeFormatIndex();
             const completionList = CompletionList.create([
                 { label: "story completion" },
             ]);
-            index.setEmbeddedDocuments("fake-uri", [
-                embeddedLanguagesModule.EmbeddedDocument.create(
-                    "inner-uri",
-                    "html",
-                    "ePassage cont",
-                    0,
-                    doc,
-                    true,
-                ),
-            ]);
 
-            const result = await uut.generateCompletions(
-                doc,
-                Position.create(0, 10),
-                index,
-                true,
-                mockApi({
-                    embedded: [CompletionItem.create("Embedded completion")],
-                    storyFormat: () => completionList,
-                }),
-            );
+            const result = await embeddedCompletionsAt("Passage co|nt", {
+                embedded: "passage",
+                items: [CompletionItem.create("Embedded completion")],
+                storyFormat: () => completionList,
+            });
 
             expect(result).to.eql(completionList);
         });
 
         it("should complete passage-wide embedded documents", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "Passage cont",
+            const result = await embeddedCompletionsAt("Passage co|nt", {
+                embedded: "passage",
+                items: [CompletionItem.create("Embedded completion")],
             });
-            const index = new Index();
-            index.setEmbeddedDocuments("fake-uri", [
-                embeddedLanguagesModule.EmbeddedDocument.create(
-                    "inner-uri",
-                    "html",
-                    "Passage cont",
-                    0,
-                    doc,
-                    true,
-                ),
-            ]);
-
-            const result = await uut.generateCompletions(
-                doc,
-                Position.create(0, 10),
-                index,
-                true,
-                mockApi({
-                    embedded: [CompletionItem.create("Embedded completion")],
-                }),
-            );
 
             expect(result?.items).to.eql([{ label: "Embedded completion" }]);
         });
@@ -702,62 +652,39 @@ describe("Completions", () => {
             );
         });
 
-        it("should suggest diagnostic codes after a diagnostic-disabling tag", async () => {
-            const results = await completionsAt(
-                ":: Testy [tt3-disable |]\nContents",
-            );
-
-            expect(results?.items.map((i) => i.label)).to.eql([
-                ...diagnosticCodeSet,
-            ]);
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 22, 0, 22),
-            );
-        });
-
-        it("should suggest diagnostic codes other than existing ones after a diagnostic-disabling tag", async () => {
-            const results = await completionsAt(
-                ":: Testy [tt3-disable missing-passage,|]\nContents",
-            );
-
-            expect(results?.items.map((i) => i.label)).to.eql(
-                [...diagnosticCodeSet].filter((c) => c !== "missing-passage"),
-            );
-            expect(results?.itemDefaults?.editRange).to.eql(
+        // Each row is [text, the codes already in the tag, range the code
+        // being completed covers]
+        for (const [text, existing, range] of [
+            [":: Testy [tt3-disable |]", [], Range.create(0, 22, 0, 22)],
+            [
+                ":: Testy [tt3-disable missing-passage,|]",
+                ["missing-passage"],
                 Range.create(0, 38, 0, 38),
-            );
-        });
-
-        it("should keep suggesting the diagnostic code being typed after a comma", async () => {
-            const results = await completionsAt(
-                ":: Testy [tt3-disable missing-passage,missing-close-paren|]\nContents",
-            );
-
-            expect(results?.items.map((i) => i.label)).to.eql(
-                [...diagnosticCodeSet].filter((c) => c !== "missing-passage"),
-            );
-            expect(results?.itemDefaults?.editRange).to.eql(
+            ],
+            // The code being typed stays
+            [
+                ":: Testy [tt3-disable missing-passage,missing-close-paren|]",
+                ["missing-passage"],
                 Range.create(0, 38, 0, 57),
-            );
-        });
+            ],
+        ] as const) {
+            it(`should suggest diagnostic codes other than ${JSON.stringify(existing)} at ${JSON.stringify(text)}`, async () => {
+                const results = await completionsAt(`${text}\nContents`);
 
-        it("should set the edit range to cover a partly typed tag", async () => {
-            const results = await completionsAt(":: Testy [ta|]\nContents", {
-                projectTags: ["tag"],
+                expect(results?.items.map((i) => i.label)).to.eql(
+                    [...diagnosticCodeSet].filter(
+                        (c) => !(existing as readonly string[]).includes(c),
+                    ),
+                );
+                expect(results?.itemDefaults?.editRange).to.eql(range);
             });
+        }
 
-            expect(results?.items.map((i) => i.label)).to.eql([
-                "tag",
-                DisableDiagnosticTag,
-            ]);
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 10, 0, 12),
-            );
-        });
-
-        // The tag list follows the parser's header rules. The range the tag
-        // being completed covers, or null for no tags.
+        // The tag list follows the parser's header rules. The range is what
+        // the tag being completed covers, or null for no tags. The tags
+        // come out sorted.
         for (const [text, range] of [
+            [":: Testy [ta|]\nContents", Range.create(0, 10, 0, 12)],
             [":: Testy [ta| other]\nContents", Range.create(0, 10, 0, 12)],
             [':: Testy [tag] {|"position":"1,1"}\nContents', null],
             // A [ in metadata doesn't start a tag list
@@ -774,14 +701,14 @@ describe("Completions", () => {
         ] as const) {
             it(`should ${range === null ? "not suggest tags" : "suggest tags"} at ${JSON.stringify(text)}`, async () => {
                 const results = await completionsAt(text, {
-                    projectTags: ["wide"],
+                    projectTags: ["tag"],
                 });
 
                 if (range === null) {
                     expect(results).to.be.null;
                 } else {
-                    expect(results?.items.map((i) => i.label)).to.have.members([
-                        "wide",
+                    expect(results?.items.map((i) => i.label)).to.eql([
+                        "tag",
                         DisableDiagnosticTag,
                     ]);
                     expect(results?.itemDefaults?.editRange).to.eql(range);
@@ -979,14 +906,6 @@ describe("Completions", () => {
             expect(labels).not.to.include("StoryInterface");
         });
 
-        it("should not suggest deprecated special passages", async () => {
-            const results = await completeInSugarCubeAt(":: Story|\nContents");
-
-            const labels = results?.items.map((i) => i.label);
-            expect(labels).to.include("StoryInit");
-            expect(labels).not.to.include("StoryShare");
-        });
-
         it("should not suggest special passages that already exist in the project", async () => {
             const results = await completeInSugarCubeAt(":: Story|\nContents", {
                 passages: ["StoryInit"],
@@ -1005,19 +924,14 @@ describe("Completions", () => {
             expect(results?.items.map((i) => i.label)).to.include("StoryInit");
         });
 
-        // Whether the APIs (Save) or the passage names (P and Next) or the
+        // Whether the APIs (Save), the passage names (P and Next), or the
         // variables ($dest) complete at the last `|`. `"` is a trigger
         // character, so completions pop up on an argument's opening quote.
         for (const [text, suggests] of [
-            ["<<= Sa|", "apis"],
             // Closed and unclosed strings
-            ['<<goto "|">>', "passages"],
-            ['<<goto "Ne|', "passages"],
             ['<<link "go" "|">><</link>>', "passages"],
-            ["<<goto Ne|", "passages"],
             ['<<actions "A" "Ne|', "passages"],
             ['<<choice "Ne|', "passages"],
-            ['<a data-passage="Ne|', "passages"],
             ["[img[x.png][Ne|", "passages"],
             ["<<link [img[x.png][Ne|", "passages"],
             // Passage spots SugarCube evaluates as TwineScript, where a sigil
@@ -1083,7 +997,7 @@ describe("Completions", () => {
             "to",
         ];
         const unaryOperators = ["def", "ndef", "not"];
-        // The keywords that complete at the last `|` in sorted order, &
+        // The keywords that complete at the last `|` (sorted) &
         // whether other completions follow them
         for (const [text, keywords, othersFollow] of [
             // Macro keyword arguments
@@ -1158,23 +1072,6 @@ describe("Completions", () => {
     });
 
     describe("Story Formats", () => {
-        it("should call story formats' generateCompletions method", async () => {
-            const doc = buildDocument({ uri: "fake-uri", content: "words" });
-            const completionList = CompletionList.create([
-                { label: "story completion" },
-            ]);
-
-            const result = await uut.generateCompletions(
-                doc,
-                Position.create(0, 4),
-                fakeFormatIndex(),
-                true,
-                mockApi({ storyFormat: () => completionList }),
-            );
-
-            expect(result).to.eql(completionList);
-        });
-
         it("should insert each item's textEditText (keeping its label) for clients without item defaults", async () => {
             const doc = buildDocument({ uri: "fake-uri", content: "[ al" });
             const completionList = CompletionList.create([

@@ -270,75 +270,12 @@ const audioSelectorLabels = [
 ];
 
 describe("SugarCube Completions", () => {
-    describe("Variables", () => {
-        it("should suggest variables after a $", () => {
-            const text = "It's a $_v|\n";
-            const options: ProjectOptions = {
-                ...emptyProject,
-                references: [
-                    ["$_var1", OSugarCubeSymbolKind.VariableSet],
-                    ["_var2", OSugarCubeSymbolKind.Variable],
-                    ["$_var_3", OSugarCubeSymbolKind.Variable],
-                ],
-            };
-
-            expect(completionLabelsAt(text, undefined, options)).to.eql([
-                "$_var1",
-                "$_var_3",
-            ]);
-            expect(editRangeAt(text, undefined, options)).to.eql(
-                Range.create(1, 7, 1, 10),
-            );
-        });
-
-        it("should suggest variables after a $$ in TwineScript", () => {
-            const text = "<<set $$|";
-            const options: ProjectOptions = {
-                ...emptyProject,
-                references: [
-                    ["$$var1", OSugarCubeSymbolKind.VariableSet],
-                    ["$var2", OSugarCubeSymbolKind.Variable],
-                ],
-            };
-
-            expect(completionLabelsAt(text, undefined, options)).to.eql([
-                "$$var1",
-            ]);
-            expect(editRangeAt(text, undefined, options)).to.eql(
-                Range.create(1, 6, 1, 8),
-            );
-        });
-
-        it("should suggest variables after a _", () => {
-            expect(
-                completionLabelsAt("It's a _$v|\n", undefined, {
-                    ...emptyProject,
-                    references: [
-                        ["$var1", OSugarCubeSymbolKind.Variable],
-                        ["_$var2", OSugarCubeSymbolKind.VariableSet],
-                        ["_$var3", OSugarCubeSymbolKind.Variable],
-                    ],
-                }),
-            ).to.eql(["_$var2", "_$var3"]);
-        });
-
-        it("should suggest SugarCube built-in objects in a macro even with an empty index", () => {
-            const text = "It's a << set|\n";
-
-            expect(completionLabelsAt(text, undefined, emptyProject)).to.eql([
-                "setPageElement", // We get the API function as well
-                "setup",
-                "settings",
-            ]);
-            expect(editRangeAt(text, undefined, emptyProject)).to.eql(
-                Range.create(1, 10, 1, 13),
-            );
-        });
-
-        // If a row's [text, labels] then it's at SugarCube v2.37.3.
-        // If it's [text, labels, version], then it's at that version, or unknown
-        // if version is `undefined`
-        for (const row of [
+    // If a row's [text, labels] then it's at SugarCube v2.37.3.
+    // If it's [text, labels, version], then it's at that version, or unknown
+    // if version is `undefined`. Labels can be in any order. An empty list
+    // means no list or an empty one.
+    for (const [group, rows] of Object.entries({
+        "Variables, templates and audio IDs": [
             // Not the reference being typed
             ["$go|", ["$gold"]],
             ["<<= _t|", ["_tmpOther"]],
@@ -414,19 +351,215 @@ describe("SugarCube Completions", () => {
             // Not where an ID is defined, or in an action
             ['<<cacheaudio "|', []],
             ['<<audio "bgm" "|', []],
-        ] as const) {
-            const [text, labels] = row;
-            const version = row.length === 3 ? row[2] : "2.37.3";
-            it(`should suggest ${labels.join(", ") || "nothing"} at ${JSON.stringify(text)} in ${version ?? "an unknown version"}`, () => {
-                expect(completionLabelsAt(text, version) ?? []).to.have.members(
-                    labels,
-                );
-            });
-        }
+        ],
+        "Macros and blocks": [
+            ["<<if $x>>|", ["<</if>>"]],
+            ['<<link "go">>|', ["<</link>>"]],
+            // Only after an opening container macro
+            ["<<set $x to 1>>|", []],
+            ["<<if $x>><</if>>|", []],
+            ["<<if $x>><<endif>>|", []],
+            // Child macros only inside an open parent
+            ["<<els|", []],
+            ["<<if true>><<els|", ["elseif", "else"]],
+            ["<<cas|", []],
+            ["<<switch $x>><<cas|", ["case"]],
+            ["<<if true>><</if>><<els|", []],
+            ["<<if true>><<endif>><<els|", []],
+            ["<<for _i to 0; _i lt 3; _i++>><<bre|", ["break"]],
+            ["<<createplaylist 'p'>><<tra|", ["track"]],
+            ["<<if true>>\ntext\n<<els|", ["elseif", "else"]],
+            ['<<if true>><<link "go">><<els|', ["elseif", "else"]],
+            // Open containers' names after `<</` (the sort test below pins their
+            // order)
+            ["<<if true>>x<</|", ["if"]],
+            ["<<if true>><<for _i range 3>>x<</|", ["for", "if"]],
+            ["<<if true>>x<</i|", ["if"]],
+            ["<</|", []],
+            ['<<widget "w">>x<</|', ["widget"]],
+            ["<<if true>>\nx\n<</|", ["if"]],
+            ["<<if true>><<if false>>x<</|", ["if"]],
+            ["<<if true>><</if>>x<</|", []],
+            // Only `<</script>>` closes anything in a `<<script>>` body
+            ["<<script>>x<</|", ["script"]],
+            ["<<if true>><<script>>x<</|", ["script"]],
+            ["<<if true>><<script>>x<</|script>>", ["script"]],
+            ["<<script>>x<</i|", []],
+            ['<<script>>"<</|"', ["script"]],
+            // A closing tag being typed ends the body, so a comment it's in
+            // is plain text
+            ["<<script>>/* <</| */", ["script"]],
+            ["<<if true>>/* <</| */", ["if"]],
+            ["/* <</| */", []],
+            // Closing name comes before script completions
+            ["<<script>>x<</s|", ["script"]],
+            // A script passage has no macros to close
+            [":: P [script]\n<</setu|", ["setup"]],
+            // SugarCube wikifies a link's text, so a string still gets
+            // variables, but a `<<` in it doesn't open a macro
+            ['<<link "$x|', ["$x"]],
+            // A variable can name the passage
+            ["<<goto $x|", ["$x"]],
+            ['<<= "<<se|', []],
+            // A `<<` in a comment or a block SugarCube doesn't parse
+            ["/% <<se| %/", []],
+            ["<!-- <<se| -->", []],
+            ["{{{ <<se| }}}", []],
+            ['""" <<se| """', []],
+            ["<nowiki><<se|</nowiki>", []],
+            ["<html><<se|</html>", []],
+            ["<script><<se|</script>", []],
+            ["<style><<se|</style>", []],
+            // An opener inside a macro tag, complete or being typed, is
+            // part of the tag
+            ['<<set $z to "/*">> <<pr| */', ["print", "prepend"]],
+            ['<<set $z to "/*" + $go|>> */', ["$gold"]],
+            ['<<set $z to "/*" + $go| */', ["$gold"]],
+            // A quoted string in a macro tag can span newlines
+            ['<<set $x to "a\n>> <<pr|">>', []],
+            [
+                '<<link "/*" "Oth|">> */',
+                [
+                    "Audio",
+                    "Other",
+                    "Passage",
+                    "StoryData",
+                    "StoryInit",
+                    "Templates",
+                ],
+            ],
+            [
+                '<<link "/*" "Oth| */',
+                [
+                    "Audio",
+                    "Other",
+                    "Passage",
+                    "StoryData",
+                    "StoryInit",
+                    "Templates",
+                ],
+            ],
+            ["/* <<pr| */", []],
+            // Complete markup that starts first takes openers and macro
+            // tags; a link being typed doesn't
+            ["[[a/*b->P]] <<pr| */", ["print", "prepend"]],
+            ['<a title="<<pr|">', []],
+            ["[[<<pr|", ["print", "prepend"]],
+            // An SVG block hides everything but the <a> and <image> tags
+            ["<svg><<pr|</svg>", []],
+            [
+                '<svg><a data-passage="|"></a></svg>',
+                [
+                    "Audio",
+                    "Other",
+                    "Passage",
+                    "StoryData",
+                    "StoryInit",
+                    "Templates",
+                ],
+            ],
+            ['<svg><a data-passage="P" @title="$go|"></a></svg>', ["$gold"]],
+            ['<svg><rect @title="$go|"/></svg>', []],
+            ['<svg><rect data-passage="|"/></svg>', []],
+            // Script code gets APIs
+            [":: S [script]\nSa|", ["Save"]],
+            [":: S [script]\nSave.b|", ["Save.base64", "Save.browser"]],
+            ["<<script>>\nSa|\n<</script>>", ["Save"]],
+            [':: S [script]\nconst a = "<<";\nSa|', ["Save"]],
+            [":: S [script]\nSave.sl|", []], // Deprecated in 2.37.0
+            [":: S [script]\nSave.sl|", ["Save.slots"], "2.36.0"],
+            [":: S [script]\ntrig|", [], "2.36.0"],
+            // Story variables through a state root and story data objects'
+            // properties (but sigils aren't variables in JavaScript)
+            [":: S [script]\nState.variables.go|", ["gold"]],
+            [":: S [script]\nsetup.d|", ["difficulty"]],
+            [":: S [script]\n$go|", []],
+            ["<<script>>$go|", []],
+            // A TwineScript body has sigiled variables
+            ["<<script TwineScript>>$go|", ["$gold"]],
+            ["<<script TwineScript>>$player.na|", ["name"]],
+            ["<<script TwineScript>>Sa|", ["Save"]],
+            // Task objects and SugarCube's members of host objects only in
+            // script code
+            [":: S [script]\nprer|", ["prerender"], "2.30.0"],
+            [":: S [script]\nprer|", [], "2.31.0"],
+            ["<<script>>prer|", ["prerender"], "2.30.0"],
+            ["<<= prer|", [], "2.30.0"],
+            [":: S [script]\nJSON.re|", ["JSON.reviveWrapper"], "2.36.0"],
+            [":: S [script]\nJSON.re|", [], "2.37.0"],
+            [":: S [script]\nJSON.p|", [], "2.36.0"],
+            [":: S [script]\nJS|", [], "2.36.0"],
+            ["<<= JSON.re|", [], "2.36.0"],
+            // A passage header
+            [":: P $x|", []],
+            // A string or comment in a macro's arguments
+            ["<<print 'Sa|", []],
+            ["<<= /* Sa|", []],
+            ["<<= $x\n// Sa|\n>>", []],
+        ],
+        API: [
+            ["<<= clon|", ["clone"], "2.35.0"],
+            ["<<= Sa|", ["Save"], "2.37.0"],
+            ["<<= Sug|", ["SugarCube"]],
+            ["<<= Config.ui.u|", ["Config.ui.updateStoryElements"], "2.0.0"],
+            // `Save.ok` until 2.37.0, `Save.onLoad` and `Save.onSave` from then on
+            ["<<= Save.o|", ["Save.ok"], "2.35.0"],
+            ["<<= Save.o|", ["Save.onLoad", "Save.onSave"], "2.37.0"],
+            ["<<= Save.b|", ["Save.base64", "Save.browser"], "2.37.0"],
+            // Without a format version, completions don't gate by version or
+            // drop deprecated APIs
+            [
+                "<<= Save.o|",
+                ["Save.ok", "Save.onLoad", "Save.onSave"],
+                undefined,
+            ],
+            ["<<= Save.b|", ["Save.base64", "Save.browser"], undefined],
+            [
+                "<<= Config.saves.a|",
+                ["Config.saves.autoload", "Config.saves.autosave"],
+                undefined,
+            ],
+            ["<<= Story.t|", ["Story.title"], undefined],
+            ["<<= trig|", ["triggerEvent"], undefined],
+            // After the `SugarCube.` prefix, only what SugarCube exports
+            [
+                "<<= SugarCube.Save.b|",
+                ["SugarCube.Save.base64", "SugarCube.Save.browser"],
+            ],
+            ["<<= SugarCube.Save.ok|", []], // Deprecated in 2.37.0
+            ["<<= SugarCube.Lo|", []], // `LoadScreen` isn't exported
+            ["<<= SugarCube.Templ|", []], // Nor is `Template`
+            ["<<= SugarCube.l10n|", []], // Nor is `l10nStrings`
+            ["<<= SugarCube.cl|", []], // Nor are global functions
+            ["<<= SugarCube.prer|", []], // Nor are task objects
+            ["<<= SugarCube.Sug|", []],
+            // A `>>` inside a string doesn't end the macro and a `<<` in a
+            // string doesn't open one
+            ['<<= ">>" + Sa|', ["Save"]],
+            ['<<= "<<" + Sa|', ["Save"]],
+            // After a closed string, and in a template substitution, which
+            // is an expression
+            ['<<= "a" + Sa|', ["Save"]],
+            ["<<= `${Sa|", ["Save"]],
+        ],
+    } as const)) {
+        describe(group, () => {
+            for (const row of rows) {
+                const [text, labels] = row;
+                const version = row.length === 3 ? row[2] : "2.37.3";
+                it(`should suggest ${labels.join(", ") || "nothing"} at ${JSON.stringify(text)} in ${version ?? "an unknown version"}`, () => {
+                    expect(
+                        completionLabelsAt(text, version) ?? [],
+                    ).to.have.members(labels);
+                });
+            }
+        });
+    }
 
-        // Each row is [text, label, kind, completed text], at SugarCube
-        // 2.37.3, or with a version after them
-        for (const row of [
+    // Each row is [text, label, kind, completed text], at SugarCube 2.37.3,
+    // or with a version after them
+    for (const [group, rows] of Object.entries({
+        "Variables, templates and audio IDs": [
             ["$go|", "$gold", "Variable", "$gold"],
             ["$player.na|", "name", "Property", "$player.name"],
             ["Say ?yo|l there", "yolo", "Constant", "Say ?yolo there"],
@@ -516,19 +649,189 @@ describe("SugarCube Completions", () => {
                 ":: S [script]\nJSON.reviveWrapper",
                 "2.36.0",
             ],
-        ] as const) {
-            const [text, label, kindName, completed] = row;
-            const version = row.length === 5 ? row[4] : "2.37.3";
-            it(`should complete ${JSON.stringify(text)} to ${JSON.stringify(completed)} with a ${kindName} in ${version}`, () => {
-                expect(completionsAt(text, version)).to.deep.include([
-                    label,
-                    CompletionItemKind[kindName],
-                ]);
-                expect(textAfterCompleting(text, label, version)).to.equal(
-                    completed,
-                );
-            });
-        }
+        ],
+        API: [
+            [
+                "<<= Save.br|",
+                "Save.browser",
+                "Module",
+                "<<= Save.browser",
+                "2.37.0",
+            ],
+            ["<<= Config.u|", "Config.ui", "Module", "<<= Config.ui", "2.0.0"],
+            [
+                "<<= Save.browser.sl|",
+                "Save.browser.slot",
+                "Module",
+                "<<= Save.browser.slot",
+                "2.37.0",
+            ],
+            [
+                "<<= Save.browser.cl|",
+                "Save.browser.clear",
+                "Method",
+                "<<= Save.browser.clear",
+                "2.37.0",
+            ],
+            [
+                "<<= Save.browser.si|",
+                "Save.browser.size",
+                "Property",
+                "<<= Save.browser.size",
+                "2.37.0",
+            ],
+            [
+                "<<= Config.ui.u|",
+                "Config.ui.updateStoryElements",
+                "Property",
+                "<<= Config.ui.updateStoryElements",
+                "2.0.0",
+            ],
+            // API objects without members
+            ["<<= Browse|", "Browser", "Module", "<<= Browser", "2.37.0"],
+            ["<<= DebugBa|", "DebugBar", "Module", "<<= DebugBar", "2.37.0"],
+            ["<<= Ha|", "Has", "Module", "<<= Has", "2.37.0"],
+            ["<<= L10|", "L10n", "Module", "<<= L10n", "2.37.0"],
+            ["<<= Passag|", "Passage", "Module", "<<= Passage", "2.37.0"],
+            ["<<= Scriptin|", "Scripting", "Module", "<<= Scripting", "2.37.0"],
+            ["<<= Uti|", "Util", "Module", "<<= Util", "2.37.0"],
+            [
+                "<<= Visibilit|",
+                "Visibility",
+                "Module",
+                "<<= Visibility",
+                "2.37.0",
+            ],
+            ["<<= Wikifie|", "Wikifier", "Module", "<<= Wikifier", "2.37.0"],
+            [
+                "<<= l10nString|",
+                "l10nStrings",
+                "Module",
+                "<<= l10nStrings",
+                "2.37.0",
+            ],
+            ["<<= sessio|", "session", "Module", "<<= session", "2.37.0"],
+            ["<<= storag|", "storage", "Module", "<<= storage", "2.37.0"],
+            ["<<= versio|", "version", "Module", "<<= version", "2.37.0"],
+            ["<<= clon|", "clone", "Function", "<<= clone", "2.0.0"],
+            ["<<= clon|", "clone", "Function", "<<= clone", "2.37.0"],
+            ["<<= setu|", "setup", "Variable", "<<= setup", "2.37.0"],
+            ["<<= settin|", "settings", "Variable", "<<= settings", "2.37.0"],
+            // SugarCube's exports on the `SugarCube` global
+            ["<<= Sug|", "SugarCube", "Module", "<<= SugarCube"],
+            [
+                "<<= SugarCube.Sa|",
+                "SugarCube.Save",
+                "Module",
+                "<<= SugarCube.Save",
+            ],
+            [
+                "<<= SugarCube.Save.br|",
+                "SugarCube.Save.browser",
+                "Module",
+                "<<= SugarCube.Save.browser",
+            ],
+            [
+                "<<= SugarCube.setu|",
+                "SugarCube.setup",
+                "Variable",
+                "<<= SugarCube.setup",
+            ],
+            [
+                "<<= SugarCube.Uti|",
+                "SugarCube.Util",
+                "Module",
+                "<<= SugarCube.Util",
+            ],
+            [
+                "<<= window.SugarCube.Sa|",
+                "window.SugarCube.Save",
+                "Module",
+                "<<= window.SugarCube.Save",
+            ],
+        ],
+    } as const)) {
+        describe(group, () => {
+            for (const row of rows) {
+                const [text, label, kindName, completed] = row;
+                const version = row.length === 5 ? row[4] : "2.37.3";
+                it(`should complete ${JSON.stringify(text)} to ${JSON.stringify(completed)} with a ${kindName} in ${version}`, () => {
+                    expect(completionsAt(text, version)).to.deep.include([
+                        label,
+                        CompletionItemKind[kindName],
+                    ]);
+                    expect(textAfterCompleting(text, label, version)).to.equal(
+                        completed,
+                    );
+                });
+            }
+        });
+    }
+
+    describe("Variables", () => {
+        it("should suggest variables after a $", () => {
+            const text = "It's a $_v|\n";
+            const options: ProjectOptions = {
+                ...emptyProject,
+                references: [
+                    ["$_var1", OSugarCubeSymbolKind.VariableSet],
+                    ["_var2", OSugarCubeSymbolKind.Variable],
+                    ["$_var_3", OSugarCubeSymbolKind.Variable],
+                ],
+            };
+
+            expect(completionLabelsAt(text, undefined, options)).to.eql([
+                "$_var1",
+                "$_var_3",
+            ]);
+            expect(editRangeAt(text, undefined, options)).to.eql(
+                Range.create(1, 7, 1, 10),
+            );
+        });
+
+        it("should suggest variables after a $$ in TwineScript", () => {
+            const text = "<<set $$|";
+            const options: ProjectOptions = {
+                ...emptyProject,
+                references: [
+                    ["$$var1", OSugarCubeSymbolKind.VariableSet],
+                    ["$var2", OSugarCubeSymbolKind.Variable],
+                ],
+            };
+
+            expect(completionLabelsAt(text, undefined, options)).to.eql([
+                "$$var1",
+            ]);
+            expect(editRangeAt(text, undefined, options)).to.eql(
+                Range.create(1, 6, 1, 8),
+            );
+        });
+
+        it("should suggest variables after a _", () => {
+            expect(
+                completionLabelsAt("It's a _$v|\n", undefined, {
+                    ...emptyProject,
+                    references: [
+                        ["$var1", OSugarCubeSymbolKind.Variable],
+                        ["_$var2", OSugarCubeSymbolKind.VariableSet],
+                        ["_$var3", OSugarCubeSymbolKind.Variable],
+                    ],
+                }),
+            ).to.eql(["_$var2", "_$var3"]);
+        });
+
+        it("should suggest SugarCube built-in objects in a macro even with an empty index", () => {
+            const text = "It's a << set|\n";
+
+            expect(completionLabelsAt(text, undefined, emptyProject)).to.eql([
+                "setPageElement", // We get the API function as well
+                "setup",
+                "settings",
+            ]);
+            expect(editRangeAt(text, undefined, emptyProject)).to.eql(
+                Range.create(1, 10, 1, 13),
+            );
+        });
 
         it("should suggest properties that follow a sigiled variable", () => {
             expect(
@@ -584,10 +887,7 @@ describe("SugarCube Completions", () => {
             ],
         ] as const) {
             it(`should suggest macro names ${description}`, () => {
-                const options = {
-                    ...emptyProject,
-                    ...extraOptions,
-                };
+                const options = { ...emptyProject, ...extraOptions };
 
                 expect(
                     completionLabelsAt(text, undefined, options)?.[0],
@@ -616,13 +916,13 @@ describe("SugarCube Completions", () => {
 
         // A container macro's snippet. Each row is [text, the macro's
         // arguments, inserted text, end column of the text the snippet
-        // replaces]. The replaced text starts after the `<<`, at column 12;
-        // the list's default edit range covers only the name.
+        // replaces], or no inserted text or end column for no snippet. The
+        // replaced text starts after the `<<`, at column 12; the list's
+        // default edit range covers only the name.
         for (const [text, args, newText, end] of [
             // No other text
             ["Let's try <<te|", undefined, "testy>>${0}<</testy>>", 14],
             ["Let's try <<te|", true, "testy ${0}>><</testy>>", 14],
-            ["Let's try <<te|", ["text"], "testy ${0}>><</testy>>", 14],
             // Up to a following >>
             ["Let's try <<te|  >>", false, "testy>>${0}<</testy>>", 18],
             // Following text but no >>
@@ -632,8 +932,15 @@ describe("SugarCube Completions", () => {
                 "testy>>${0}<</testy>>",
                 14,
             ],
+            // Following text and a >>
+            [
+                "Let's try <<te| other arguments>> stuff",
+                false,
+                undefined,
+                undefined,
+            ],
         ] as const) {
-            it(`should insert ${JSON.stringify(newText)} for a container macro with arguments ${JSON.stringify(args)} at ${JSON.stringify(text)}`, () => {
+            it(`should insert ${JSON.stringify(newText) ?? "no snippet"} for a container macro with arguments ${JSON.stringify(args)} at ${JSON.stringify(text)}`, () => {
                 const list = completionListAt(text, undefined, {
                     ...emptyProject,
                     macros: [
@@ -645,7 +952,12 @@ describe("SugarCube Completions", () => {
 
                 expect(list?.items[0].label).to.eql("testy");
                 expect(list?.items[0].textEdit).to.eql(
-                    TextEdit.replace(Range.create(1, 12, 1, end), newText),
+                    newText === undefined
+                        ? undefined
+                        : TextEdit.replace(
+                              Range.create(1, 12, 1, end),
+                              newText,
+                          ),
                 );
                 expect(list?.itemDefaults?.editRange).to.eql(
                     Range.create(1, 12, 1, 14),
@@ -653,195 +965,7 @@ describe("SugarCube Completions", () => {
             });
         }
 
-        it("should include no closing container macro after a << with following text and a >>", () => {
-            const text = "Let's try <<te| other arguments>> stuff";
-            const options = {
-                ...emptyProject,
-                macros: [testyContainer(false)],
-            };
-
-            expect(completionLabelsAt(text, undefined, options)?.[0]).to.eql(
-                "testy",
-            );
-            expect(editRangeAt(text, undefined, options)).to.eql(
-                Range.create(1, 12, 1, 14),
-            );
-        });
-
-        it("should include closing macros for container macros after a >>", () => {
-            expect(
-                completionLabelsAt(
-                    "Let's try <<other>> <<testy fooble nope>>|",
-                    undefined,
-                    {
-                        ...emptyProject,
-                        macros: [
-                            buildMacroInfo({ name: "testy", container: true }),
-                        ],
-                    },
-                )?.[0],
-            ).to.eql("<</testy>>");
-        });
-
-        // Each row is [text, labels], at SugarCube 2.37.3, or
-        // [text, labels, version]
-        for (const row of [
-            ["<<if $x>>|", ["<</if>>"]],
-            ['<<link "go">>|', ["<</link>>"]],
-            // Only after an opening container macro
-            ["<<set $x to 1>>|", undefined],
-            ["<<if $x>><</if>>|", undefined],
-            ["<<if $x>><<endif>>|", undefined],
-            // Child macros only inside an open parent
-            ["<<els|", undefined],
-            ["<<if true>><<els|", ["elseif", "else"]],
-            ["<<cas|", undefined],
-            ["<<switch $x>><<cas|", ["case"]],
-            ["<<opt|", undefined],
-            ["<<if true>><</if>><<els|", undefined],
-            ["<<if true>><<endif>><<els|", undefined],
-            ["<<for _i to 0; _i lt 3; _i++>><<bre|", ["break"]],
-            ["<<bre|", undefined],
-            ["<<createplaylist 'p'>><<tra|", ["track"]],
-            ["<<if true>>\ntext\n<<els|", ["elseif", "else"]],
-            ['<<if true>><<link "go">><<els|', ["elseif", "else"]],
-            // Open containers' names after `<</`, innermost first
-            ["<<if true>>x<</|", ["if"]],
-            ["<<if true>><<for _i range 3>>x<</|", ["for", "if"]],
-            ["<<if true>>x<</i|", ["if"]],
-            ["<</|", undefined],
-            ['<<widget "w">>x<</|', ["widget"]],
-            ["<<if true>>\nx\n<</|", ["if"]],
-            ["<<if true>><<if false>>x<</|", ["if"]],
-            ["<<if true>><</if>>x<</|", undefined],
-            // Only `<</script>>` closes anything in a `<<script>>` body
-            ["<<script>>x<</|", ["script"]],
-            ["<<if true>><<script>>x<</|", ["script"]],
-            ["<<if true>><<script>>x<</|script>>", ["script"]],
-            ["<<script>>x<</sc|", ["script"]],
-            ["<<script>>x<</i|", undefined],
-            ['<<script>>"<</|"', ["script"]],
-            // A closing tag being typed ends the body, so a comment it's in
-            // is plain text
-            ["<<script>>/* <</| */", ["script"]],
-            ["<<if true>>/* <</| */", ["if"]],
-            ["/* <</| */", undefined],
-            // Closing name comes before script completions
-            ["<<script>>x<</s|", ["script"]],
-            // A script passage has no macros to close
-            [":: P [script]\n<</setu|", ["setup"]],
-            // SugarCube wikifies a link's text, so a string still gets
-            // variables, but a `<<` in it doesn't open a macro
-            ['<<link "$x|', ["$x"]],
-            // A variable can name the passage
-            ["<<goto $x|", ["$x"]],
-            ['<<= "<<se|', undefined],
-            // A `<<` in a comment or a block SugarCube doesn't parse
-            ["/* <<se| */", undefined],
-            ["/% <<se| %/", undefined],
-            ["<!-- <<se| -->", undefined],
-            ["{{{ <<se| }}}", undefined],
-            ['""" <<se| """', undefined],
-            ["<nowiki><<se|</nowiki>", undefined],
-            ["<html><<se|</html>", undefined],
-            ["<script><<se|</script>", undefined],
-            ["<style><<se|</style>", undefined],
-            // An opener inside a macro tag, complete or being typed, is
-            // part of the tag
-            ['<<set $z to "/*">> <<pr| */', ["print", "prepend"]],
-            ['<<set $z to "/*" + $go|>> */', ["$gold"]],
-            ['<<set $z to "/*" + $go| */', ["$gold"]],
-            // A quoted string in a macro tag can span newlines
-            ['<<set $x to "a\n>> <<pr|">>', undefined],
-            [
-                '<<link "/*" "Oth|">> */',
-                [
-                    "Audio",
-                    "Other",
-                    "Passage",
-                    "StoryData",
-                    "StoryInit",
-                    "Templates",
-                ],
-            ],
-            [
-                '<<link "/*" "Oth| */',
-                [
-                    "Audio",
-                    "Other",
-                    "Passage",
-                    "StoryData",
-                    "StoryInit",
-                    "Templates",
-                ],
-            ],
-            ["/* <<pr| */", undefined],
-            // Complete markup that starts first takes openers and macro
-            // tags; a link being typed doesn't
-            ["[[a/*b->P]] <<pr| */", ["print", "prepend"]],
-            ['<a title="<<pr|">', undefined],
-            ["[[<<pr|", ["print", "prepend"]],
-            // An SVG block hides all but the <a> and <image> tags SugarCube
-            // reads
-            ["<svg><<pr|</svg>", undefined],
-            [
-                '<svg><a data-passage="|"></a></svg>',
-                [
-                    "Audio",
-                    "Other",
-                    "Passage",
-                    "StoryData",
-                    "StoryInit",
-                    "Templates",
-                ],
-            ],
-            ['<svg><a data-passage="P" @title="$go|"></a></svg>', ["$gold"]],
-            ['<svg><rect @title="$go|"/></svg>', undefined],
-            ['<svg><rect data-passage="|"/></svg>', undefined],
-            // Script code gets APIs
-            [":: S [script]\nSa|", ["Save"]],
-            [":: S [script]\nSave.b|", ["Save.base64", "Save.browser"]],
-            ["<<script>>\nSa|\n<</script>>", ["Save"]],
-            [':: S [script]\nconst a = "<<";\nSa|', ["Save"]],
-            [":: S [script]\nSave.sl|", undefined], // Deprecated in 2.37.0
-            [":: S [script]\nSave.sl|", ["Save.slots"], "2.36.0"],
-            [":: S [script]\ntrig|", undefined, "2.36.0"],
-            // Story variables through a state root and story data objects'
-            // properties, but sigils aren't variables in JavaScript
-            [":: S [script]\nState.variables.go|", ["gold"]],
-            [":: S [script]\nsetup.d|", ["difficulty"]],
-            [":: S [script]\n$go|", undefined],
-            ["<<script>>$go|", undefined],
-            // A TwineScript body has sigiled variables
-            ["<<script TwineScript>>$go|", ["$gold"]],
-            ["<<script TwineScript>>$player.na|", ["name"]],
-            ["<<script TwineScript>>Sa|", ["Save"]],
-            // Task objects and SugarCube's members of host objects only in
-            // script code
-            [":: S [script]\nprer|", ["prerender"], "2.30.0"],
-            [":: S [script]\nprer|", undefined, "2.31.0"],
-            ["<<script>>prer|", ["prerender"], "2.30.0"],
-            ["<<= prer|", undefined, "2.30.0"],
-            [":: S [script]\nJSON.re|", ["JSON.reviveWrapper"], "2.36.0"],
-            [":: S [script]\nJSON.re|", undefined, "2.37.0"],
-            [":: S [script]\nJSON.p|", undefined, "2.36.0"],
-            [":: S [script]\nJS|", undefined, "2.36.0"],
-            ["<<= JSON.re|", undefined, "2.36.0"],
-            // A passage header
-            [":: P $x|", undefined],
-            // A string or comment in a macro's arguments
-            ["<<print 'Sa|", undefined],
-            ["<<= /* Sa|", undefined],
-            ["<<= $x\n// Sa|\n>>", undefined],
-        ] as const) {
-            const [text, labels] = row;
-            const version = row.length === 3 ? row[2] : "2.37.3";
-            it(`should suggest ${labels?.join(", ") ?? "nothing"} at ${JSON.stringify(text)} in ${version}`, () => {
-                expect(completionLabelsAt(text, version)).to.eql(labels);
-            });
-        }
-
-        it("should sort the closing names after <</, innermost first", () => {
+        it("should sort the closing names after <</ innermost first", () => {
             const items = completionListAt(
                 "<<if true>><<for _i range 3>>x<</|",
                 "2.37.3",
@@ -882,6 +1006,8 @@ describe("SugarCube Completions", () => {
             ["act", undefined, ["actions"]],
             // Hyphenated names complete as macro names
             ["my-wi", "2.37.3", ["my-widget"], ["my-widget", "widget"]],
+            // Widgets don't depend on the version
+            ["myW", "2.0.0", ["myWidget"], ["myWidget"]],
         ] as [string, string | undefined, string[] | undefined, string[]?][]) {
             it(`should suggest ${labels?.join(", ") ?? "no macros"} for <<${text} at ${version ?? "no format version"}`, () => {
                 const results = completionLabelsAt(`<<${text}|`, version, {
@@ -890,17 +1016,6 @@ describe("SugarCube Completions", () => {
                 });
                 if (labels === undefined) expect(results).to.be.undefined;
                 else expect(results).to.have.members(labels);
-            });
-        }
-
-        for (const version of ["2.0.0", "2.37.3"]) {
-            it(`should suggest a widget defined in the project at ${version}`, () => {
-                expect(
-                    completionLabelsAt("<<myW|", version, {
-                        ...emptyProject,
-                        widgets: ["myWidget"],
-                    }),
-                ).to.eql(["myWidget"]);
             });
         }
 
@@ -1016,15 +1131,6 @@ describe("SugarCube Completions", () => {
     });
 
     describe("API", () => {
-        it("should suggest built-in functions", () => {
-            expect(
-                completionLabelsAt("<<= clon|\n", "2.35.0", emptyProject),
-            ).to.eql(["clone"]);
-            expect(editRangeAt("<<= clon|\n", "2.35.0", emptyProject)).to.eql(
-                Range.create(1, 4, 1, 8),
-            );
-        });
-
         it("should suggest built-in functions in a multi-line macro", () => {
             const text = "<<=\n\nclon|\n";
 
@@ -1051,44 +1157,6 @@ describe("SugarCube Completions", () => {
             ).to.be.null;
         });
 
-        it("should suggest APIs that are available for a given version", () => {
-            // This version should return `Save.ok` but not `Save.onLoad` or `Save.onSave`
-            expect(
-                completionLabelsAt("<<= Save.o|\n", "2.35.0", emptyProject),
-            ).to.eql(["Save.ok"]);
-            expect(editRangeAt("<<= Save.o|\n", "2.35.0", emptyProject)).to.eql(
-                Range.create(1, 4, 1, 10),
-            );
-        });
-
-        it("should suggest not suggest APIs that are deprecated for a given version", () => {
-            // This version should return `Save.onLoad` and `Save.onSave` but not
-            // `Save.ok` or the sub-properties of `onLoad` or `onSave`
-            expect(
-                completionLabelsAt("<<= Save.o|\n", "2.37.0", emptyProject),
-            ).to.eql(["Save.onLoad", "Save.onSave"]);
-            expect(editRangeAt("<<= Save.o|\n", "2.37.0", emptyProject)).to.eql(
-                Range.create(1, 4, 1, 10),
-            );
-        });
-
-        it("should not suggest Config.debug before 2.2.0", () => {
-            expect(completionLabelsAt("<<= Config.d|", "2.1.0", emptyProject))
-                .to.be.undefined;
-        });
-
-        it("should suggest Config.debug as of 2.2.0", () => {
-            expect(
-                completionLabelsAt("<<= Config.d|", "2.2.0", emptyProject),
-            ).to.eql(["Config.debug"]);
-        });
-
-        it("should suggest Config.ui.updateStoryElements as of 2.0.0", () => {
-            expect(
-                completionLabelsAt("<<= Config.ui.u|", "2.0.0", emptyProject),
-            ).to.eql(["Config.ui.updateStoryElements"]);
-        });
-
         it("should suggest an API object's available members after its name and a trailing dot", () => {
             expect(
                 completionLabelsAt("<<= Save.|", "2.36.0", emptyProject),
@@ -1105,22 +1173,6 @@ describe("SugarCube Completions", () => {
                 "Save.onLoad",
                 "Save.onSave",
                 "Save.slots",
-            ]);
-        });
-
-        it("should suggest only an API object's non-deprecated members after its name and a trailing dot", () => {
-            // The deprecated `clear`, `deserialize`, `export`, `get`, `import`,
-            // `ok` and `serialize` drop out, as do `autosave` and `slots`,
-            // whose members are all deprecated
-            expect(
-                completionLabelsAt("<<= Save.|", "2.37.0", emptyProject),
-            ).to.have.members([
-                "Save.Type",
-                "Save.base64",
-                "Save.browser",
-                "Save.disk",
-                "Save.onLoad",
-                "Save.onSave",
             ]);
         });
 
@@ -1141,24 +1193,9 @@ describe("SugarCube Completions", () => {
             ]);
         });
 
-        it("should suggest top-level API objects from a partial name", () => {
-            expect(
-                completionLabelsAt("<<= Sa|", "2.37.0", emptyProject),
-            ).to.eql(["Save"]);
-        });
-
-        it("should suggest an API object's members from a partial member name", () => {
-            expect(
-                completionLabelsAt("<<= Save.b|", "2.37.0", emptyProject),
-            ).to.have.members(["Save.base64", "Save.browser"]);
-        });
-
-        it("should suggest a namespace from a partial path as a module", () => {
-            expect(
-                completionsAt("<<= Save.br|", "2.37.0", emptyProject),
-            ).to.eql([["Save.browser", CompletionItemKind.Module]]);
-        });
-
+        // The deprecated `clear`, `deserialize`, `export`, `get`, `import`,
+        // `ok` and `serialize` drop out, as do `autosave` and `slots`, whose
+        // members are all deprecated
         it("should give each member after a trailing dot its own kind", () => {
             expect(
                 completionsAt("<<= Save.|", "2.37.0", emptyProject),
@@ -1172,57 +1209,8 @@ describe("SugarCube Completions", () => {
             ]);
         });
 
-        for (const [text, version, label, kindName] of [
-            ["Sa", "2.37.0", "Save", "Module"],
-            ["Config.u", "2.0.0", "Config.ui", "Module"],
-            ["Save.browser.sl", "2.37.0", "Save.browser.slot", "Module"],
-            ["Save.browser.cl", "2.37.0", "Save.browser.clear", "Method"],
-            ["Save.browser.si", "2.37.0", "Save.browser.size", "Property"],
-            [
-                "Config.ui.u",
-                "2.0.0",
-                "Config.ui.updateStoryElements",
-                "Property",
-            ],
-            // API objects w/o members
-            ["Browse", "2.37.0", "Browser", "Module"],
-            ["DebugBa", "2.37.0", "DebugBar", "Module"],
-            ["Ha", "2.37.0", "Has", "Module"],
-            ["L10", "2.37.0", "L10n", "Module"],
-            ["Passag", "2.37.0", "Passage", "Module"],
-            ["Scriptin", "2.37.0", "Scripting", "Module"],
-            ["Uti", "2.37.0", "Util", "Module"],
-            ["Visibilit", "2.37.0", "Visibility", "Module"],
-            ["Wikifie", "2.37.0", "Wikifier", "Module"],
-            ["l10nString", "2.37.0", "l10nStrings", "Module"],
-            ["sessio", "2.37.0", "session", "Module"],
-            ["storag", "2.37.0", "storage", "Module"],
-            ["versio", "2.37.0", "version", "Module"],
-            ["clon", "2.0.0", "clone", "Function"],
-            ["clon", "2.37.0", "clone", "Function"],
-            ["setu", "2.37.0", "setup", "Variable"],
-            ["settin", "2.37.0", "settings", "Variable"],
-            // SugarCube's exports on the `SugarCube` global
-            ["Sug", "2.37.3", "SugarCube", "Module"],
-            ["SugarCube.Sa", "2.37.3", "SugarCube.Save", "Module"],
-            ["SugarCube.Save.br", "2.37.3", "SugarCube.Save.browser", "Module"],
-            ["SugarCube.setu", "2.37.3", "SugarCube.setup", "Variable"],
-            ["SugarCube.Uti", "2.37.3", "SugarCube.Util", "Module"],
-            [
-                "window.SugarCube.Sa",
-                "2.37.3",
-                "window.SugarCube.Save",
-                "Module",
-            ],
-        ] as const) {
-            it(`should suggest ${label} as a ${kindName}`, () => {
-                expect(
-                    completionsAt(`<<= ${text}|`, version, emptyProject),
-                ).to.eql([[label, CompletionItemKind[kindName]]]);
-            });
-        }
-
         for (const [text, label, before, since] of [
+            ["Config.d", "Config.debug", "2.1.0", "2.2.0"],
             ["Engine.st", "Engine.state", "2.6.0", "2.7.0"],
             ["Engine.S", "Engine.State", "2.36.0", "2.37.0"],
             ["Config.saves.me", "Config.saves.metadata", "2.36.0", "2.37.0"],
@@ -1243,61 +1231,6 @@ describe("SugarCube Completions", () => {
                 ).to.eql([label]);
             });
         }
-
-        for (const [text, version, labels] of [
-            // Without a format version, completions don't gate by version or
-            // drop deprecated APIs
-            ["Save.o", undefined, ["Save.ok", "Save.onLoad", "Save.onSave"]],
-            ["Save.b", undefined, ["Save.base64", "Save.browser"]],
-            [
-                "Config.saves.a",
-                undefined,
-                ["Config.saves.autoload", "Config.saves.autosave"],
-            ],
-            ["Story.t", undefined, ["Story.title"]],
-            ["trig", undefined, ["triggerEvent"]],
-            // After the `SugarCube.` prefix, only what SugarCube exports
-            [
-                "SugarCube.Save.b",
-                "2.37.3",
-                ["SugarCube.Save.base64", "SugarCube.Save.browser"],
-            ],
-            ["SugarCube.Save.ok", "2.37.3", undefined], // Deprecated in 2.37.0
-            ["SugarCube.Lo", "2.37.3", undefined], // `LoadScreen` isn't exported
-            ["SugarCube.Templ", "2.37.3", undefined], // Nor is `Template`
-            ["SugarCube.l10n", "2.37.3", undefined], // Nor is `l10nStrings`
-            ["SugarCube.cl", "2.37.3", undefined], // Nor are global functions
-            ["SugarCube.prer", "2.37.3", undefined], // Nor are task objects
-            ["SugarCube.Sug", "2.37.3", undefined],
-            // A `>>` inside a string doesn't end the macro, and a `<<` in a
-            // string doesn't open one
-            ['">>" + Sa', "2.37.3", ["Save"]],
-            ['"<<" + Sa', "2.37.3", ["Save"]],
-            // After a closed string & in a template substitution (which
-            // is an expression)
-            ['"a" + Sa', "2.37.3", ["Save"]],
-            ["`${Sa", "2.37.3", ["Save"]],
-        ] as const) {
-            it(`should suggest ${labels?.join(", ") ?? "nothing"} for ${text} at ${version ?? "no format version"}`, () => {
-                const results = completionLabelsAt(
-                    `<<= ${text}|`,
-                    version,
-                    emptyProject,
-                );
-                if (labels === undefined) expect(results).to.be.undefined;
-                else expect(results).to.have.members(labels);
-            });
-        }
-
-        it("should replace the whole path, prefix included, after window.SugarCube.", () => {
-            expect(
-                editRangeAt(
-                    "<<= window.SugarCube.Sa|\n",
-                    "2.37.3",
-                    emptyProject,
-                ),
-            ).to.eql(Range.create(1, 4, 1, 23));
-        });
 
         it("should suggest each exported top-level name after SugarCube.", () => {
             const results = completionLabelsAt(

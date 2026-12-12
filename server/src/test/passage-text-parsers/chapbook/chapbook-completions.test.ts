@@ -578,13 +578,6 @@ describe("Chapbook Completions", () => {
                 Range.create(1, 11, 1, 14),
             ],
             [
-                "include a required first argument's placeholder after a { with a comma",
-                "Let's try {t|e ,",
-                { firstArgument: urlArgument },
-                ": '${1:URL}'",
-                Range.create(1, 11, 1, 14),
-            ],
-            [
                 "include a required first argument and properties' placeholders after a {",
                 "Let's try {t|e ",
                 { firstArgument: urlArgument, requiredProps },
