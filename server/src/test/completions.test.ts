@@ -655,6 +655,45 @@ describe("Completions", () => {
                 expect(results).to.be.null;
             });
         }
+
+        // In [[target<-display]], a `|` or `->` anywhere in the link wins
+        // over `<-`. The text before and after the cursor and the range
+        // the passage name replaces, or null for no passage names.
+        for (const [before, after, range] of [
+            [" [[ Testy <- di", "]]", null],
+            [" [[ Te", " <- display]]", Range.create(0, 3, 0, 7)],
+            [" [[ a <- b | Te", "]]", Range.create(0, 12, 0, 15)],
+            [" [[ a", " <- b | c]]", null],
+            [" [[ a", " <- b -> c]]", null],
+        ] as const) {
+            it(`should ${range === null ? "not suggest a passage" : "suggest a passage"} at ${JSON.stringify(before + "|" + after)}`, async () => {
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: before + after,
+                });
+                const position = Position.create(0, before.length);
+                const index = new Index();
+                index.setPassages("fake-uri", [
+                    buildPassage({ label: "Testy" }),
+                ]);
+
+                const results = await uut.generateCompletions(
+                    doc,
+                    position,
+                    index,
+                    true,
+                );
+
+                if (range === null) {
+                    expect(results).to.be.null;
+                } else {
+                    expect(results?.items.map((i) => i.label)).to.eql([
+                        "Testy",
+                    ]);
+                    expect(results?.itemDefaults?.editRange).to.eql(range);
+                }
+            });
+        }
     });
 
     describe("Tags", () => {
