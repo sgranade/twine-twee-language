@@ -67,7 +67,7 @@ export const noWikiBlock = [
 export const htmlScriptStyleBlock = [
     ["(?!<<)<html>(?!>)", "(?!<<)</html>(?!>)"],
     ["(?!<<)<script[^>]*>(?!>)", "(?!<<)</script>(?!>)"],
-    ["(?!<<)<style[^>]*>(?!>)", "(?!<<)</style>(?!>)"],
+    ["<style[^>]*>", "</style>"],
 ]
     .map(([open, close]) => `(?:${open}(?:.|\r?\n)*?${close})`)
     .join("|");

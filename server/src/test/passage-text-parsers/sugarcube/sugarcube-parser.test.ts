@@ -5259,8 +5259,9 @@ describe("SugarCube Parser", () => {
         // A container's body ends at its closing tag in the raw text, so
         // unparsed text cut off by a closing tag is plain text. Each row is
         // [passage, diagnostics as "message@char", references as
-        // "name@char", macro and comment tokens as "kind@char+length"].
-        for (const [passage, diagnostics, references, tokens] of [
+        // "name@char", macro and comment tokens as "kind@char+length",
+        // and optional CSS documents as "text@char"].
+        for (const [passage, diagnostics, references, tokens, css = []] of [
             [
                 "<<script>>/* <</script>> */<<set $x to 1>>",
                 // SugarCube runs `/* ` as the script body
@@ -5324,7 +5325,33 @@ describe("SugarCube Parser", () => {
             ],
             ['<<if true>>"""<</if>>"""', [], ["if@2"], ["fn@2+2", "fn@16+3"]],
             ["/* <<if true>> */ text", [], [], ["comment@0+17"]],
-        ] as const) {
+            [
+                "<<if true>><style><</if>></style>",
+                [],
+                ["if@2"],
+                ["fn@2+2", "fn@20+3"],
+                [],
+            ],
+            [
+                "<<if true>><style>p{}</style><</if>>",
+                [],
+                ["if@2"],
+                ["fn@2+2", "fn@31+3"],
+                ["p{}@18"],
+            ],
+            ['<style type="text/css">p{}</style>', [], [], [], ["p{}@23"]],
+            ["<STYLE>p{}</STYLE>", [], [], [], ["p{}@7"]],
+            ["<style>>p{}</style>", [], [], [], [">p{}@7"]],
+            ["<style>p{}</style>>", [], [], [], ["p{}@7"]],
+            ["<style>a</style>> b</style>", [], [], [], ["a@7"]],
+            [
+                "<style>p{} <<set $x to 1>>",
+                [],
+                ["set@13", "$x@17"],
+                ["fn@13+3"],
+                [],
+            ],
+        ] as [string, string[], string[], string[], string[]?][]) {
             it(`should find body boundaries in the raw text of ${JSON.stringify(passage)}`, () => {
                 const header = ":: Passage\n";
                 const callbacks = new MockCallbacks();
@@ -5354,7 +5381,13 @@ describe("SugarCube Parser", () => {
                             (t) =>
                                 `${kinds[t.tokenType]}@${t.char}+${t.length}`,
                         ),
-                }).to.eql({ diagnostics, references, tokens });
+                    css: callbacks.embeddedDocuments
+                        .filter((d) => d.document.languageId === "css")
+                        .map(
+                            (d) =>
+                                `${d.document.getText()}@${d.range.start.character}`,
+                        ),
+                }).to.eql({ diagnostics, references, tokens, css });
             });
         }
     });

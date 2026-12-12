@@ -11,7 +11,6 @@ import {
 import { tokenize } from "../../js-tokenize";
 import {
     createSymbolFor,
-    findAndParseHtml,
     logDiagnosticFor,
     logRawDiagnostic,
     logSemanticTokenFor,
@@ -1285,7 +1284,7 @@ function parseAndRemoveMacros(
     }
     const erasedText = walk.erasedText;
 
-    // We need to produce semantic tokens for comments
+    // Comments get semantic tokens, and <style> blocks get CSS documents
     for (const span of walk.unparsedSpans) {
         if (span.kind === "comment") {
             capturePreSemanticTokenFor(
@@ -1294,6 +1293,18 @@ function parseAndRemoveMacros(
                 ETokenType.comment,
                 [],
                 sugarcubeState,
+            );
+        } else if (span.kind === "style") {
+            // The opening tag ends at the first `>`; the span ends with `</style>`
+            const cssAt = span.text.indexOf(">") + 1;
+            state.callbacks.onEmbeddedDocument(
+                EmbeddedDocument.create(
+                    "stylesheet",
+                    "css",
+                    span.text.slice(cssAt, -"</style>".length),
+                    span.at + cssAt + textIndex,
+                    state.textDocument,
+                ),
             );
         }
     }
@@ -1626,10 +1637,8 @@ export function parsePassageText(
 
         // This parsing order mostly matches that of the SC2 Wikifier Parser (`parserlib.js`)
 
-        passageText = findAndParseHtml(passageText, textIndex, state);
-
-        // The above gets rid of pure <style> tags. The macro walk erases
-        // <script>, verbatim <html>, no-wiki text, and comments.
+        // The macro walk erases <script>, <style>, verbatim <html>, no-wiki
+        // text, and comments.
         passageText = parseAndRemoveMacros(
             passageText,
             textIndex,

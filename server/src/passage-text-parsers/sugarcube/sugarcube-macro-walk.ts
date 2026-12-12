@@ -11,6 +11,8 @@ const unparsedRegex = new RegExp(
     ].join("|"),
     "gmi",
 );
+// Matches a no-parse block that is a `<style>` block
+const styleBlockRegex = /^<style/i;
 
 /**
  * Unparsed text the macro walk erased, which SugarCube doesn't parse for macros
@@ -26,7 +28,11 @@ export interface UnparsedSpan {
      * The span's raw text.
      */
     text: string;
-    kind: "comment" | "no-parse";
+    /**
+     * A comment, or a no-parse block: `style` for a `<style>` block, and
+     * `no-parse` for the others.
+     */
+    kind: "comment" | "no-parse" | "style";
 }
 
 /**
@@ -342,7 +348,12 @@ class UnparsedTextScanner {
                 spans.push({
                     at: m.index,
                     text: m[0],
-                    kind: m[1] !== undefined ? "comment" : "no-parse",
+                    kind:
+                        m[1] !== undefined
+                            ? "comment"
+                            : styleBlockRegex.test(m[0])
+                              ? "style"
+                              : "no-parse",
                 });
                 at = end;
             } else {
