@@ -12,7 +12,6 @@ import {
     Range,
     TextEdit,
 } from "vscode-languageserver";
-import type { TextDocument } from "vscode-languageserver-textdocument";
 
 import { diagnosticCodeSet, DisableDiagnosticTag } from "@tt3/shared";
 import type { StoryFormatParser } from "../passage-text-parsers/types";
@@ -71,14 +70,283 @@ function generateCompletionsInWorker(
     });
 }
 
+/**
+ * Take the cursor out of a text.
+ *
+ * @param textWithCursor Text with `|` at the cursor. The cursor is the last
+ * `|`, since a link's text can hold one.
+ * @returns The text without the cursor, and the cursor's offset.
+ */
+function splitAtCursor(textWithCursor: string): {
+    text: string;
+    offset: number;
+} {
+    const offset = textWithCursor.lastIndexOf("|");
+    if (offset === -1) {
+        throw new Error(`No | cursor in ${JSON.stringify(textWithCursor)}`);
+    }
+    return {
+        text:
+            textWithCursor.slice(0, offset) + textWithCursor.slice(offset + 1),
+        offset,
+    };
+}
+
+/**
+ * A completion API whose embedded documents at "inner-uri" complete to
+ * `embedded`, and whose story format, if `storyFormat` is given, is
+ * "FakeFormat" with that `generateCompletions`.
+ *
+ * @param options Embedded documents' items and the story format's
+ * completion function.
+ * @returns The API.
+ */
+function mockApi({
+    embedded,
+    storyFormat,
+}: {
+    embedded?: CompletionItem[];
+    storyFormat?: StoryFormatParser["generateCompletions"];
+} = {}): uut.CompletionGenerationAPI {
+    return {
+        embeddedDocumentDoComplete: async (_parent, embeddedDoc) =>
+            embedded !== undefined && embeddedDoc.document.uri === "inner-uri"
+                ? CompletionList.create(embedded)
+                : null,
+        getStoryFormatParser: () =>
+            storyFormat === undefined
+                ? undefined
+                : ({
+                      id: "FakeFormat",
+                      generateCompletions: storyFormat,
+                  } as unknown as StoryFormatParser),
+    };
+}
+
+/**
+ * An index whose story data names the story format "FakeFormat".
+ *
+ * @returns The index.
+ */
+function fakeFormatIndex(): Index {
+    const index = new Index();
+    index.setStoryData(
+        { ifid: "mock-ifid", storyFormat: { format: "FakeFormat" } },
+        "fake-uri",
+    );
+    return index;
+}
+
+/**
+ * Complete in a StoryData passage's JSON.
+ *
+ * @param jsonWithCursor The JSON, with `|` at the cursor.
+ * @param options Names of passages in another file, and whether the JSON
+ * language service completes too (otherwise only the StoryData
+ * completions do).
+ * @returns The completions.
+ */
+function storyDataCompletionsAt(
+    jsonWithCursor: string,
+    { passages = [] as string[], jsonService = false } = {},
+) {
+    const { text: json, offset } = splitAtCursor(jsonWithCursor);
+    const header = ":: StoryData\n";
+    const doc = buildDocument({
+        uri: "fake-uri",
+        content: `${header}${json}\n`,
+    });
+    const index = new Index();
+    index.setPassages(
+        "other-uri",
+        passages.map((label) => buildPassage({ label })),
+    );
+    index.setEmbeddedDocuments("fake-uri", [
+        embeddedLanguagesModule.EmbeddedDocument.create(
+            embeddedLanguagesModule.storyDataJSONUri,
+            "json",
+            json,
+            header.length,
+            doc,
+        ),
+    ]);
+    return uut.generateCompletions(
+        doc,
+        doc.positionAt(header.length + offset),
+        index,
+        true,
+        jsonService ? undefined : mockApi(),
+    );
+}
+
+/**
+ * Complete in a one-line document in a project with one passage, `Testy`.
+ *
+ * The cursor is given as the text around it, since a link's text holds `|`.
+ *
+ * @param before Text before the cursor.
+ * @param after Text after the cursor.
+ * @param options Whether the client supports completion list item defaults.
+ * @returns The completions.
+ */
+function linkCompletionsAt(
+    before: string,
+    after = "",
+    { itemDefaults = true } = {},
+) {
+    const doc = buildDocument({ uri: "fake-uri", content: before + after });
+    const index = new Index();
+    index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
+    return uut.generateCompletions(
+        doc,
+        doc.positionAt(before.length),
+        index,
+        itemDefaults,
+    );
+}
+
+/**
+ * What the project around a passage's completion holds.
+ */
+interface ProjectOptions {
+    /**
+     * SugarCube version in the story data. No story data if undefined.
+     */
+    sugarCube?: string;
+    /**
+     * Tags on the passage being completed in.
+     */
+    tags?: readonly string[];
+    /**
+     * Tags in the project, each on a passage in a file of its own.
+     */
+    projectTags?: readonly string[];
+    /**
+     * Names of passages in another file.
+     */
+    passages?: readonly string[];
+    /**
+     * Story variables another file sets.
+     */
+    variables?: readonly string[];
+    /**
+     * Whether the client supports completion list item defaults. Default
+     * true.
+     */
+    itemDefaults?: boolean;
+}
+
+/**
+ * Complete at the `|` in a passage whose header starts the document.
+ *
+ * @param textWithCursor Document text with `|` at the cursor (the last
+ * one). A `:: P` header goes before it unless it starts with `::`.
+ * @param options What the project holds.
+ * @returns The completions.
+ */
+function completionsAt(
+    textWithCursor: string,
+    {
+        sugarCube,
+        tags = [],
+        projectTags = [],
+        passages = [],
+        variables = [],
+        itemDefaults = true,
+    }: ProjectOptions = {},
+) {
+    const { text, offset } = splitAtCursor(
+        textWithCursor.startsWith("::")
+            ? textWithCursor
+            : `:: P\n${textWithCursor}`,
+    );
+    const doc = buildDocument({ uri: "fake-uri", content: text });
+    const nameMatch = /^::\s*([^\s[{]+)/.exec(text);
+    const name = nameMatch?.[1] ?? "";
+    const nameStart = (nameMatch?.[0].length ?? 0) - name.length;
+    const passage = buildPassage({
+        label: name,
+        location: {
+            uri: "fake-uri",
+            range: Range.create(0, nameStart, 0, nameStart + name.length),
+        },
+        scope: Range.create(Position.create(0, 0), doc.positionAt(text.length)),
+    });
+    if (tags.length > 0) {
+        passage.tags = tags.map((tag) =>
+            buildTag(
+                tag,
+                Location.create("fake-uri", Range.create(0, 0, 0, 0)),
+            ),
+        );
+    }
+    const index = new Index();
+    if (sugarCube !== undefined) {
+        index.setStoryData(
+            {
+                ifid: "mock-ifid",
+                storyFormat: { format: "SugarCube", formatVersion: sugarCube },
+            },
+            "fake-uri",
+        );
+    }
+    index.setPassages("fake-uri", [passage]);
+    index.setPassages(
+        "other-uri",
+        passages.map((label) =>
+            buildPassage({
+                label,
+                location: { uri: "other-uri", range: Range.create(0, 0, 0, 0) },
+            }),
+        ),
+    );
+    projectTags.forEach((tag, i) => {
+        const uri = `tags-uri-${i}`;
+        const tagged = buildPassage({
+            label: `Tagged${i}`,
+            location: { uri, range: Range.create(0, 3, 0, 10) },
+        });
+        tagged.tags = [
+            buildTag(tag, Location.create(uri, Range.create(0, 0, 0, 0))),
+        ];
+        index.setPassages(uri, [tagged]);
+    });
+    index.setReferences(
+        "other-uri",
+        variables.map((contents) => ({
+            contents,
+            locations: [Location.create("other-uri", Range.create(0, 0, 0, 1))],
+            kind: OSugarCubeSymbolKind.VariableSet,
+        })),
+    );
+    return uut.generateCompletions(
+        doc,
+        doc.positionAt(offset),
+        index,
+        itemDefaults,
+    );
+}
+
+/**
+ * Complete at the `|` in a passage of a SugarCube 2.37.3 project.
+ *
+ * @param textWithCursor Document text, as for `completionsAt`.
+ * @param options What the project holds.
+ * @returns The completions.
+ */
+function completeInSugarCubeAt(
+    textWithCursor: string,
+    options: ProjectOptions = {},
+) {
+    return completionsAt(textWithCursor, { sugarCube: "2.37.3", ...options });
+}
+
 describe("Completions", () => {
     describe("Embedded Documents", () => {
+        const tenLines = "0123456789\n123456789\n123456789";
+
         it("should let embedded documents create their own completions", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "0123456789\n123456789\n123456789",
-            });
-            const position = Position.create(1, 9);
+            const doc = buildDocument({ uri: "fake-uri", content: tenLines });
             const index = new Index();
             index.setEmbeddedDocuments("fake-uri", [
                 embeddedLanguagesModule.EmbeddedDocument.create(
@@ -89,38 +357,22 @@ describe("Completions", () => {
                     doc,
                 ),
             ]);
-            const mockApi: uut.CompletionGenerationAPI = {
-                embeddedDocumentDoComplete: async (
-                    parentDoc: TextDocument,
-                    embeddedDoc: embeddedLanguagesModule.EmbeddedDocument,
-                ) => {
-                    if (embeddedDoc.document.uri === "inner-uri") {
-                        return CompletionList.create([
-                            CompletionItem.create("my completion!"),
-                        ]);
-                    }
-                    return null;
-                },
-                getStoryFormatParser: () => undefined,
-            };
 
             const result = await uut.generateCompletions(
                 doc,
-                position,
+                Position.create(1, 9),
                 index,
                 true,
-                mockApi,
+                mockApi({
+                    embedded: [CompletionItem.create("my completion!")],
+                }),
             );
 
             expect(result?.items).to.eql([{ label: "my completion!" }]);
         });
 
         it("should adjust embedded document completions' edit range to be relative to the enclosing document", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "0123456789\n123456789\n123456789",
-            });
-            const position = Position.create(1, 9);
+            const doc = buildDocument({ uri: "fake-uri", content: tenLines });
             const index = new Index();
             index.setEmbeddedDocuments("fake-uri", [
                 embeddedLanguagesModule.EmbeddedDocument.create(
@@ -131,30 +383,18 @@ describe("Completions", () => {
                     doc,
                 ),
             ]);
-            const mockApi: uut.CompletionGenerationAPI = {
-                embeddedDocumentDoComplete: async (
-                    parentDoc: TextDocument,
-                    embeddedDoc: embeddedLanguagesModule.EmbeddedDocument,
-                ) => {
-                    if (embeddedDoc.document.uri === "inner-uri") {
-                        const item = CompletionItem.create("my completion!");
-                        item.textEdit = TextEdit.replace(
-                            Range.create(0, 1, 0, 5),
-                            "changeit!",
-                        );
-                        return CompletionList.create([item]);
-                    }
-                    return null;
-                },
-                getStoryFormatParser: () => undefined,
-            };
+            const item = CompletionItem.create("my completion!");
+            item.textEdit = TextEdit.replace(
+                Range.create(0, 1, 0, 5),
+                "changeit!",
+            );
 
             const result = await uut.generateCompletions(
                 doc,
-                position,
+                Position.create(1, 9),
                 index,
                 true,
-                mockApi,
+                mockApi({ embedded: [item] }),
             );
 
             expect(result?.items[0].textEdit).to.eql({
@@ -164,11 +404,7 @@ describe("Completions", () => {
         });
 
         it("should not let deferred-to-story-format documents create their own completions", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "0123456789\n123456789\n123456789",
-            });
-            const position = Position.create(1, 9);
+            const doc = buildDocument({ uri: "fake-uri", content: tenLines });
             const index = new Index();
             index.setEmbeddedDocuments("fake-uri", [
                 embeddedLanguagesModule.EmbeddedDocument.create(
@@ -181,248 +417,185 @@ describe("Completions", () => {
                     true,
                 ),
             ]);
-            const mockApi: uut.CompletionGenerationAPI = {
-                embeddedDocumentDoComplete: async (
-                    parentDoc: TextDocument,
-                    embeddedDoc: embeddedLanguagesModule.EmbeddedDocument,
-                ) => {
-                    if (embeddedDoc.document.uri === "inner-uri") {
-                        return CompletionList.create([
-                            CompletionItem.create("my completion!"),
-                        ]);
-                    }
-                    return null;
-                },
-                getStoryFormatParser: () => undefined,
-            };
 
             const result = await uut.generateCompletions(
                 doc,
-                position,
+                Position.create(1, 9),
                 index,
                 true,
-                mockApi,
+                mockApi({
+                    embedded: [CompletionItem.create("my completion!")],
+                }),
             );
 
             expect(result).to.be.null;
         });
 
+        it("should complete links before passage-wide embedded documents", async () => {
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Passage [[ ",
+            });
+            const index = new Index();
+            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
+            index.setEmbeddedDocuments("fake-uri", [
+                embeddedLanguagesModule.EmbeddedDocument.create(
+                    "inner-uri",
+                    "html",
+                    "ePassage [[ ",
+                    0,
+                    doc,
+                    true,
+                ),
+            ]);
+
+            const result = await uut.generateCompletions(
+                doc,
+                Position.create(0, 10),
+                index,
+                true,
+                mockApi({
+                    embedded: [CompletionItem.create("Embedded completion")],
+                }),
+            );
+
+            expect(result?.items[0].label).to.eql("Testy");
+        });
+
+        it("should complete story format-specific items before passage-wide embedded documents", async () => {
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Passage cont",
+            });
+            const index = fakeFormatIndex();
+            const completionList = CompletionList.create([
+                { label: "story completion" },
+            ]);
+            index.setEmbeddedDocuments("fake-uri", [
+                embeddedLanguagesModule.EmbeddedDocument.create(
+                    "inner-uri",
+                    "html",
+                    "ePassage cont",
+                    0,
+                    doc,
+                    true,
+                ),
+            ]);
+
+            const result = await uut.generateCompletions(
+                doc,
+                Position.create(0, 10),
+                index,
+                true,
+                mockApi({
+                    embedded: [CompletionItem.create("Embedded completion")],
+                    storyFormat: () => completionList,
+                }),
+            );
+
+            expect(result).to.eql(completionList);
+        });
+
+        it("should complete passage-wide embedded documents", async () => {
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Passage cont",
+            });
+            const index = new Index();
+            index.setEmbeddedDocuments("fake-uri", [
+                embeddedLanguagesModule.EmbeddedDocument.create(
+                    "inner-uri",
+                    "html",
+                    "Passage cont",
+                    0,
+                    doc,
+                    true,
+                ),
+            ]);
+
+            const result = await uut.generateCompletions(
+                doc,
+                Position.create(0, 10),
+                index,
+                true,
+                mockApi({
+                    embedded: [CompletionItem.create("Embedded completion")],
+                }),
+            );
+
+            expect(result?.items).to.eql([{ label: "Embedded completion" }]);
+        });
+
         describe("StoryData JSON", () => {
             it("should add an IFID value when completing the ifid property", async () => {
-                const doc = buildDocument({
-                    uri: "fake-uri",
-                    content: "0123456789\n123456789\n123456789\n123456789",
+                const completions = await storyDataCompletionsAt('{\n"|"\n}', {
+                    jsonService: true,
                 });
-                const position = Position.create(1, 3);
-                const index = new Index();
-                index.setEmbeddedDocuments("fake-uri", [
-                    embeddedLanguagesModule.EmbeddedDocument.create(
-                        embeddedLanguagesModule.storyDataJSONUri,
-                        "json",
-                        '{\n""\n}',
-                        11,
-                        doc,
-                    ),
-                ]);
-
-                const completions = await uut.generateCompletions(
-                    doc,
-                    position,
-                    index,
-                    true,
-                );
                 const ifidItem = completions?.items.find((item) =>
                     item.insertText?.includes("ifid"),
                 );
-                const result = ifidItem?.insertText?.slice(-39, -3) ?? "nope";
 
                 // Slice the result to pull the end IFID out
+                const result = ifidItem?.insertText?.slice(-39, -3) ?? "nope";
+
                 expect(uuid.validate(result)).to.be.true;
                 expect(uuid.version(result)).to.equal(4);
             });
 
             it("should generate and suggest an IFID value", async () => {
-                const doc = buildDocument({
-                    uri: "fake-uri",
-                    content: "0123456789\n123456789\n123456789\n123456789",
-                });
-                const position = Position.create(2, 7);
-                const index = new Index();
-                index.setEmbeddedDocuments("fake-uri", [
-                    embeddedLanguagesModule.EmbeddedDocument.create(
-                        embeddedLanguagesModule.storyDataJSONUri,
-                        "",
-                        '{\n"ifid": ""\n}',
-                        17,
-                        doc,
-                    ),
-                ]);
-
-                const result = await uut.generateCompletions(
-                    doc,
-                    position,
-                    index,
-                    true,
-                    {
-                        embeddedDocumentDoComplete: async () => null,
-                        getStoryFormatParser: () => undefined,
-                    },
-                );
+                const result =
+                    await storyDataCompletionsAt('{\n"ifid": "|"\n}');
 
                 // Slice the result to remove the quote marks
-                expect(
-                    uuid.validate(
-                        result?.items[0].label.slice(1, -1) ?? "nope",
-                    ),
-                ).to.be.true;
-                expect(
-                    uuid.version(result?.items[0].label.slice(1, -1) ?? "nope"),
-                ).to.equal(4);
+                const ifid = result?.items[0].label.slice(1, -1) ?? "nope";
+                expect(uuid.validate(ifid)).to.be.true;
+                expect(uuid.version(ifid)).to.equal(4);
             });
 
             it("should suggest story formats", async () => {
-                const doc = buildDocument({
-                    uri: "fake-uri",
-                    content: "0123456789\n123456789\n123456789\n123456789",
-                });
-                const position = Position.create(2, 9);
-                const index = new Index();
-                index.setEmbeddedDocuments("fake-uri", [
-                    embeddedLanguagesModule.EmbeddedDocument.create(
-                        embeddedLanguagesModule.storyDataJSONUri,
-                        "",
-                        '{\n"format": ""\n}',
-                        17,
-                        doc,
-                    ),
-                ]);
-
-                const result = await uut.generateCompletions(
-                    doc,
-                    position,
-                    index,
-                    true,
-                    {
-                        embeddedDocumentDoComplete: async () => null,
-                        getStoryFormatParser: () => undefined,
-                    },
+                const result = await storyDataCompletionsAt(
+                    '{\n"format": "|"\n}',
                 );
 
-                expect(result?.items.length).to.equal(3);
-                expect(result?.items[0].label).to.eql('"Chapbook"');
-                expect(result?.items[1].label).to.eql('"Harlowe"');
-                expect(result?.items[2].label).to.eql('"SugarCube"');
+                expect(result?.items.map((i) => i.label)).to.eql([
+                    '"Chapbook"',
+                    '"Harlowe"',
+                    '"SugarCube"',
+                ]);
             });
 
             it("should suggest passage names for the starting passage", async () => {
-                const doc = buildDocument({
-                    uri: "fake-uri",
-                    content: "0123456789\n123456789\n123456789\n123456789",
-                });
-                const position = Position.create(2, 8);
-                const index = new Index();
-                index.setPassages("fake-uri", [
-                    buildPassage({ label: "Testy" }),
-                ]);
-                index.setEmbeddedDocuments("fake-uri", [
-                    embeddedLanguagesModule.EmbeddedDocument.create(
-                        embeddedLanguagesModule.storyDataJSONUri,
-                        "",
-                        '{\n"start": ""\n}',
-                        17,
-                        doc,
-                    ),
-                ]);
-
-                const result = await uut.generateCompletions(
-                    doc,
-                    position,
-                    index,
-                    true,
-                    {
-                        embeddedDocumentDoComplete: async () => null,
-                        getStoryFormatParser: () => undefined,
-                    },
+                const result = await storyDataCompletionsAt(
+                    '{\n"start": "|"\n}',
+                    { passages: ["Testy"] },
                 );
 
-                expect(result?.items.length).to.equal(1);
-                expect(result?.items[0].label).to.eql('"Testy"');
+                expect(result?.items.map((i) => i.label)).to.eql(['"Testy"']);
             });
 
             it("should suggest color names for tag-colors", async () => {
-                const doc = buildDocument({
-                    uri: "fake-uri",
-                    content:
-                        "0123456789\n123456789\n12345678901234567890123456789\n123456789",
-                });
-                const position = Position.create(2, 23);
-                const index = new Index();
-                index.setEmbeddedDocuments("fake-uri", [
-                    embeddedLanguagesModule.EmbeddedDocument.create(
-                        embeddedLanguagesModule.storyDataJSONUri,
-                        "",
-                        '{\n"tag-colors": { "test": "" }\n}',
-                        17,
-                        doc,
-                    ),
-                ]);
-
-                const result = await uut.generateCompletions(
-                    doc,
-                    position,
-                    index,
-                    true,
-                    {
-                        embeddedDocumentDoComplete: async () => null,
-                        getStoryFormatParser: () => undefined,
-                    },
+                const result = await storyDataCompletionsAt(
+                    '{\n"tag-colors": { "test": "|" }\n}',
                 );
 
-                expect(result?.items.length).to.equal(7);
-                expect(result?.items[0].label).to.eql('"gray"');
-                expect(result?.items[1].label).to.eql('"red"');
-                expect(result?.items[2].label).to.eql('"orange"');
-                expect(result?.items[3].label).to.eql('"yellow"');
-                expect(result?.items[4].label).to.eql('"green"');
-                expect(result?.items[5].label).to.eql('"blue"');
-                expect(result?.items[6].label).to.eql('"purple"');
+                expect(result?.items.map((i) => i.label)).to.eql([
+                    '"gray"',
+                    '"red"',
+                    '"orange"',
+                    '"yellow"',
+                    '"green"',
+                    '"blue"',
+                    '"purple"',
+                ]);
             });
         });
     });
 
     describe("Links", () => {
-        it("should suggest a passage just after a [[", async () => {
-            const doc = buildDocument({ uri: "fake-uri", content: " [[ " });
-            const position = Position.create(0, 4);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0].label).to.eql("Testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 3, 0, 4),
-            );
-        });
-
-        it("should suggest a passage just after a [[ (without item defaults)", async () => {
-            const doc = buildDocument({ uri: "fake-uri", content: " [[ " });
-            const position = Position.create(0, 4);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                false, // Return without CompletionList.itemDefaults
-            );
+        it("should put the edit range on each item for clients without item defaults", async () => {
+            const results = await linkCompletionsAt(" [[ ", "", {
+                itemDefaults: false,
+            });
 
             expect(results?.items.length).to.equal(1);
             expect(results?.items[0].textEdit).to.eql({
@@ -431,258 +604,60 @@ describe("Completions", () => {
             });
         });
 
-        it("should suggest a replacement passage just after a [[", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: " [[ toupe",
-            });
-            const position = Position.create(0, 5);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0].label).to.eql("Testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 3, 0, 9),
-            );
-        });
-
-        it("should not suggest a passage within a [[ ... |", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: " [[ toupe |",
-            });
-            const position = Position.create(0, 5);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results).to.be.null;
-        });
-
-        it("should suggest a replacement passage just after a [[...|", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: " [[ toupe | other passage \nother",
-            });
-            const position = Position.create(0, 19);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0].label).to.eql("Testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 11, 0, 26),
-            );
-        });
-
-        it("should not suggest a passage within a [[ ... ->", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: " [[ toupe ->",
-            });
-            const position = Position.create(0, 5);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results).to.be.null;
-        });
-
-        it("should suggest a replacement passage just after a [[...->", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: " [[ toupe -> other passage \nother",
-            });
-            const position = Position.create(0, 19);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0].label).to.eql("Testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 12, 0, 27),
-            );
-        });
-
-        it("should suggest a passage replacement within the limits of [[ ... ]]", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: " [[ replace all of this ]] but not this",
-            });
-            const position = Position.create(0, 4);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0].label).to.eql("Testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 3, 0, 24),
-            );
-        });
-
-        it("should suggest a replacement passage within [[...| here ]]", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: " [[ toupe | replace this ]] but not this",
-            });
-            const position = Position.create(0, 19);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0].label).to.eql("Testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 11, 0, 25),
-            );
-        });
-
-        it("should suggest a replacement passage within [[...-> here ]]", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: " [[ toupe -> other passage ]] not here",
-            });
-            const position = Position.create(0, 19);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0].label).to.eql("Testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 12, 0, 27),
-            );
-        });
-
-        it("should end a passage replacement at a setter's ][", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: " [[ toupe | replace this ][$x to 1]]",
-            });
-            const position = Position.create(0, 19);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results?.items.map((i) => i.label)).to.eql(["Testy"]);
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 11, 0, 25),
-            );
-        });
-
-        for (const text of [
-            " [[ go | Testy ][ Te",
-            " [[ go -> Testy ][ Te",
-            " [[ go | Testy]",
-        ]) {
-            it(`should not suggest a passage in a link's setter at ${JSON.stringify(text)}`, async () => {
-                const doc = buildDocument({
-                    uri: "fake-uri",
-                    content: `${text}[$x]]`,
-                });
-                const position = Position.create(0, text.length);
-                const index = new Index();
-                index.setPassages("fake-uri", [
-                    buildPassage({ label: "Testy" }),
-                ]);
-
-                const results = await uut.generateCompletions(
-                    doc,
-                    position,
-                    index,
-                    true,
-                );
-
-                expect(results).to.be.null;
-            });
-        }
-
-        // In [[target<-display]], a `|` or `->` anywhere in the link wins
-        // over `<-`. The text before and after the cursor and the range
-        // the passage name replaces, or null for no passage names.
+        // The text before and after the cursor (^ in the test names, since
+        // link text holds |) and the range the passage name replaces, or
+        // null for no passage names.
         for (const [before, after, range] of [
+            // The passage part of a link runs to its end or its ]]
+            [" [[ ", "", Range.create(0, 3, 0, 4)],
+            [" [[ t", "oupe", Range.create(0, 3, 0, 9)],
+            [
+                " [[ ",
+                "replace all of this ]] but not this",
+                Range.create(0, 3, 0, 24),
+            ],
+            // After a | or ->, which come before the passage
+            [" [[ t", "oupe |", null],
+            [" [[ t", "oupe ->", null],
+            [
+                " [[ toupe | other p",
+                "assage \nother",
+                Range.create(0, 11, 0, 26),
+            ],
+            [
+                " [[ toupe -> other ",
+                "passage \nother",
+                Range.create(0, 12, 0, 27),
+            ],
+            [
+                " [[ toupe | replace",
+                " this ]] but not this",
+                Range.create(0, 11, 0, 25),
+            ],
+            [
+                " [[ toupe -> other ",
+                "passage ]] not here",
+                Range.create(0, 12, 0, 27),
+            ],
+            // A setter's ][ ends the passage and the setter isn't a passage
+            [
+                " [[ toupe | replace",
+                " this ][$x to 1]]",
+                Range.create(0, 11, 0, 25),
+            ],
+            [" [[ go | Testy ][ Te", "[$x]]", null],
+            [" [[ go -> Testy ][ Te", "[$x]]", null],
+            [" [[ go | Testy]", "[$x]]", null],
+            // [[target<-display]]: a `|` or `->` anywhere in the link wins
+            // over `<-`
             [" [[ Testy <- di", "]]", null],
             [" [[ Te", " <- display]]", Range.create(0, 3, 0, 7)],
             [" [[ a <- b | Te", "]]", Range.create(0, 12, 0, 15)],
             [" [[ a", " <- b | c]]", null],
             [" [[ a", " <- b -> c]]", null],
         ] as const) {
-            it(`should ${range === null ? "not suggest a passage" : "suggest a passage"} at ${JSON.stringify(before + "|" + after)}`, async () => {
-                const doc = buildDocument({
-                    uri: "fake-uri",
-                    content: before + after,
-                });
-                const position = Position.create(0, before.length);
-                const index = new Index();
-                index.setPassages("fake-uri", [
-                    buildPassage({ label: "Testy" }),
-                ]);
-
-                const results = await uut.generateCompletions(
-                    doc,
-                    position,
-                    index,
-                    true,
-                );
+            it(`should ${range === null ? "not suggest a passage" : "suggest a passage"} at ${JSON.stringify(before + "^" + after)}`, async () => {
+                const results = await linkCompletionsAt(before, after);
 
                 if (range === null) {
                     expect(results).to.be.null;
@@ -698,52 +673,9 @@ describe("Completions", () => {
 
     describe("Tags", () => {
         it("should suggest tags from across all passages as well as the diagnostic disabling tag", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ":: Testy []\nContents",
+            const results = await completionsAt(":: Testy [|]\nContents", {
+                projectTags: ["other-tag", "separate-tag"],
             });
-            const passage1 = buildPassage({
-                label: "Testy",
-                location: {
-                    uri: "fake-uri",
-                    range: Range.create(0, 3, 0, 8),
-                },
-                scope: Range.create(0, 0, 1, 8),
-            });
-            const passage2 = buildPassage({
-                label: "Other",
-                scope: Range.create(3, 0, 4, 10),
-            });
-            const passage3 = buildPassage({
-                label: "Separate",
-                scope: Range.create(6, 0, 7, 14),
-            });
-            passage2.tags = [
-                buildTag(
-                    "other-tag",
-                    Location.create("fake-uri", Range.create(1, 11, 1, 16)),
-                ),
-            ];
-            passage3.tags = [
-                buildTag(
-                    "separate-tag",
-                    Location.create(
-                        "another-fake-uri",
-                        Range.create(1, 11, 1, 16),
-                    ),
-                ),
-            ];
-            const position = Position.create(0, 10);
-            const index = new Index();
-            index.setPassages("fake-uri", [passage1, passage2]);
-            index.setPassages("another-fake-uri", [passage3]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
 
             expect(results?.items.map((i) => i.label)).to.eql([
                 "other-tag",
@@ -756,51 +688,10 @@ describe("Completions", () => {
         });
 
         it("should suggest tags after an existing tag other than ones already existing", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ":: Testy [tag ]\nContents",
+            const results = await completionsAt(":: Testy [tag |]\nContents", {
+                tags: ["tag"],
+                projectTags: ["other-tag", "tag"],
             });
-            const passage1 = buildPassage({
-                label: "Testy",
-                location: {
-                    uri: "fake-uri",
-                    range: Range.create(0, 3, 0, 8),
-                },
-                scope: Range.create(0, 0, 1, 8),
-            });
-            const passage2 = buildPassage({
-                label: "Other",
-                scope: Range.create(3, 0, 4, 10),
-            });
-            passage1.tags = [
-                buildTag(
-                    "tag",
-                    Location.create(
-                        "another-fake-uri",
-                        Range.create(1, 10, 1, 16),
-                    ),
-                ),
-            ];
-            passage2.tags = [
-                buildTag(
-                    "other-tag",
-                    Location.create("fake-uri", Range.create(1, 11, 1, 16)),
-                ),
-                buildTag(
-                    "tag",
-                    Location.create("fake-uri", Range.create(1, 18, 1, 21)),
-                ),
-            ];
-            const position = Position.create(0, 14);
-            const index = new Index();
-            index.setPassages("fake-uri", [passage1, passage2]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
 
             expect(results?.items.map((i) => i.label)).to.eql([
                 "other-tag",
@@ -812,33 +703,8 @@ describe("Completions", () => {
         });
 
         it("should suggest diagnostic codes after a diagnostic-disabling tag", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ":: Testy [tt3-disable ]\nContents",
-            });
-            const position = Position.create(0, 22);
-            const passage1 = buildPassage({
-                label: "Testy",
-                location: {
-                    uri: "fake-uri",
-                    range: Range.create(0, 3, 0, 8),
-                },
-                scope: Range.create(0, 0, 1, 8),
-            });
-            passage1.tags = [
-                buildTag(
-                    "tag",
-                    Location.create("tt3-disable", Range.create(0, 10, 0, 21)),
-                ),
-            ];
-            const index = new Index();
-            index.setPassages("fake-uri", [passage1]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
+            const results = await completionsAt(
+                ":: Testy [tt3-disable |]\nContents",
             );
 
             expect(results?.items.map((i) => i.label)).to.eql([
@@ -850,33 +716,8 @@ describe("Completions", () => {
         });
 
         it("should suggest diagnostic codes other than existing ones after a diagnostic-disabling tag", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ":: Testy [tt3-disable missing-passage,]\nContents",
-            });
-            const position = Position.create(0, 38);
-            const passage1 = buildPassage({
-                label: "Testy",
-                location: {
-                    uri: "fake-uri",
-                    range: Range.create(0, 3, 0, 8),
-                },
-                scope: Range.create(0, 0, 1, 8),
-            });
-            passage1.tags = [
-                buildTag(
-                    "tag",
-                    Location.create("tt3-disable", Range.create(0, 10, 0, 21)),
-                ),
-            ];
-            const index = new Index();
-            index.setPassages("fake-uri", [passage1]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
+            const results = await completionsAt(
+                ":: Testy [tt3-disable missing-passage,|]\nContents",
             );
 
             expect(results?.items.map((i) => i.label)).to.eql(
@@ -888,28 +729,8 @@ describe("Completions", () => {
         });
 
         it("should keep suggesting the diagnostic code being typed after a comma", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content:
-                    ":: Testy [tt3-disable missing-passage,missing-close-paren]\nContents",
-            });
-            const position = Position.create(0, 57);
-            const passage1 = buildPassage({
-                label: "Testy",
-                location: {
-                    uri: "fake-uri",
-                    range: Range.create(0, 3, 0, 8),
-                },
-                scope: Range.create(0, 0, 1, 8),
-            });
-            const index = new Index();
-            index.setPassages("fake-uri", [passage1]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
+            const results = await completionsAt(
+                ":: Testy [tt3-disable missing-passage,missing-close-paren|]\nContents",
             );
 
             expect(results?.items.map((i) => i.label)).to.eql(
@@ -920,68 +741,10 @@ describe("Completions", () => {
             );
         });
 
-        it("should set the edit range to cover a tag typed before a space", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ":: Testy [ta other]\nContents",
-            });
-            const passage1 = buildPassage({
-                label: "Testy",
-                location: {
-                    uri: "fake-uri",
-                    range: Range.create(0, 3, 0, 8),
-                },
-                scope: Range.create(0, 0, 1, 8),
-            });
-            const position = Position.create(0, 12);
-            const index = new Index();
-            index.setPassages("fake-uri", [passage1]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
-
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 10, 0, 12),
-            );
-        });
-
         it("should set the edit range to cover a partly typed tag", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ":: Testy [ta]\nContents",
+            const results = await completionsAt(":: Testy [ta|]\nContents", {
+                projectTags: ["tag"],
             });
-            const passage1 = buildPassage({
-                label: "Testy",
-                location: {
-                    uri: "fake-uri",
-                    range: Range.create(0, 3, 0, 8),
-                },
-                scope: Range.create(0, 0, 1, 8),
-            });
-            const passage2 = buildPassage({
-                label: "Other",
-                scope: Range.create(3, 0, 4, 10),
-            });
-            passage2.tags = [
-                buildTag(
-                    "tag",
-                    Location.create("fake-uri", Range.create(3, 10, 3, 13)),
-                ),
-            ];
-            const position = Position.create(0, 12);
-            const index = new Index();
-            index.setPassages("fake-uri", [passage1, passage2]);
-
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
 
             expect(results?.items.map((i) => i.label)).to.eql([
                 "tag",
@@ -992,143 +755,87 @@ describe("Completions", () => {
             );
         });
 
-        it("should not suggest tags in the metadata after the tags", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ':: Testy [tag] {"position":"1,1"}\nContents',
-            });
-            const passage1 = buildPassage({
-                label: "Testy",
-                location: {
-                    uri: "fake-uri",
-                    range: Range.create(0, 3, 0, 8),
-                },
-                scope: Range.create(0, 0, 1, 8),
-            });
-            const position = Position.create(0, 16);
-            const index = new Index();
-            index.setPassages("fake-uri", [passage1]);
+        // The tag list follows the parser's header rules. The range the tag
+        // being completed covers, or null for no tags.
+        for (const [text, range] of [
+            [":: Testy [ta| other]\nContents", Range.create(0, 10, 0, 12)],
+            [':: Testy [tag] {|"position":"1,1"}\nContents', null],
+            // A [ in metadata doesn't start a tag list
+            [':: P {"p":"[|"}\nContents', null],
+            [':: P {"p":"[a b|"}\nContents', null],
+            [':: P [tag] {"p":"[|"}\nContents', null],
+            [':: P [t|] {"p":1}\nContents', Range.create(0, 6, 0, 7)],
+            // A { in the tag list is part of a tag
+            [":: P [a{b|]\nContents", Range.create(0, 6, 0, 9)],
+            [":: P [a|{b]\nContents", Range.create(0, 6, 0, 9)],
+            // An escaped ] doesn't end the list, and a CRLF line end does
+            [":: P [a\\]b|]\nContents", Range.create(0, 6, 0, 10)],
+            [":: P [w|\r\nContents", Range.create(0, 6, 0, 7)],
+        ] as const) {
+            it(`should ${range === null ? "not suggest tags" : "suggest tags"} at ${JSON.stringify(text)}`, async () => {
+                const results = await completionsAt(text, {
+                    projectTags: ["wide"],
+                });
 
-            const results = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-            );
+                if (range === null) {
+                    expect(results).to.be.null;
+                } else {
+                    expect(results?.items.map((i) => i.label)).to.have.members([
+                        "wide",
+                        DisableDiagnosticTag,
+                    ]);
+                    expect(results?.itemDefaults?.editRange).to.eql(range);
+                }
+            });
+        }
 
-            expect(results).to.be.null;
+        it("should suggest SugarCube's special tags along with the project's tags", async () => {
+            const results = await completeInSugarCubeAt(":: P [|]\nContents", {
+                projectTags: ["project-tag"],
+            });
+
+            expect(results?.items.map((i) => i.label)).to.have.members([
+                "project-tag",
+                DisableDiagnosticTag,
+                "init",
+                "nobr",
+                "script",
+                "stylesheet",
+                "Twine.audio",
+                "Twine.image",
+                "Twine.video",
+                "Twine.vtt",
+                "widget",
+            ]);
         });
 
-        describe("in a header with metadata", () => {
-            /**
-             * Complete in passage P's header with another passage tagged
-             * `wide`.
-             *
-             * @param header Header line.
-             * @param character Character on the header line to complete at.
-             * @returns The completions.
-             */
-            const completeInHeader = (header: string, character: number) => {
-                const doc = buildDocument({
-                    uri: "fake-uri",
-                    content: `${header}\nContents`,
-                });
-                const passage = buildPassage({
-                    label: "P",
-                    location: {
-                        uri: "fake-uri",
-                        range: Range.create(0, 3, 0, 4),
-                    },
-                    scope: Range.create(0, 0, 1, 8),
-                });
-                const other = buildPassage({
-                    label: "Other",
-                    scope: Range.create(3, 0, 4, 10),
-                });
-                other.tags = [
-                    buildTag(
-                        "wide",
-                        Location.create("fake-uri", Range.create(3, 10, 3, 14)),
-                    ),
-                ];
-                const index = new Index();
-                index.setPassages("fake-uri", [passage, other]);
-                return uut.generateCompletions(
-                    doc,
-                    Position.create(0, character),
-                    index,
-                    true,
-                );
-            };
+        it("should suggest SugarCube's media tags after Twine. at the end of the document", async () => {
+            const results = await completeInSugarCubeAt(":: P [Twine.|");
 
-            it("should not suggest tags after a [ in metadata", async () => {
-                const results = await completeInHeader(':: P {"p":"["}', 12);
+            expect(
+                results?.items
+                    .map((i) => i.label)
+                    .filter((l) => l.startsWith("Twine.")),
+            ).to.have.members([
+                "Twine.audio",
+                "Twine.image",
+                "Twine.video",
+                "Twine.vtt",
+            ]);
+            expect(results?.itemDefaults?.editRange).to.eql(
+                Range.create(0, 6, 0, 12),
+            );
+        });
 
-                expect(results).to.be.null;
-            });
+        it("should not suggest SugarCube's special tags the passage already has", async () => {
+            const results = await completeInSugarCubeAt(
+                ":: P [nobr |]\nContents",
+                { tags: ["nobr"] },
+            );
 
-            it("should not suggest tags after a [ and a space in metadata", async () => {
-                const results = await completeInHeader(':: P {"p":"[a b"}', 15);
-
-                expect(results).to.be.null;
-            });
-
-            it("should not suggest tags after a [ in metadata that follows the tags", async () => {
-                const results = await completeInHeader(
-                    ':: P [tag] {"p":"["}',
-                    18,
-                );
-
-                expect(results).to.be.null;
-            });
-
-            it("should suggest tags in a tag list followed by metadata", async () => {
-                const results = await completeInHeader(':: P [t] {"p":1}', 7);
-
-                expect(results?.items.map((i) => i.label)).to.have.members([
-                    "wide",
-                    DisableDiagnosticTag,
-                ]);
-                expect(results?.itemDefaults?.editRange).to.eql(
-                    Range.create(0, 6, 0, 7),
-                );
-            });
-
-            it("should suggest tags for a tag that contains a {", async () => {
-                const results = await completeInHeader(":: P [a{b]", 9);
-
-                expect(results?.items.map((i) => i.label)).to.have.members([
-                    "wide",
-                    DisableDiagnosticTag,
-                ]);
-                expect(results?.itemDefaults?.editRange).to.eql(
-                    Range.create(0, 6, 0, 9),
-                );
-            });
-
-            it("should not end the tag list at an escaped ]", async () => {
-                const results = await completeInHeader(":: P [a\\]b]", 10);
-
-                expect(results?.itemDefaults?.editRange).to.eql(
-                    Range.create(0, 6, 0, 10),
-                );
-            });
-
-            it("should end an unclosed tag list at a CRLF line ending", async () => {
-                const results = await completeInHeader(":: P [w\r", 7);
-
-                expect(results?.itemDefaults?.editRange).to.eql(
-                    Range.create(0, 6, 0, 7),
-                );
-            });
-
-            it("should cover the whole tag when the cursor is before a { in it", async () => {
-                const results = await completeInHeader(":: P [a{b]", 7);
-
-                expect(results?.itemDefaults?.editRange).to.eql(
-                    Range.create(0, 6, 0, 9),
-                );
-            });
+            const labels = results?.items.map((i) => i.label);
+            expect(labels).to.include("widget");
+            expect(labels).not.to.include("nobr");
         });
 
         describe("At the end of the document", function () {
@@ -1136,12 +843,29 @@ describe("Completions", () => {
             // fire. The calls run in a worker that the helper terminates.
             this.timeout(workerTimeoutMs + 1000);
 
-            const otherPassage = () => {
+            /**
+             * Complete in a one-line document holding passage P's header
+             * in a project whose other passage has the tags `wide` and
+             * `narrow`.
+             *
+             * @param textWithCursor The header, with `|` at the cursor.
+             * @returns The completions.
+             */
+            const completeInWorker = (textWithCursor: string) => {
+                const { text, offset } = splitAtCursor(textWithCursor);
                 const passage = buildPassage({
+                    label: "P",
+                    location: {
+                        uri: "fake-uri",
+                        range: Range.create(0, 3, 0, 4),
+                    },
+                    scope: Range.create(0, 0, 0, text.length),
+                });
+                const other = buildPassage({
                     label: "Other",
                     scope: Range.create(10, 0, 11, 1),
                 });
-                passage.tags = [
+                other.tags = [
                     buildTag(
                         "wide",
                         Location.create(
@@ -1157,32 +881,15 @@ describe("Completions", () => {
                         ),
                     ),
                 ];
-                return passage;
-            };
-
-            /**
-             * Complete in a one-line document holding passage P's header.
-             */
-            const completeInWorker = (text: string, position: Position) => {
-                const passage = buildPassage({
-                    label: "P",
-                    location: {
-                        uri: "fake-uri",
-                        range: Range.create(0, 3, 0, 4),
-                    },
-                    scope: Range.create(0, 0, 0, text.length),
-                });
-                return generateCompletionsInWorker(text, position, [
-                    passage,
-                    otherPassage(),
-                ]);
+                return generateCompletionsInWorker(
+                    text,
+                    Position.create(0, offset),
+                    [passage, other],
+                );
             };
 
             it("should suggest tags in an unclosed tag list", async () => {
-                const results = await completeInWorker(
-                    ":: P [w",
-                    Position.create(0, 7),
-                );
+                const results = await completeInWorker(":: P [w|");
 
                 expect(results?.items.map((i) => i.label)).to.have.members([
                     "wide",
@@ -1195,10 +902,7 @@ describe("Completions", () => {
             });
 
             it("should not suggest tags after the closing bracket", async () => {
-                const results = await completeInWorker(
-                    ":: P [w]",
-                    Position.create(0, 8),
-                );
+                const results = await completeInWorker(":: P [w]|");
 
                 expect(results).to.be.null;
             });
@@ -1206,72 +910,10 @@ describe("Completions", () => {
     });
 
     describe("SugarCube", () => {
-        /**
-         * Complete in a SugarCube project whose document starts with the
-         * header of a passage named `name`.
-         *
-         * @param text Document text.
-         * @param name The header passage's name, as indexed.
-         * @param position Position to complete at.
-         * @param options Story format version, the project's other passages,
-         * and story variables set by another document,a nd whether the client
-         * supports completion list item defaults.
-         * @returns The completions.
-         */
-        const completeInSugarCube = (
-            text: string,
-            name: string,
-            position: Position,
-            {
-                formatVersion = "2.37.3",
-                otherPassages = [] as Passage[],
-                tags = undefined as Passage["tags"],
-                variables = [] as string[],
-                itemDefaults = true,
-            } = {},
-        ) => {
-            const doc = buildDocument({ uri: "fake-uri", content: text });
-            const passage = buildPassage({
-                label: name,
-                location: {
-                    uri: "fake-uri",
-                    range: Range.create(0, 3, 0, 3 + name.length),
-                },
-                scope: Range.create(0, 0, 1, 0),
-            });
-            passage.tags = tags;
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "mock-ifid",
-                    storyFormat: {
-                        format: "SugarCube",
-                        formatVersion: formatVersion,
-                    },
-                },
-                "fake-uri",
-            );
-            index.setPassages("fake-uri", [passage, ...otherPassages]);
-            index.setReferences(
-                "other-uri",
-                variables.map((contents) => ({
-                    contents,
-                    locations: [
-                        Location.create("other-uri", Range.create(0, 0, 0, 1)),
-                    ],
-                    kind: OSugarCubeSymbolKind.VariableSet,
-                })),
-            );
-            return uut.generateCompletions(doc, position, index, itemDefaults);
-        };
-
         it("should put the edit range on each item for clients without item defaults", async () => {
-            const results = await completeInSugarCube(
-                ":: P\n<<= Sa",
-                "P",
-                Position.create(1, 6),
-                { itemDefaults: false },
-            );
+            const results = await completeInSugarCubeAt("<<= Sa|", {
+                itemDefaults: false,
+            });
 
             expect(results?.itemDefaults).to.be.undefined;
             expect(
@@ -1283,11 +925,7 @@ describe("Completions", () => {
         });
 
         it("should suggest special passages in a passage header's name", async () => {
-            const results = await completeInSugarCube(
-                ":: Story\nContents",
-                "Story",
-                Position.create(0, 8),
-            );
+            const results = await completeInSugarCubeAt(":: Story|\nContents");
 
             expect(
                 results?.items
@@ -1315,10 +953,8 @@ describe("Completions", () => {
         });
 
         it("should suggest the Passage special passages in a passage header's name", async () => {
-            const results = await completeInSugarCube(
-                ":: Passage\nContents",
-                "Passage",
-                Position.create(0, 10),
+            const results = await completeInSugarCubeAt(
+                ":: Passage|\nContents",
             );
 
             expect(
@@ -1334,12 +970,9 @@ describe("Completions", () => {
         });
 
         it("should not suggest special passages from a later SugarCube version", async () => {
-            const results = await completeInSugarCube(
-                ":: Story\nContents",
-                "Story",
-                Position.create(0, 8),
-                { formatVersion: "2.17.0" },
-            );
+            const results = await completeInSugarCubeAt(":: Story|\nContents", {
+                sugarCube: "2.17.0",
+            });
 
             const labels = results?.items.map((i) => i.label);
             expect(labels).to.include("StoryInit");
@@ -1347,11 +980,7 @@ describe("Completions", () => {
         });
 
         it("should not suggest deprecated special passages", async () => {
-            const results = await completeInSugarCube(
-                ":: Story\nContents",
-                "Story",
-                Position.create(0, 8),
-            );
+            const results = await completeInSugarCubeAt(":: Story|\nContents");
 
             const labels = results?.items.map((i) => i.label);
             expect(labels).to.include("StoryInit");
@@ -1359,19 +988,9 @@ describe("Completions", () => {
         });
 
         it("should not suggest special passages that already exist in the project", async () => {
-            const results = await completeInSugarCube(
-                ":: Story\nContents",
-                "Story",
-                Position.create(0, 8),
-                {
-                    otherPassages: [
-                        buildPassage({
-                            label: "StoryInit",
-                            scope: Range.create(3, 0, 4, 10),
-                        }),
-                    ],
-                },
-            );
+            const results = await completeInSugarCubeAt(":: Story|\nContents", {
+                passages: ["StoryInit"],
+            });
 
             const labels = results?.items.map((i) => i.label);
             expect(labels).to.include("StoryCaption");
@@ -1379,92 +998,11 @@ describe("Completions", () => {
         });
 
         it("should still suggest the special passage a header already names", async () => {
-            const results = await completeInSugarCube(
-                ":: StoryInit\nContents",
-                "StoryInit",
-                Position.create(0, 12),
+            const results = await completeInSugarCubeAt(
+                ":: StoryInit|\nContents",
             );
 
             expect(results?.items.map((i) => i.label)).to.include("StoryInit");
-        });
-
-        it("should suggest special tags along with the project's tags", async () => {
-            const other = buildPassage({
-                label: "Other",
-                scope: Range.create(3, 0, 4, 10),
-            });
-            other.tags = [
-                buildTag(
-                    "project-tag",
-                    Location.create("fake-uri", Range.create(3, 10, 3, 21)),
-                ),
-            ];
-
-            const results = await completeInSugarCube(
-                ":: P []\nContents",
-                "P",
-                Position.create(0, 6),
-                { otherPassages: [other] },
-            );
-
-            expect(results?.items.map((i) => i.label)).to.have.members([
-                "project-tag",
-                DisableDiagnosticTag,
-                "init",
-                "nobr",
-                "script",
-                "stylesheet",
-                "Twine.audio",
-                "Twine.image",
-                "Twine.video",
-                "Twine.vtt",
-                "widget",
-            ]);
-        });
-
-        it("should suggest the media tags after Twine. at the end of the document", async () => {
-            const results = await completeInSugarCube(
-                ":: P [Twine.",
-                "P",
-                Position.create(0, 12),
-            );
-
-            expect(
-                results?.items
-                    .map((i) => i.label)
-                    .filter((l) => l.startsWith("Twine.")),
-            ).to.have.members([
-                "Twine.audio",
-                "Twine.image",
-                "Twine.video",
-                "Twine.vtt",
-            ]);
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(0, 6, 0, 12),
-            );
-        });
-
-        it("should not suggest special tags the passage already has", async () => {
-            const results = await completeInSugarCube(
-                ":: P [nobr ]\nContents",
-                "P",
-                Position.create(0, 11),
-                {
-                    tags: [
-                        buildTag(
-                            "nobr",
-                            Location.create(
-                                "fake-uri",
-                                Range.create(0, 6, 0, 10),
-                            ),
-                        ),
-                    ],
-                },
-            );
-
-            const labels = results?.items.map((i) => i.label);
-            expect(labels).to.include("widget");
-            expect(labels).not.to.include("nobr");
         });
 
         // Whether the APIs (Save) or the passage names (P and Next) or the
@@ -1516,27 +1054,10 @@ describe("Completions", () => {
                 neither: "neither APIs nor passage names",
             }[suggests];
             it(`should suggest ${suggestion} at ${JSON.stringify(text)}`, async () => {
-                const fullText = `:: P\n${text}`;
-                const offset = fullText.lastIndexOf("|");
-                const doc = buildDocument({
-                    content:
-                        fullText.slice(0, offset) + fullText.slice(offset + 1),
+                const results = await completeInSugarCubeAt(text, {
+                    passages: ["Next"],
+                    variables: ["$dest"],
                 });
-
-                const results = await completeInSugarCube(
-                    doc.getText(),
-                    "P",
-                    doc.positionAt(offset),
-                    {
-                        otherPassages: [
-                            buildPassage({
-                                label: "Next",
-                                scope: Range.create(5, 0, 6, 0),
-                            }),
-                        ],
-                        variables: ["$dest"],
-                    },
-                );
 
                 const labels = results?.items.map((i) => i.label) ?? [];
                 expect(labels.includes("Save")).to.equal(suggests === "apis");
@@ -1617,18 +1138,7 @@ describe("Completions", () => {
             ["<span @title=\"'a |'\">x</span>", [], false],
         ] as const) {
             it(`should suggest the keywords ${JSON.stringify(keywords)} at ${JSON.stringify(text)}`, async () => {
-                const fullText = `:: P\n${text}`;
-                const offset = fullText.lastIndexOf("|");
-                const doc = buildDocument({
-                    content:
-                        fullText.slice(0, offset) + fullText.slice(offset + 1),
-                });
-
-                const results = await completeInSugarCube(
-                    doc.getText(),
-                    "P",
-                    doc.positionAt(offset),
-                );
+                const results = await completeInSugarCubeAt(text);
 
                 // Editors sort by sortText, or else the label
                 const sortKey = (i: CompletionItem) => i.sortText ?? i.label;
@@ -1650,50 +1160,84 @@ describe("Completions", () => {
     describe("Story Formats", () => {
         it("should call story formats' generateCompletions method", async () => {
             const doc = buildDocument({ uri: "fake-uri", content: "words" });
-            const position = Position.create(0, 4);
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "mock-ifid",
-                    storyFormat: { format: "FakeFormat" },
-                },
-                "fake-uri",
-            );
             const completionList = CompletionList.create([
                 { label: "story completion" },
             ]);
-            const mockApi: uut.CompletionGenerationAPI = {
-                embeddedDocumentDoComplete: async () => null,
-                getStoryFormatParser: () => {
-                    return {
-                        id: "FakeFormat",
-                        generateCompletions: () => completionList,
-                    } as unknown as StoryFormatParser;
-                },
-            };
 
             const result = await uut.generateCompletions(
                 doc,
-                position,
-                index,
+                Position.create(0, 4),
+                fakeFormatIndex(),
                 true,
-                mockApi,
+                mockApi({ storyFormat: () => completionList }),
             );
 
             expect(result).to.eql(completionList);
         });
 
+        it("should insert each item's textEditText (keeping its label) for clients without item defaults", async () => {
+            const doc = buildDocument({ uri: "fake-uri", content: "[ al" });
+            const completionList = CompletionList.create([
+                { label: "align", textEditText: "align ${1:center}" },
+            ]);
+            completionList.itemDefaults = {
+                insertTextFormat: InsertTextFormat.Snippet,
+                editRange: Range.create(0, 2, 0, 4),
+            };
+
+            const result = await uut.generateCompletions(
+                doc,
+                Position.create(0, 4),
+                fakeFormatIndex(),
+                false,
+                mockApi({ storyFormat: () => completionList }),
+            );
+
+            expect(result?.items[0]).to.include({
+                label: "align",
+                insertTextFormat: InsertTextFormat.Snippet,
+            });
+            expect(result?.items[0].textEdit).to.eql({
+                range: Range.create(0, 2, 0, 4),
+                newText: "align ${1:center}",
+            });
+        });
+
+        it("should keep an item's own edit and format for clients without item defaults", async () => {
+            const doc = buildDocument({ uri: "fake-uri", content: "<<i" });
+            const ownEdit = TextEdit.replace(
+                Range.create(0, 2, 0, 3),
+                "if $1>>$0<</if>>",
+            );
+            const completionList = CompletionList.create([
+                {
+                    label: "if",
+                    textEdit: ownEdit,
+                    insertTextFormat: InsertTextFormat.Snippet,
+                },
+            ]);
+            completionList.itemDefaults = {
+                insertTextFormat: InsertTextFormat.PlainText,
+                editRange: Range.create(0, 0, 0, 3),
+            };
+
+            const result = await uut.generateCompletions(
+                doc,
+                Position.create(0, 3),
+                fakeFormatIndex(),
+                false,
+                mockApi({ storyFormat: () => completionList }),
+            );
+
+            expect(result?.items[0].textEdit).to.eql(ownEdit);
+            expect(result?.items[0].insertTextFormat).to.equal(
+                InsertTextFormat.Snippet,
+            );
+        });
+
         it("should pass deferred embedded documents to story formats' generateCompletions method", async () => {
             const doc = buildDocument({ uri: "fake-uri", content: "words" });
-            const position = Position.create(0, 4);
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "mock-ifid",
-                    storyFormat: { format: "FakeFormat" },
-                },
-                "fake-uri",
-            );
+            const index = fakeFormatIndex();
             index.setEmbeddedDocuments("fake-uri", [
                 embeddedLanguagesModule.EmbeddedDocument.create(
                     "inner-uri",
@@ -1708,185 +1252,22 @@ describe("Completions", () => {
             const completionList = CompletionList.create([
                 { label: "story completion" },
             ]);
-            const mockApi: uut.CompletionGenerationAPI = {
-                embeddedDocumentDoComplete: async () => null,
-                getStoryFormatParser: () => {
-                    return {
-                        id: "FakeFormat",
-                        generateCompletions: (
-                            doc: TextDocument,
-                            pos: Position,
-                            deferred: embeddedLanguagesModule.EmbeddedDocument[],
-                            index: Index,
-                        ) => {
-                            if (
-                                deferred.length !== 1 ||
-                                deferred[0].deferToStoryFormat !== true
-                            ) {
-                                return null;
-                            }
-                            return completionList;
-                        },
-                    } as unknown as StoryFormatParser;
-                },
-            };
 
             const result = await uut.generateCompletions(
                 doc,
-                position,
+                Position.create(0, 4),
                 index,
                 true,
-                mockApi,
+                mockApi({
+                    storyFormat: (_doc, _pos, deferred) =>
+                        deferred.length === 1 &&
+                        deferred[0].deferToStoryFormat === true
+                            ? completionList
+                            : null,
+                }),
             );
 
             expect(result).to.eql(completionList);
-        });
-    });
-
-    describe("Passage-wide Embedded Documents vs Other Completions", () => {
-        it("should complete links before passage-wide embedded documents", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "Passage [[ ",
-            });
-            const position = Position.create(0, 10);
-            const index = new Index();
-            index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
-            index.setEmbeddedDocuments("fake-uri", [
-                embeddedLanguagesModule.EmbeddedDocument.create(
-                    "inner-uri",
-                    "html",
-                    "ePassage [[ ",
-                    0,
-                    doc,
-                    true,
-                ),
-            ]);
-            const mockApi: uut.CompletionGenerationAPI = {
-                embeddedDocumentDoComplete: async (
-                    parentDoc: TextDocument,
-                    embeddedDoc: embeddedLanguagesModule.EmbeddedDocument,
-                ) => {
-                    if (embeddedDoc.document.uri === "inner-uri") {
-                        return CompletionList.create([
-                            CompletionItem.create("Embedded completion"),
-                        ]);
-                    }
-                    return null;
-                },
-                getStoryFormatParser: () => undefined,
-            };
-
-            const result = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-                mockApi,
-            );
-
-            expect(result?.items[0].label).to.eql("Testy");
-        });
-
-        it("should complete story format-specific items before passage-wide embedded documents", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "Passage cont",
-            });
-            const position = Position.create(0, 10);
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "mock-ifid",
-                    storyFormat: { format: "FakeFormat" },
-                },
-                "fake-uri",
-            );
-            const completionList = CompletionList.create([
-                { label: "story completion" },
-            ]);
-            index.setEmbeddedDocuments("fake-uri", [
-                embeddedLanguagesModule.EmbeddedDocument.create(
-                    "inner-uri",
-                    "html",
-                    "ePassage cont",
-                    0,
-                    doc,
-                    true,
-                ),
-            ]);
-            const mockApi: uut.CompletionGenerationAPI = {
-                embeddedDocumentDoComplete: async (
-                    parentDoc: TextDocument,
-                    embeddedDoc: embeddedLanguagesModule.EmbeddedDocument,
-                ) => {
-                    if (embeddedDoc.document.uri === "inner-uri") {
-                        return CompletionList.create([
-                            CompletionItem.create("Embedded completion"),
-                        ]);
-                    }
-                    return null;
-                },
-                getStoryFormatParser: () => {
-                    return {
-                        id: "FakeFormat",
-                        generateCompletions: () => completionList,
-                    } as unknown as StoryFormatParser;
-                },
-            };
-
-            const result = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-                mockApi,
-            );
-
-            expect(result).to.eql(completionList);
-        });
-
-        it("should complete passage-wide embedded documents", async () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "Passage cont",
-            });
-            const position = Position.create(0, 10);
-            const index = new Index();
-            index.setEmbeddedDocuments("fake-uri", [
-                embeddedLanguagesModule.EmbeddedDocument.create(
-                    "inner-uri",
-                    "html",
-                    "Passage cont",
-                    0,
-                    doc,
-                    true,
-                ),
-            ]);
-            const mockApi: uut.CompletionGenerationAPI = {
-                embeddedDocumentDoComplete: async (
-                    parentDoc: TextDocument,
-                    embeddedDoc: embeddedLanguagesModule.EmbeddedDocument,
-                ) => {
-                    if (embeddedDoc.document.uri === "inner-uri") {
-                        return CompletionList.create([
-                            CompletionItem.create("Embedded completion"),
-                        ]);
-                    }
-                    return null;
-                },
-                getStoryFormatParser: () => undefined,
-            };
-
-            const result = await uut.generateCompletions(
-                doc,
-                position,
-                index,
-                true,
-                mockApi,
-            );
-
-            expect(result?.items).to.eql([{ label: "Embedded completion" }]);
         });
     });
 });
