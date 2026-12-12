@@ -193,6 +193,22 @@ interface NestingView {
 }
 
 /**
+ * What the scan found from a position up to the next body boundary in
+ * the order SugarCube matches it.
+ */
+interface Pending {
+    /**
+     * The unparsed text, which ends before the boundary.
+     */
+    spans: UnparsedSpan[];
+    /**
+     * The complete macros the scan took because they start before an
+     * opener, which they hide.
+     */
+    macros: RegExpExecArray[];
+}
+
+/**
  * The result of one `UnparsedTextScanner` step.
  */
 interface ScanStep {
@@ -216,8 +232,8 @@ interface ScanStep {
 class UnparsedTextScanner {
     private erased: string; // Final up to `pos`, pending after
     private pos = 0;
-    private pending: UnparsedSpan[] = []; // Spans at or after `pos`
-    private stale = true; // Whether the pending spans need finding again
+    private pending: Pending = { spans: [], macros: [] }; // At or after `pos`
+    private stale = true; // Whether the pending scan needs running again
 
     /**
      * @param raw Raw text to scan.
@@ -258,7 +274,7 @@ class UnparsedTextScanner {
     next(): ScanStep {
         if (this.nesting.inScriptBody()) {
             // A script body has no unparsed text
-            this.setPending([]);
+            this.setPending({ spans: [], macros: [] });
             const match = execAt(macroRegex, this.raw, this.pos);
             if (match !== null) this.pos = match.index + match[0].length;
             return { match, committed: [] };
@@ -268,25 +284,40 @@ class UnparsedTextScanner {
             this.setPending(this.findUnparsedText());
             this.stale = false;
         }
-        const match = execAt(macroRegex, this.erased, this.pos);
+        const { spans, macros } = this.pending;
+        // A macro the scan didn't take comes after the pending spans
+        const lastSpan = spans.at(-1);
+        const match =
+            macros.shift() ??
+            execAt(
+                macroRegex,
+                this.raw,
+                Math.max(
+                    this.pos,
+                    lastSpan === undefined
+                        ? 0
+                        : lastSpan.at + lastSpan.text.length,
+                ),
+            );
         const end = match === null ? Infinity : match.index + match[0].length;
         let count = 0;
-        while (count < this.pending.length && this.pending[count].at < end)
-            ++count;
+        while (count < spans.length && spans[count].at < end) ++count;
         this.pos = match === null ? this.raw.length : end;
-        return { match, committed: this.pending.splice(0, count) };
+        return { match, committed: spans.splice(0, count) };
     }
 
     /**
-     * Replace the pending spans and re-erase the text after `pos`.
+     * Replace the pending scan and re-erase the text after `pos`.
      *
-     * @param spans The new pending spans.
+     * @param pending The new pending scan.
      */
-    private setPending(spans: UnparsedSpan[]): void {
-        if (this.pending.length === 0 && spans.length === 0) return;
+    private setPending(pending: Pending): void {
+        const hadSpans = this.pending.spans.length > 0;
+        this.pending = pending;
+        if (!hadSpans && pending.spans.length === 0) return;
         const parts = [this.erased.slice(0, this.pos)];
         let at = this.pos;
-        for (const span of spans) {
+        for (const span of pending.spans) {
             parts.push(
                 this.raw.slice(at, span.at),
                 " ".repeat(span.text.length),
@@ -295,7 +326,6 @@ class UnparsedTextScanner {
         }
         parts.push(this.raw.slice(at));
         this.erased = parts.join("");
-        this.pending = spans;
     }
 
     /**
@@ -332,17 +362,27 @@ class UnparsedTextScanner {
      * Find the unparsed text at or after `pos` that ends before the next
      * body boundary.
      *
-     * @returns The unparsed text's spans.
+     * @returns The unparsed text and the macros taken before openers.
      */
-    private findUnparsedText(): UnparsedSpan[] {
+    private findUnparsedText(): Pending {
         const boundary = this.findBoundary();
         const spans: UnparsedSpan[] = [];
+        const macros: RegExpExecArray[] = [];
         let at = this.pos;
+        let macro = execAt(macroRegex, this.raw, at);
         for (
             let m = execAt(unparsedRegex, this.raw, at);
             m !== null && m.index < boundary;
             m = execAt(unparsedRegex, this.raw, at)
         ) {
+            if (macro !== null && macro.index < at)
+                macro = execAt(macroRegex, this.raw, at);
+            if (macro !== null && macro.index < m.index) {
+                // The macro starts first and hides any opener inside it
+                macros.push(macro);
+                at = macro.index + macro[0].length;
+                continue;
+            }
             const end = m.index + m[0].length;
             if (end <= boundary) {
                 spans.push({
@@ -361,7 +401,7 @@ class UnparsedTextScanner {
                 at = m.index + 1;
             }
         }
-        return spans;
+        return { spans, macros };
     }
 }
 

@@ -813,6 +813,9 @@ export function classifyCompletionContext(
 
     const openScript = walk.openScript;
     const erased = walk.erasedText;
+    // Passage text erased, except after the `<<` of a tag being
+    // typed -- this is what the macro the position is in sees
+    let macroText = erased;
 
     // Any other `<<` opens a macro, even one the pattern doesn't match
     // as it has no name (`<< set`)
@@ -829,6 +832,11 @@ export function classifyCompletionContext(
             const end = findMacroEnd(erased, head.bodyAt);
             if (end === undefined || end > at) {
                 macroAt = start;
+                // A named tag being typed is taken whole once it's
+                // complete, so unparsed text it opens doesn't count
+                if (head.ref.name !== "")
+                    macroText =
+                        erased.slice(0, start) + passageText.slice(start);
                 break;
             }
             markupFrom = end;
@@ -841,7 +849,7 @@ export function classifyCompletionContext(
         info: macros[m.name],
         start: passage.start + m.at,
     });
-    const liveMacros = walk.openMacros.filter((m) => !walk.isInert(m));
+    const liveMacros = walk.liveOpenMacros;
     const openContainers = liveMacros.map(toContainer).reverse();
     // In a `<<script>>` body, a closing macro can close only the script
     const closable =
@@ -861,7 +869,7 @@ export function classifyCompletionContext(
     if (macroAt !== undefined) {
         site = classifyInMacro(
             text,
-            erased,
+            macroText,
             passage.start,
             macroAt,
             offset,

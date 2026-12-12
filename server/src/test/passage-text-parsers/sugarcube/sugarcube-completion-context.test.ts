@@ -152,7 +152,9 @@ describe("SugarCube Completion Context", () => {
         ["<<goto 'Sa|", 'argument string goto #0 [] "Sa"@8'],
         ['<<= "a\nSa|', 'argument expression = #0 [] "Sa"@7'],
         ["<<= /* Sa|", 'argument comment = #1 [/*] "Sa"@7'],
-        ["<<= /* Sa| */>>", 'argument comment = #0 [] "Sa"@7'],
+        // A comment in a complete tag is part of the tag, so the arguments
+        // are lexed as in an unclosed comment
+        ["<<= /* Sa| */>>", 'argument comment = #1 [/*] "Sa"@7'],
         ["<<= $x\n// Sa|\n>>", 'argument comment = #2 [$x,//] "Sa"@10'],
         ["<<= `a ${Sa|", 'argument expression = #0 [] "Sa"@9'],
         ["<<= `a Sa|", 'argument string = #0 [] "Sa"@7'],

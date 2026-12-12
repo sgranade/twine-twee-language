@@ -5351,6 +5351,35 @@ describe("SugarCube Parser", () => {
                 ["fn@13+3"],
                 [],
             ],
+            // An opener inside a complete macro tag is part of the tag
+            [
+                '<<set $z to "/*">> text <<set $w to 1>> */',
+                [],
+                ["set@2", "$z@6", "set@26", "$w@30"],
+                ["fn@2+3", "fn@26+3"],
+            ],
+            [
+                '<<set $x to "{{{">> t <<set $y to 1>> }}}',
+                [],
+                ["set@2", "$x@6", "set@24", "$y@28"],
+                ["fn@2+3", "fn@24+3"],
+            ],
+            [
+                '<<print "<!--">> a <<set $y to 1>> -->',
+                [],
+                ["print@2", "set@21", "$y@25"],
+                ["fn@2+5", "fn@21+3"],
+            ],
+            ['<< "/*" >> <<set $y to 1>> */', [], [], ["comment@4+25"]],
+            // A `<<` that doesn't form a tag is plain text
+            ["<<set $x /* note */ text", [], ["$x@6"], ["comment@9+10"]],
+            [
+                '<<if true>><<set $z to "/*">><</if>> */',
+                [],
+                ["if@2", "set@13", "$z@17"],
+                ["fn@2+2", "fn@13+3", "fn@31+3"],
+            ],
+            ["/* <<set $a to 1>> */", [], [], ["comment@0+21"]],
         ] as [string, string[], string[], string[], string[]?][]) {
             it(`should find body boundaries in the raw text of ${JSON.stringify(passage)}`, () => {
                 const header = ":: Passage\n";
