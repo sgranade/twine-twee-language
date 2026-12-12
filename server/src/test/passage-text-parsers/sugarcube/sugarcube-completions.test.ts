@@ -4,7 +4,6 @@ import {
     CompletionItemKind,
     CompletionList,
     Location,
-    Position,
     Range,
     TextEdit,
 } from "vscode-languageserver";
@@ -14,8 +13,11 @@ import { updateProjectIndex } from "../../../indexer";
 import { ParseLevel } from "../../../parser-types";
 import { Index } from "../../../project-index";
 import { MacroInfo } from "../../../passage-text-parsers/sugarcube/macros";
-import { OSugarCubeSymbolKind } from "../../../passage-text-parsers/sugarcube/types";
-import { buildDocument, buildPassage } from "../../builders";
+import {
+    OSugarCubeSymbolKind,
+    SugarCubeSymbolKind,
+} from "../../../passage-text-parsers/sugarcube/types";
+import { buildPassage } from "../../builders";
 import {
     buildMacroInfo,
     buildMacroInfoWithArgs,
@@ -24,20 +26,54 @@ import {
 import * as uut from "../../../passage-text-parsers/sugarcube";
 
 /**
+ * What the project around the completion holds.
+ */
+interface ProjectOptions {
+    /**
+     * `"fixture"`, the default, adds a story file that sets `$x`, `$gold`,
+     * `$player.name`, `_tmpOther`, and `setup.difficulty`, and adds the
+     * passages `StoryData`, `StoryInit`, `Other`, `Audio` and `Templates`,
+     * the templates `yolo` and `yodel`, the audio track `bgm`, the audio
+     * group `:ui` and the playlist `pl`. `"empty"` adds only the story data.
+     */
+    project?: "fixture" | "empty";
+    /**
+     * Known macros, in place of SugarCube's own.
+     */
+    macros?: readonly MacroInfo[];
+    /**
+     * Names of widgets another file defines.
+     */
+    widgets?: readonly string[];
+    /**
+     * Names of passages in another file.
+     */
+    passages?: readonly string[];
+    /**
+     * References in another file as `[contents, kind]`.
+     */
+    references?: readonly (readonly [string, SugarCubeSymbolKind])[];
+}
+
+/**
  * Completions at the `|` in a passage w/SugarCube's macros.
- *
- * Another file sets `$x`, `$gold`, `$player.name`, `_tmpOther`, and
- * `setup.difficulty`, and adds the templates `yolo` and `yodel`, the audio
- * track `bgm`, the audio group `:ui` and the playlist `pl`.
  *
  * @param textWithCursor Document text with `|` at the cursor. A `:: Passage`
  * header goes before it unless it starts with `::`.
  * @param formatVersion SugarCube version.
- * @returns The passage's document and the completions list, if there is one.
+ * @param options What the project holds.
+ * @returns The passage's document and the list, if there is one.
  */
 function completionListAt(
     textWithCursor: string,
     formatVersion: string | undefined,
+    {
+        project = "fixture",
+        macros,
+        widgets = [],
+        passages = [],
+        references = [],
+    }: ProjectOptions = {},
 ): { doc: TextDocument; list: CompletionList | null | undefined } {
     const fullText = textWithCursor.startsWith("::")
         ? textWithCursor
@@ -49,29 +85,72 @@ function completionListAt(
         0,
         fullText.slice(0, offset) + fullText.slice(offset + 1),
     );
-    const storyData = JSON.stringify({
-        ifid: "ifid",
-        format: "SugarCube",
-        "format-version": formatVersion,
-    });
-    const story = TextDocument.create(
-        "file:///story.tw",
-        "twee3",
-        0,
-        `:: StoryData\n${storyData}\n\n` +
-            ":: StoryInit\n<<set $x to 1>><<set $gold to 0>>" +
-            '<<set $player to {}>><<set $player.name to "Pat">>\n\n' +
-            ":: Other\n<<set _tmpOther to 1>><<set setup.difficulty to 1>>\n\n" +
-            ':: Audio\n<<cacheaudio "bgm" "a.mp3">>' +
-            '<<createaudiogroup ":ui">><<track "bgm">><</createaudiogroup>>' +
-            '<<createplaylist "pl">><<track "bgm">><</createplaylist>>\n\n' +
-            ':: Templates [script]\nTemplate.add(["yolo", "yodel"], "YO");\n',
-    );
     const index = new Index();
-    updateProjectIndex(story, ParseLevel.Full, index);
+    if (project === "fixture") {
+        const storyData = JSON.stringify({
+            ifid: "ifid",
+            format: "SugarCube",
+            "format-version": formatVersion,
+        });
+        const story = TextDocument.create(
+            "file:///story.tw",
+            "twee3",
+            0,
+            `:: StoryData\n${storyData}\n\n` +
+                ":: StoryInit\n<<set $x to 1>><<set $gold to 0>>" +
+                '<<set $player to {}>><<set $player.name to "Pat">>\n\n' +
+                ":: Other\n<<set _tmpOther to 1>><<set setup.difficulty to 1>>\n\n" +
+                ':: Audio\n<<cacheaudio "bgm" "a.mp3">>' +
+                '<<createaudiogroup ":ui">><<track "bgm">><</createaudiogroup>>' +
+                '<<createplaylist "pl">><<track "bgm">><</createplaylist>>\n\n' +
+                ':: Templates [script]\nTemplate.add(["yolo", "yodel"], "YO");\n',
+        );
+        updateProjectIndex(story, ParseLevel.Full, index);
+    } else {
+        index.setStoryData(
+            {
+                ifid: "ifid",
+                storyFormat: { format: "SugarCube", formatVersion },
+            },
+            "file:///story.tw",
+        );
+    }
+    const otherUri = "file:///other.tw";
+    const location = Location.create(otherUri, Range.create(0, 0, 0, 0));
+    index.setPassages(
+        otherUri,
+        passages.map((label) => buildPassage({ label })),
+    );
+    index.setDefinitions(
+        otherUri,
+        widgets.map((name) => ({
+            contents: name,
+            location,
+            kind: OSugarCubeSymbolKind.KnownMacro,
+        })),
+    );
+    index.setReferences(
+        otherUri,
+        references.map(([contents, kind]) => ({
+            contents,
+            locations: [location],
+            kind,
+        })),
+    );
     updateProjectIndex(doc, ParseLevel.Full, index);
     const list = uut
-        .getSugarCubeParser(formatVersion)
+        .getSugarCubeParser(
+            formatVersion,
+            macros === undefined
+                ? undefined
+                : {
+                      allMacros: () =>
+                          Object.fromEntries(
+                              macros.map((info) => [info.name, info]),
+                          ),
+                      allMacroEnums: () => ({}),
+                  },
+        )
         ?.generateCompletions(doc, doc.positionAt(offset), [], index);
     return { doc, list };
 }
@@ -81,43 +160,19 @@ function completionListAt(
  *
  * @param textWithCursor Document text with `|` at the cursor.
  * @param formatVersion SugarCube version.
+ * @param options What the project holds.
  * @returns The completions, or undefined if there are none.
  */
 function completionsAt(
     textWithCursor: string,
     formatVersion: string | undefined,
+    options?: ProjectOptions,
 ): [string, CompletionItemKind | undefined][] | undefined {
-    return completionListAt(textWithCursor, formatVersion).list?.items.map(
-        (item) => [item.label, item.kind],
-    );
-}
-
-/**
- * Document text after accepting a completion at the `|`.
- *
- * @param textWithCursor Document text with `|` at the cursor.
- * @param label Label of the completion to accept.
- * @param formatVersion SugarCube version.
- * @returns The document text, without any header `completionListAt` added,
- * or undefined if there's no completion with that label.
- */
-function textAfterCompleting(
-    textWithCursor: string,
-    label: string,
-    formatVersion: string | undefined,
-): string | undefined {
-    const { doc, list } = completionListAt(textWithCursor, formatVersion);
-    const item = list?.items.find((i) => i.label === label);
-    const range = list?.itemDefaults?.editRange;
-    if (item === undefined || range === undefined || !Range.is(range))
-        return undefined;
-    const completed = TextDocument.applyEdits(doc, [
-        TextEdit.replace(range, item.textEditText ?? item.label),
-    ]);
-    // Leave out the header `completionListAt` added
-    return textWithCursor.startsWith("::")
-        ? completed
-        : completed.slice(completed.indexOf("\n") + 1);
+    return completionListAt(
+        textWithCursor,
+        formatVersion,
+        options,
+    ).list?.items.map((item) => [item.label, item.kind]);
 }
 
 /**
@@ -125,16 +180,81 @@ function textAfterCompleting(
  *
  * @param textWithCursor Document text with `|` at the cursor.
  * @param formatVersion SugarCube version.
+ * @param options What the project holds.
  * @returns The labels, or undefined if there are no completions.
  */
 function completionLabelsAt(
     textWithCursor: string,
     formatVersion: string | undefined,
+    options?: ProjectOptions,
 ): string[] | undefined {
-    return completionsAt(textWithCursor, formatVersion)?.map(
+    return completionsAt(textWithCursor, formatVersion, options)?.map(
         ([label]) => label,
     );
 }
+
+/**
+ * The completion list's default edit range at the `|` in a passage.
+ *
+ * Lines count from the `:: Passage` header `completionListAt` adds, so the
+ * passage's first line is line 1.
+ *
+ * @param textWithCursor Document text with `|` at the cursor.
+ * @param formatVersion SugarCube version.
+ * @param options What the project holds.
+ * @returns The edit range, or undefined if there isn't one.
+ */
+function editRangeAt(
+    textWithCursor: string,
+    formatVersion: string | undefined,
+    options?: ProjectOptions,
+): Range | undefined {
+    const range = completionListAt(textWithCursor, formatVersion, options).list
+        ?.itemDefaults?.editRange;
+    return Range.is(range) ? range : undefined;
+}
+
+/**
+ * Document text after accepting a completion at the `|`.
+ *
+ * The completion's own edit applies if it has one, and otherwise its text
+ * replaces the list's default edit range.
+ *
+ * @param textWithCursor Document text with `|` at the cursor.
+ * @param label Label of the completion to accept.
+ * @param formatVersion SugarCube version.
+ * @param options What the project holds.
+ * @returns The document text, without any header `completionListAt` added,
+ * or undefined if there's no completion with that label.
+ */
+function textAfterCompleting(
+    textWithCursor: string,
+    label: string,
+    formatVersion: string | undefined,
+    options?: ProjectOptions,
+): string | undefined {
+    const { doc, list } = completionListAt(
+        textWithCursor,
+        formatVersion,
+        options,
+    );
+    const item = list?.items.find((i) => i.label === label);
+    if (item === undefined) return undefined;
+    const range = list?.itemDefaults?.editRange;
+    let edit: TextEdit;
+    if (TextEdit.is(item.textEdit)) edit = item.textEdit;
+    else if (Range.is(range))
+        edit = TextEdit.replace(range, item.textEditText ?? item.label);
+    else return undefined;
+    const completed = TextDocument.applyEdits(doc, [edit]);
+    // Leave out the header `completionListAt` added
+    return textWithCursor.startsWith("::")
+        ? completed
+        : completed.slice(completed.indexOf("\n") + 1);
+}
+
+// A project with only the story data
+const emptyProject = { project: "empty" } as const;
 
 // What an audio selector offers in the test project
 const audioSelectorLabels = [
@@ -152,161 +272,71 @@ const audioSelectorLabels = [
 describe("SugarCube Completions", () => {
     describe("Variables", () => {
         it("should suggest variables after a $", () => {
-            const doc = buildDocument({ content: ":: Passage\nIt's a $_v\n" });
-            const position = Position.create(1, 10);
-            const index = new Index();
-            index.setReferences("other-uri", [
-                {
-                    contents: "$_var1",
-                    locations: [
-                        Location.create("other-uri", Range.create(1, 2, 3, 4)),
-                    ],
-                    kind: OSugarCubeSymbolKind.VariableSet,
-                },
-                {
-                    contents: "_var2",
-                    locations: [
-                        Location.create("other-uri", Range.create(5, 6, 7, 8)),
-                    ],
-                    kind: OSugarCubeSymbolKind.Variable,
-                },
-                {
-                    contents: "$_var_3",
-                    locations: [
-                        Location.create(
-                            "other-uri",
-                            Range.create(9, 10, 11, 12),
-                        ),
-                    ],
-                    kind: OSugarCubeSymbolKind.Variable,
-                },
+            const text = "It's a $_v|\n";
+            const options: ProjectOptions = {
+                ...emptyProject,
+                references: [
+                    ["$_var1", OSugarCubeSymbolKind.VariableSet],
+                    ["_var2", OSugarCubeSymbolKind.Variable],
+                    ["$_var_3", OSugarCubeSymbolKind.Variable],
+                ],
+            };
+
+            expect(completionLabelsAt(text, undefined, options)).to.eql([
+                "$_var1",
+                "$_var_3",
             ]);
-            const parser = uut.getSugarCubeParser(undefined);
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.length).to.equal(2);
-            expect(results?.items[0]?.label).to.eql("$_var1");
-            expect(results?.items[1]?.label).to.eql("$_var_3");
-            expect(results?.itemDefaults?.editRange).to.eql(
+            expect(editRangeAt(text, undefined, options)).to.eql(
                 Range.create(1, 7, 1, 10),
             );
         });
 
         it("should suggest variables after a $$ in TwineScript", () => {
-            const doc = buildDocument({ content: ":: Passage\n<<set $$" });
-            const position = Position.create(1, 8);
-            const index = new Index();
-            index.setReferences("other-uri", [
-                {
-                    contents: "$$var1",
-                    locations: [
-                        Location.create("other-uri", Range.create(1, 2, 3, 4)),
-                    ],
-                    kind: OSugarCubeSymbolKind.VariableSet,
-                },
-                {
-                    contents: "$var2",
-                    locations: [
-                        Location.create("other-uri", Range.create(5, 6, 7, 8)),
-                    ],
-                    kind: OSugarCubeSymbolKind.Variable,
-                },
+            const text = "<<set $$|";
+            const options: ProjectOptions = {
+                ...emptyProject,
+                references: [
+                    ["$$var1", OSugarCubeSymbolKind.VariableSet],
+                    ["$var2", OSugarCubeSymbolKind.Variable],
+                ],
+            };
+
+            expect(completionLabelsAt(text, undefined, options)).to.eql([
+                "$$var1",
             ]);
-            const parser = uut.getSugarCubeParser(undefined);
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.map((i) => i.label)).to.eql(["$$var1"]);
-            expect(results?.itemDefaults?.editRange).to.eql(
+            expect(editRangeAt(text, undefined, options)).to.eql(
                 Range.create(1, 6, 1, 8),
             );
         });
 
         it("should suggest variables after a _", () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ":: Passage\nIt's a _$v\n",
-            });
-            const position = Position.create(1, 10);
-            const index = new Index();
-            index.setReferences("fake-uri", [
-                {
-                    contents: "$var1",
-                    locations: [
-                        Location.create("fake-uri", Range.create(1, 2, 3, 4)),
+            expect(
+                completionLabelsAt("It's a _$v|\n", undefined, {
+                    ...emptyProject,
+                    references: [
+                        ["$var1", OSugarCubeSymbolKind.Variable],
+                        ["_$var2", OSugarCubeSymbolKind.VariableSet],
+                        ["_$var3", OSugarCubeSymbolKind.Variable],
                     ],
-                    kind: OSugarCubeSymbolKind.Variable,
-                },
-                {
-                    contents: "_$var2",
-                    locations: [
-                        Location.create("fake-uri", Range.create(5, 6, 7, 8)),
-                    ],
-                    kind: OSugarCubeSymbolKind.VariableSet,
-                },
-                {
-                    contents: "_$var3",
-                    locations: [
-                        Location.create(
-                            "fake-uri",
-                            Range.create(9, 10, 11, 12),
-                        ),
-                    ],
-                    kind: OSugarCubeSymbolKind.Variable,
-                },
-            ]);
-            const parser = uut.getSugarCubeParser(undefined);
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.length).to.equal(2);
-            expect(results?.items[0]?.label).to.eql("_$var2");
-            expect(results?.items[1]?.label).to.eql("_$var3");
+                }),
+            ).to.eql(["_$var2", "_$var3"]);
         });
 
         it("should suggest SugarCube built-in objects in a macro even with an empty index", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nIt's a << set\n",
-            });
-            const position = Position.create(1, 13);
-            const index = new Index();
-            const parser = uut.getSugarCubeParser(undefined);
+            const text = "It's a << set|\n";
 
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items?.map((item) => item.label)).to.eql([
+            expect(completionLabelsAt(text, undefined, emptyProject)).to.eql([
                 "setPageElement", // We get the API function as well
                 "setup",
                 "settings",
             ]);
-            expect(results?.itemDefaults?.editRange).to.eql(
+            expect(editRangeAt(text, undefined, emptyProject)).to.eql(
                 Range.create(1, 10, 1, 13),
             );
         });
 
         // If a row's [text, labels] then it's at SugarCube v2.37.3.
-        // If it's [text, labels, version], then it's at that version, or unknwon
+        // If it's [text, labels, version], then it's at that version, or unknown
         // if version is `undefined`
         for (const row of [
             // Not the reference being typed
@@ -501,471 +531,156 @@ describe("SugarCube Completions", () => {
         }
 
         it("should suggest properties that follow a sigiled variable", () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ":: Passage\n$var_1.",
-            });
-            const position = Position.create(1, 7);
-            const index = new Index();
-            index.setReferences("fake-uri", [
-                {
-                    contents: "$var_1",
-                    locations: [
-                        Location.create("fake-uri", Range.create(1, 2, 3, 4)),
+            expect(
+                completionLabelsAt("$var_1.|", undefined, {
+                    ...emptyProject,
+                    references: [
+                        ["$var_1", OSugarCubeSymbolKind.Variable],
+                        ["_nope.prop", OSugarCubeSymbolKind.Property],
+                        ["$var_1.otherprop", OSugarCubeSymbolKind.Property],
+                        [
+                            "$var_1.anotherprop",
+                            OSugarCubeSymbolKind.PropertySet,
+                        ],
                     ],
-                    kind: OSugarCubeSymbolKind.Variable,
-                },
-                {
-                    contents: "_nope.prop",
-                    locations: [
-                        Location.create("fake-uri", Range.create(5, 6, 7, 8)),
-                    ],
-                    kind: OSugarCubeSymbolKind.Property,
-                },
-                {
-                    contents: "$var_1.otherprop",
-                    locations: [
-                        Location.create(
-                            "fake-uri",
-                            Range.create(9, 10, 11, 12),
-                        ),
-                    ],
-                    kind: OSugarCubeSymbolKind.Property,
-                },
-                {
-                    contents: "$var_1.anotherprop",
-                    locations: [
-                        Location.create(
-                            "fake-uri",
-                            Range.create(13, 14, 15, 16),
-                        ),
-                    ],
-                    kind: OSugarCubeSymbolKind.PropertySet,
-                },
-            ]);
-            const parser = uut.getSugarCubeParser(undefined);
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.length).to.equal(2);
-            expect(results?.items[0]?.label).to.eql("anotherprop");
-            expect(results?.items[1]?.label).to.eql("otherprop");
+                }),
+            ).to.eql(["anotherprop", "otherprop"]);
         });
 
         it("should suggest properties that follow a built-in SugarCube object", () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: ":: Passage\n<< setup.d",
-            });
-            const position = Position.create(1, 10);
-            const index = new Index();
-            index.setReferences("fake-uri", [
-                {
-                    contents: "setup.abc",
-                    locations: [
-                        Location.create("fake-uri", Range.create(1, 2, 3, 4)),
+            expect(
+                completionLabelsAt("<< setup.d|", undefined, {
+                    ...emptyProject,
+                    references: [
+                        ["setup.abc", OSugarCubeSymbolKind.Property],
+                        ["setup.def", OSugarCubeSymbolKind.Property],
+                        ["setup.def.dark", OSugarCubeSymbolKind.PropertySet],
                     ],
-                    kind: OSugarCubeSymbolKind.Property,
-                },
-                {
-                    contents: "setup.def",
-                    locations: [
-                        Location.create("fake-uri", Range.create(5, 6, 7, 8)),
-                    ],
-                    kind: OSugarCubeSymbolKind.Property,
-                },
-                {
-                    contents: "setup.def.dark",
-                    locations: [
-                        Location.create("fake-uri", Range.create(5, 6, 9, 10)),
-                    ],
-                    kind: OSugarCubeSymbolKind.PropertySet,
-                },
-            ]);
-            const parser = uut.getSugarCubeParser(undefined);
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.map((item) => item.label)).to.eql(["def"]);
+                }),
+            ).to.eql(["def"]);
         });
     });
 
     describe("Macros", () => {
-        it("should suggest macro names after a <<", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te",
-            });
-            const position = Position.create(1, 12);
-            const index = new Index();
-            const macro = buildMacroInfo({ name: "testy" });
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(1, 12, 1, 14),
-            );
+        const testy = buildMacroInfo({ name: "testy" });
+        // A container macro with the given arguments
+        const testyContainer = (args: MacroInfo["arguments"]): MacroInfo => ({
+            ...buildMacroInfo({ name: "testy", container: true }),
+            arguments: args,
         });
 
-        it("should suggest defined macros (widgets) after a <<", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te",
-            });
-            const position = Position.create(1, 12);
-            const index = new Index();
-            index.setDefinitions("other-uri", [
-                {
-                    contents: "testy",
-                    location: Location.create(
-                        "other-uri",
-                        Range.create(5, 6, 7, 8),
-                    ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
-                },
-            ]);
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return {};
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
+        // Each row is [description, text, options]
+        for (const [description, text, extraOptions] of [
+            ["after a <<", "Let's try <<|te", { macros: [testy] }],
+            [
+                "for defined macros (widgets) after a <<",
+                "Let's try <<|te",
+                { macros: [], widgets: ["testy"] },
+            ],
+            [
+                "up to any space or non-word character after a <<",
+                "Let's try <<|te>>",
+                { macros: [testy] },
+            ],
+        ] as const) {
+            it(`should suggest macro names ${description}`, () => {
+                const options = {
+                    ...emptyProject,
+                    ...extraOptions,
+                };
 
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(1, 12, 1, 14),
-            );
-        });
+                expect(
+                    completionLabelsAt(text, undefined, options)?.[0],
+                ).to.eql("testy");
+                expect(editRangeAt(text, undefined, options)).to.eql(
+                    Range.create(1, 12, 1, 14),
+                );
+            });
+        }
 
         it("should suggest macro names after a << with no duplication between known macros and widgets", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te",
-            });
-            const position = Position.create(1, 12);
-            const index = new Index();
-            index.setDefinitions("other-uri", [
-                {
-                    contents: "testy",
-                    location: Location.create(
-                        "other-uri",
-                        Range.create(5, 6, 7, 8),
-                    ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
-                },
+            const text = "Let's try <<|te";
+            const options = {
+                ...emptyProject,
+                macros: [testy],
+                widgets: ["testy"],
+            };
+
+            expect(completionLabelsAt(text, undefined, options)).to.eql([
+                "testy",
             ]);
-            const macro = buildMacroInfo({ name: "testy" });
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
+            expect(editRangeAt(text, undefined, options)).to.eql(
                 Range.create(1, 12, 1, 14),
             );
         });
 
-        it("should only replace macro names after a << up to any space or non-word character", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te>>",
-            });
-            const position = Position.create(1, 12);
-            const index = new Index();
-            const macro = buildMacroInfo({ name: "testy" });
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
+        // A container macro's snippet. Each row is [text, the macro's
+        // arguments, inserted text, end column of the text the snippet
+        // replaces]. The replaced text starts after the `<<`, at column 12;
+        // the list's default edit range covers only the name.
+        for (const [text, args, newText, end] of [
+            // No other text
+            ["Let's try <<te|", undefined, "testy>>${0}<</testy>>", 14],
+            ["Let's try <<te|", true, "testy ${0}>><</testy>>", 14],
+            ["Let's try <<te|", ["text"], "testy ${0}>><</testy>>", 14],
+            // Up to a following >>
+            ["Let's try <<te|  >>", false, "testy>>${0}<</testy>>", 18],
+            // Following text but no >>
+            [
+                "Let's try <<te| other stuff",
+                undefined,
+                "testy>>${0}<</testy>>",
+                14,
+            ],
+        ] as const) {
+            it(`should insert ${JSON.stringify(newText)} for a container macro with arguments ${JSON.stringify(args)} at ${JSON.stringify(text)}`, () => {
+                const list = completionListAt(text, undefined, {
+                    ...emptyProject,
+                    macros: [
+                        testyContainer(
+                            typeof args === "object" ? [...args] : args,
+                        ),
+                    ],
+                }).list;
 
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(1, 12, 1, 14),
-            );
-        });
-
-        it("should include a tab stop and closing container macro after a << with no other text and no arguments", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te",
-            });
-            const position = Position.create(1, 14);
-            const index = new Index();
-            const macro = buildMacroInfo({ name: "testy", container: true });
-            macro.arguments = undefined;
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.items[0].textEdit).to.eql(
-                TextEdit.replace(
+                expect(list?.items[0].label).to.eql("testy");
+                expect(list?.items[0].textEdit).to.eql(
+                    TextEdit.replace(Range.create(1, 12, 1, end), newText),
+                );
+                expect(list?.itemDefaults?.editRange).to.eql(
                     Range.create(1, 12, 1, 14),
-                    "testy>>${0}<</testy>>",
-                ),
-            );
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(1, 12, 1, 14),
-            );
-        });
-
-        it("should include a tab stop inside the opening macro and a closing container macro after a << with no other text for macros with boolean true arguments", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te",
+                );
             });
-            const position = Position.create(1, 14);
-            const index = new Index();
-            const macro = buildMacroInfo({ name: "testy", container: true });
-            macro.arguments = true;
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.items[0].textEdit).to.eql(
-                TextEdit.replace(
-                    Range.create(1, 12, 1, 14),
-                    "testy ${0}>><</testy>>",
-                ),
-            );
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(1, 12, 1, 14),
-            );
-        });
-
-        it("should include a tab stop inside the opening macro and a closing container macro after a << with no other text for macros with string array arguments", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te",
-            });
-            const position = Position.create(1, 14);
-            const index = new Index();
-            const macro = buildMacroInfo({ name: "testy", container: true });
-            macro.arguments = ["text"];
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.items[0].textEdit).to.eql(
-                TextEdit.replace(
-                    Range.create(1, 12, 1, 14),
-                    "testy ${0}>><</testy>>",
-                ),
-            );
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(1, 12, 1, 14),
-            );
-        });
-
-        it("should include closing container macro names and a tab stop after a << with no other text before a >>", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te  >>",
-            });
-            const position = Position.create(1, 14);
-            const index = new Index();
-            const macro = buildMacroInfo({ name: "testy", container: true });
-            macro.arguments = false;
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.items[0].textEdit).to.eql(
-                TextEdit.replace(
-                    Range.create(1, 12, 1, 18),
-                    "testy>>${0}<</testy>>",
-                ),
-            );
-        });
-
-        it("should include closing container macro names and a tab stop after a << with following text but no >>", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te other stuff",
-            });
-            const position = Position.create(1, 14);
-            const index = new Index();
-            const macro = buildMacroInfo({ name: "testy", container: true });
-            macro.arguments = undefined;
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.items[0].textEdit).to.eql(
-                TextEdit.replace(
-                    Range.create(1, 12, 1, 14),
-                    "testy>>${0}<</testy>>",
-                ),
-            );
-        });
+        }
 
         it("should include no closing container macro after a << with following text and a >>", () => {
-            const doc = buildDocument({
-                content: ":: Passage\nLet's try <<te other arguments>> stuff",
-            });
-            const position = Position.create(1, 14);
-            const index = new Index();
-            const macro = buildMacroInfo({ name: "testy", container: true });
-            macro.arguments = false;
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
+            const text = "Let's try <<te| other arguments>> stuff";
+            const options = {
+                ...emptyProject,
+                macros: [testyContainer(false)],
+            };
 
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
+            expect(completionLabelsAt(text, undefined, options)?.[0]).to.eql(
+                "testy",
             );
-
-            expect(results?.items[0].label).to.eql("testy");
-            expect(results?.itemDefaults?.editRange).to.eql(
+            expect(editRangeAt(text, undefined, options)).to.eql(
                 Range.create(1, 12, 1, 14),
             );
         });
 
         it("should include closing macros for container macros after a >>", () => {
-            const doc = buildDocument({
-                content:
-                    ":: Passage\nLet's try <<other>> <<testy fooble nope>>",
-            });
-            const position = Position.create(1, 41);
-            const index = new Index();
-            const macro = buildMacroInfo({ name: "testy", container: true });
-            const parser = uut.getSugarCubeParser(undefined, {
-                allMacros: () => {
-                    return { testy: macro };
-                },
-                allMacroEnums: () => {
-                    return {};
-                },
-            });
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items[0].label).to.eql("<</testy>>");
+            expect(
+                completionLabelsAt(
+                    "Let's try <<other>> <<testy fooble nope>>|",
+                    undefined,
+                    {
+                        ...emptyProject,
+                        macros: [
+                            buildMacroInfo({ name: "testy", container: true }),
+                        ],
+                    },
+                )?.[0],
+            ).to.eql("<</testy>>");
         });
 
         // Each row is [text, labels], at SugarCube 2.37.3, or
@@ -1158,61 +873,6 @@ describe("SugarCube Completions", () => {
             });
         }
 
-        // Labels of the macro name completions for the text after `<<` in a
-        // project at `formatVersion` (which can be undefined), with
-        // any `widgets` defined in the project.
-        const macroNameLabels = (
-            text: string,
-            formatVersion: string | undefined,
-            {
-                widgets = [],
-                macros,
-            }: { widgets?: string[]; macros?: MacroInfo[] } = {},
-        ): string[] | undefined => {
-            const doc = buildDocument({
-                content: `:: Passage\n<<${text}`,
-            });
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "ifid",
-                    storyFormat: { format: "SugarCube", formatVersion },
-                },
-                "file:///story.tw",
-            );
-            index.setDefinitions(
-                "file:///widgets.tw",
-                widgets.map((name) => ({
-                    contents: name,
-                    location: Location.create(
-                        "file:///widgets.tw",
-                        Range.create(1, 0, 1, 0),
-                    ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
-                })),
-            );
-            const parser = uut.getSugarCubeParser(
-                formatVersion,
-                macros === undefined
-                    ? undefined
-                    : {
-                          allMacros: () =>
-                              Object.fromEntries(
-                                  macros.map((info) => [info.name, info]),
-                              ),
-                          allMacroEnums: () => ({}),
-                      },
-            );
-            return parser
-                ?.generateCompletions(
-                    doc,
-                    Position.create(1, 2 + text.length),
-                    [],
-                    index,
-                )
-                ?.items.map((item) => item.label);
-        };
-
         for (const [text, version, labels, widgets] of [
             ["do", "2.36.0", ["done"]],
             ["do", "2.37.3", ["do", "done"]],
@@ -1224,7 +884,10 @@ describe("SugarCube Completions", () => {
             ["my-wi", "2.37.3", ["my-widget"], ["my-widget", "widget"]],
         ] as [string, string | undefined, string[] | undefined, string[]?][]) {
             it(`should suggest ${labels?.join(", ") ?? "no macros"} for <<${text} at ${version ?? "no format version"}`, () => {
-                const results = macroNameLabels(text, version, { widgets });
+                const results = completionLabelsAt(`<<${text}|`, version, {
+                    ...emptyProject,
+                    widgets,
+                });
                 if (labels === undefined) expect(results).to.be.undefined;
                 else expect(results).to.have.members(labels);
             });
@@ -1233,7 +896,10 @@ describe("SugarCube Completions", () => {
         for (const version of ["2.0.0", "2.37.3"]) {
             it(`should suggest a widget defined in the project at ${version}`, () => {
                 expect(
-                    macroNameLabels("myW", version, { widgets: ["myWidget"] }),
+                    completionLabelsAt("<<myW|", version, {
+                        ...emptyProject,
+                        widgets: ["myWidget"],
+                    }),
                 ).to.eql(["myWidget"]);
             });
         }
@@ -1256,80 +922,44 @@ describe("SugarCube Completions", () => {
         ] as const) {
             it(`should suggest the custom macros ${labels.join(", ")} at ${version ?? "no format version"}`, () => {
                 expect(
-                    macroNameLabels("custom", version, {
+                    completionLabelsAt("<<custom|", version, {
+                        ...emptyProject,
                         macros: customMacros,
                     }),
                 ).to.have.members(labels);
             });
         }
 
-        // The text a passage name's completion inserts at the `|` in a
-        // project with that passage, with SugarCube's macros or else `macros`
-        const insertedPassageText = (
-            textWithCursor: string,
-            name: string,
-            macros?: MacroInfo[],
-        ): string | undefined => {
-            const fullText = `:: Passage\n${textWithCursor}`;
-            const offset = fullText.indexOf("|");
-            const doc = buildDocument({
-                content: fullText.replace("|", ""),
-            });
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "ifid",
-                    storyFormat: {
-                        format: "SugarCube",
-                        formatVersion: "2.37.3",
-                    },
-                },
-                "file:///story.tw",
-            );
-            index.setPassages("file:///story.tw", [
-                buildPassage({ label: name }),
-            ]);
-            const parser = uut.getSugarCubeParser(
-                "2.37.3",
-                macros === undefined
-                    ? undefined
-                    : {
-                          allMacros: () =>
-                              Object.fromEntries(
-                                  macros.map((info) => [info.name, info]),
-                              ),
-                          allMacroEnums: () => ({}),
-                      },
-            );
-            const item = parser
-                ?.generateCompletions(doc, doc.positionAt(offset), [], index)
-                ?.items.find((i) => i.label === name);
-            return item?.textEdit?.newText ?? item?.textEditText;
-        };
-
-        for (const [text, name, inserted, macros] of [
+        // Each row is [text, passage name, completed text, macros] in a
+        // project w/that passage, with SugarCube's macros or else `macros`
+        for (const [text, name, completed, macros] of [
             // A string escapes its quote and backslashes
-            ['<<goto "Sa|', 'Say "hi"', 'Say \\"hi\\"', undefined],
-            ["<<goto 'Sa|", 'Say "hi"', 'Say "hi"', undefined],
-            ["<<goto 'It|", "It's", "It\\'s", undefined],
-            ['<<goto "a|', "a\\b", "a\\\\b", undefined],
+            ['<<goto "Sa|', 'Say "hi"', '<<goto "Say \\"hi\\"', undefined],
+            ["<<goto 'Sa|", 'Say "hi"', '<<goto \'Say "hi"', undefined],
+            ["<<goto 'It|", "It's", "<<goto 'It\\'s", undefined],
+            ['<<goto "a|', "a\\b", '<<goto "a\\\\b', undefined],
             // A bareword that isn't a plain word becomes a string
-            ["<<goto Ne|", "Next Room", '"Next Room"', undefined],
-            ["<<goto Sa|", 'Say "hi"', '"Say \\"hi\\""', undefined],
-            ["<<goto tr|", "true", '"true"', undefined],
+            ["<<goto Ne|", "Next Room", '<<goto "Next Room"', undefined],
+            ["<<goto Sa|", 'Say "hi"', '<<goto "Say \\"hi\\""', undefined],
+            ["<<goto tr|", "true", '<<goto "true"', undefined],
             // An HTML attribute escapes its quote as an entity
             [
                 '<a data-passage="Sa|',
                 'Say "hi"',
-                "Say &quot;hi&quot;",
+                '<a data-passage="Say &quot;hi&quot;',
                 undefined,
             ],
-            ["<a data-passage='It|", "It's", "It&#39;s", undefined],
+            [
+                "<a data-passage='It|",
+                "It's",
+                "<a data-passage='It&#39;s",
+                undefined,
+            ],
             // A T3LT custom macro's `passage` parameter
             [
                 '<<mygo "go" "Ne|',
                 "Next",
-                "Next",
+                '<<mygo "go" "Next',
                 [
                     buildMacroInfoWithArgs({
                         name: "mygo",
@@ -1338,10 +968,14 @@ describe("SugarCube Completions", () => {
                 ],
             ],
         ] as const) {
-            it(`should insert ${JSON.stringify(inserted)} for passage ${JSON.stringify(name)} at ${JSON.stringify(text)}`, () => {
+            it(`should complete ${JSON.stringify(text)} to ${JSON.stringify(completed)} for passage ${JSON.stringify(name)}`, () => {
                 expect(
-                    insertedPassageText(text, name, macros && [...macros]),
-                ).to.equal(inserted);
+                    textAfterCompleting(text, name, "2.37.3", {
+                        ...emptyProject,
+                        passages: [name],
+                        macros: macros && [...macros],
+                    }),
+                ).to.equal(completed);
             });
         }
 
@@ -1353,290 +987,112 @@ describe("SugarCube Completions", () => {
             ["<<pace |", []],
         ] as const) {
             it(`should suggest a custom macro's keywords ${JSON.stringify(keywords)} at ${JSON.stringify(text)}`, () => {
-                const fullText = `:: Passage\n${text}`;
-                const offset = fullText.indexOf("|");
-                const doc = buildDocument({
-                    content: fullText.replace("|", ""),
-                });
                 const pace = buildMacroInfoWithArgs({
                     name: "pace",
                     args: ["text |+ 'fast'|'slow'"],
                 });
-                const parser = uut.getSugarCubeParser("2.37.3", {
-                    allMacros: () => ({ pace }),
-                    allMacroEnums: () => ({}),
-                });
-
-                const results = parser?.generateCompletions(
-                    doc,
-                    doc.positionAt(offset),
-                    [],
-                    new Index(),
-                );
 
                 expect(
-                    results?.items
-                        .filter((i) => i.kind === CompletionItemKind.Keyword)
-                        .map((i) => i.label) ?? [],
+                    completionsAt(text, "2.37.3", {
+                        ...emptyProject,
+                        macros: [pace],
+                    })
+                        ?.filter(
+                            ([, kind]) => kind === CompletionItemKind.Keyword,
+                        )
+                        .map(([label]) => label) ?? [],
                 ).to.have.members(keywords);
             });
         }
 
         it("should replace a passage argument's text up to its closing quote", () => {
-            const doc = buildDocument({
-                content: ':: Passage\n<<goto "Nex">>',
-            });
-            const index = new Index();
-            index.setPassages("file:///story.tw", [
-                buildPassage({ label: "Next" }),
-            ]);
-
-            const results = uut
-                .getSugarCubeParser("2.37.3")
-                ?.generateCompletions(doc, Position.create(1, 9), [], index);
-
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(1, 8, 1, 11),
-            );
+            expect(
+                editRangeAt('<<goto "N|ex">>', "2.37.3", {
+                    ...emptyProject,
+                    passages: ["Next"],
+                }),
+            ).to.eql(Range.create(1, 8, 1, 11));
         });
     });
 
     describe("API", () => {
         it("should suggest built-in functions", () => {
-            const doc = buildDocument({ content: ":: Passage\n<<= clon\n" });
-            const position = Position.create(1, 8);
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "ifid",
-                    storyFormat: {
-                        format: "SugarCube",
-                        formatVersion: "2.35.0",
-                    },
-                },
-                "file:///story.tw",
-            );
-
-            // This version should return `Save.ok` but not `Save.onLoad` or `Save.onSave`
-            const parser = uut.getSugarCubeParser("2.35.0");
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0]?.label).to.eql("clone");
-            expect(results?.itemDefaults?.editRange).to.eql(
+            expect(
+                completionLabelsAt("<<= clon|\n", "2.35.0", emptyProject),
+            ).to.eql(["clone"]);
+            expect(editRangeAt("<<= clon|\n", "2.35.0", emptyProject)).to.eql(
                 Range.create(1, 4, 1, 8),
             );
         });
 
         it("should suggest built-in functions in a multi-line macro", () => {
-            const doc = buildDocument({ content: ":: Passage\n<<=\n\nclon\n" });
-            const position = Position.create(3, 4);
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "ifid",
-                    storyFormat: {
-                        format: "SugarCube",
-                        formatVersion: "2.35.0",
-                    },
-                },
-                "file:///story.tw",
-            );
+            const text = "<<=\n\nclon|\n";
 
-            // This version should return `Save.ok` but not `Save.onLoad` or `Save.onSave`
-            const parser = uut.getSugarCubeParser("2.35.0");
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.map((item) => item.label)).to.eql(["clone"]);
-            expect(results?.itemDefaults?.editRange).to.eql(
+            expect(completionLabelsAt(text, "2.35.0", emptyProject)).to.eql([
+                "clone",
+            ]);
+            expect(editRangeAt(text, "2.35.0", emptyProject)).to.eql(
                 Range.create(3, 0, 3, 4),
             );
         });
 
         it("should not suggest anything outside a closed macro", () => {
-            const doc = buildDocument({ content: ":: Passage\n<<= >>clon" });
-            const position = Position.create(1, 10);
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "ifid",
-                    storyFormat: {
-                        format: "SugarCube",
-                        formatVersion: "2.35.0",
-                    },
-                },
-                "file:///story.tw",
-            );
-            const parser = uut.getSugarCubeParser("2.35.0");
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results).to.be.null;
+            expect(completionListAt("<<= >>clon|", "2.35.0", emptyProject).list)
+                .to.be.null;
         });
 
         it("should not suggest anything if the open macro is in a previous passage", () => {
-            const doc = buildDocument({
-                content: ":: Passage\n<<=\n\n:: Next Passage\nclon",
-            });
-            const position = Position.create(4, 4);
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "ifid",
-                    storyFormat: {
-                        format: "SugarCube",
-                        formatVersion: "2.35.0",
-                    },
-                },
-                "file:///story.tw",
-            );
-            const parser = uut.getSugarCubeParser("2.35.0");
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results).to.be.null;
+            expect(
+                completionListAt(
+                    "<<=\n\n:: Next Passage\nclon|",
+                    "2.35.0",
+                    emptyProject,
+                ).list,
+            ).to.be.null;
         });
 
         it("should suggest APIs that are available for a given version", () => {
-            const doc = buildDocument({ content: ":: Passage\n<<= Save.o\n" });
-            const position = Position.create(1, 10);
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "ifid",
-                    storyFormat: {
-                        format: "SugarCube",
-                        formatVersion: "2.35.0",
-                    },
-                },
-                "file:///story.tw",
-            );
-
             // This version should return `Save.ok` but not `Save.onLoad` or `Save.onSave`
-            const parser = uut.getSugarCubeParser("2.35.0");
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.length).to.equal(1);
-            expect(results?.items[0]?.label).to.eql("Save.ok");
-            expect(results?.itemDefaults?.editRange).to.eql(
+            expect(
+                completionLabelsAt("<<= Save.o|\n", "2.35.0", emptyProject),
+            ).to.eql(["Save.ok"]);
+            expect(editRangeAt("<<= Save.o|\n", "2.35.0", emptyProject)).to.eql(
                 Range.create(1, 4, 1, 10),
             );
         });
 
         it("should suggest not suggest APIs that are deprecated for a given version", () => {
-            const doc = buildDocument({ content: ":: Passage\n<<= Save.o\n" });
-            const position = Position.create(1, 10);
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "ifid",
-                    storyFormat: {
-                        format: "SugarCube",
-                        formatVersion: "2.37.0",
-                    },
-                },
-                "file:///story.tw",
-            );
-            // This version should return `Save.onLoad` and `Save.onSave` but not `Save.ok` or the sub-properties of `onLoad` or `onSave`
-            const parser = uut.getSugarCubeParser("2.37.0");
-
-            const results = parser?.generateCompletions(
-                doc,
-                position,
-                [],
-                index,
-            );
-
-            expect(results?.items.length).to.equal(2);
-            expect(results?.items[0]?.label).to.eql("Save.onLoad");
-            expect(results?.items[1]?.label).to.eql("Save.onSave");
-            expect(results?.itemDefaults?.editRange).to.eql(
+            // This version should return `Save.onLoad` and `Save.onSave` but not
+            // `Save.ok` or the sub-properties of `onLoad` or `onSave`
+            expect(
+                completionLabelsAt("<<= Save.o|\n", "2.37.0", emptyProject),
+            ).to.eql(["Save.onLoad", "Save.onSave"]);
+            expect(editRangeAt("<<= Save.o|\n", "2.37.0", emptyProject)).to.eql(
                 Range.create(1, 4, 1, 10),
             );
         });
 
-        // API completions for the text after `<<= ` in a project at
-        // `formatVersion` (which can be undefined)
-        const apiCompletions = (
-            text: string,
-            formatVersion: string | undefined,
-        ): [string, CompletionItemKind | undefined][] | undefined => {
-            const doc = buildDocument({
-                content: `:: Passage\n<<= ${text}\n`,
-            });
-            const index = new Index();
-            index.setStoryData(
-                {
-                    ifid: "ifid",
-                    storyFormat: { format: "SugarCube", formatVersion },
-                },
-                "file:///story.tw",
-            );
-            const parser = uut.getSugarCubeParser(formatVersion);
-            return parser
-                ?.generateCompletions(
-                    doc,
-                    Position.create(1, 4 + text.length),
-                    [],
-                    index,
-                )
-                ?.items.map((item) => [item.label, item.kind]);
-        };
-
-        // Labels of the API completions for the text after `<<= ` in a
-        // project at `formatVersion` (which can be undefined)
-        const apiCompletionLabels = (
-            text: string,
-            formatVersion: string | undefined,
-        ): string[] | undefined =>
-            apiCompletions(text, formatVersion)?.map(([label]) => label);
-
         it("should not suggest Config.debug before 2.2.0", () => {
-            expect(apiCompletionLabels("Config.d", "2.1.0")).to.be.undefined;
+            expect(completionLabelsAt("<<= Config.d|", "2.1.0", emptyProject))
+                .to.be.undefined;
         });
 
         it("should suggest Config.debug as of 2.2.0", () => {
-            expect(apiCompletionLabels("Config.d", "2.2.0")).to.eql([
-                "Config.debug",
-            ]);
+            expect(
+                completionLabelsAt("<<= Config.d|", "2.2.0", emptyProject),
+            ).to.eql(["Config.debug"]);
         });
 
         it("should suggest Config.ui.updateStoryElements as of 2.0.0", () => {
-            expect(apiCompletionLabels("Config.ui.u", "2.0.0")).to.eql([
-                "Config.ui.updateStoryElements",
-            ]);
+            expect(
+                completionLabelsAt("<<= Config.ui.u|", "2.0.0", emptyProject),
+            ).to.eql(["Config.ui.updateStoryElements"]);
         });
 
         it("should suggest an API object's available members after its name and a trailing dot", () => {
-            expect(apiCompletionLabels("Save.", "2.36.0")).to.have.members([
+            expect(
+                completionLabelsAt("<<= Save.|", "2.36.0", emptyProject),
+            ).to.have.members([
                 "Save.Type",
                 "Save.clear",
                 "Save.deserialize",
@@ -1656,7 +1112,9 @@ describe("SugarCube Completions", () => {
             // The deprecated `clear`, `deserialize`, `export`, `get`, `import`,
             // `ok` and `serialize` drop out, as do `autosave` and `slots`,
             // whose members are all deprecated
-            expect(apiCompletionLabels("Save.", "2.37.0")).to.have.members([
+            expect(
+                completionLabelsAt("<<= Save.|", "2.37.0", emptyProject),
+            ).to.have.members([
                 "Save.Type",
                 "Save.base64",
                 "Save.browser",
@@ -1668,7 +1126,11 @@ describe("SugarCube Completions", () => {
 
         it("should suggest a namespace's members after its path and a trailing dot", () => {
             expect(
-                apiCompletionLabels("Save.browser.", "2.37.0"),
+                completionLabelsAt(
+                    "<<= Save.browser.|",
+                    "2.37.0",
+                    emptyProject,
+                ),
             ).to.have.members([
                 "Save.browser.size",
                 "Save.browser.clear",
@@ -1680,24 +1142,27 @@ describe("SugarCube Completions", () => {
         });
 
         it("should suggest top-level API objects from a partial name", () => {
-            expect(apiCompletionLabels("Sa", "2.37.0")).to.eql(["Save"]);
+            expect(
+                completionLabelsAt("<<= Sa|", "2.37.0", emptyProject),
+            ).to.eql(["Save"]);
         });
 
         it("should suggest an API object's members from a partial member name", () => {
-            expect(apiCompletionLabels("Save.b", "2.37.0")).to.have.members([
-                "Save.base64",
-                "Save.browser",
-            ]);
+            expect(
+                completionLabelsAt("<<= Save.b|", "2.37.0", emptyProject),
+            ).to.have.members(["Save.base64", "Save.browser"]);
         });
 
         it("should suggest a namespace from a partial path as a module", () => {
-            expect(apiCompletions("Save.br", "2.37.0")).to.eql([
-                ["Save.browser", CompletionItemKind.Module],
-            ]);
+            expect(
+                completionsAt("<<= Save.br|", "2.37.0", emptyProject),
+            ).to.eql([["Save.browser", CompletionItemKind.Module]]);
         });
 
         it("should give each member after a trailing dot its own kind", () => {
-            expect(apiCompletions("Save.", "2.37.0")).to.have.deep.members([
+            expect(
+                completionsAt("<<= Save.|", "2.37.0", emptyProject),
+            ).to.have.deep.members([
                 ["Save.Type", CompletionItemKind.Property],
                 ["Save.base64", CompletionItemKind.Module],
                 ["Save.browser", CompletionItemKind.Module],
@@ -1751,9 +1216,9 @@ describe("SugarCube Completions", () => {
             ],
         ] as const) {
             it(`should suggest ${label} as a ${kindName}`, () => {
-                expect(apiCompletions(text, version)).to.eql([
-                    [label, CompletionItemKind[kindName]],
-                ]);
+                expect(
+                    completionsAt(`<<= ${text}|`, version, emptyProject),
+                ).to.eql([[label, CompletionItemKind[kindName]]]);
             });
         }
 
@@ -1771,8 +1236,11 @@ describe("SugarCube Completions", () => {
             ["SugarCube.Save.br", "SugarCube.Save.browser", "2.36.0", "2.37.0"],
         ]) {
             it(`should suggest ${label} as of ${since} but not at ${before}`, () => {
-                expect(apiCompletionLabels(text, before)).to.be.undefined;
-                expect(apiCompletionLabels(text, since)).to.eql([label]);
+                expect(completionLabelsAt(`<<= ${text}|`, before, emptyProject))
+                    .to.be.undefined;
+                expect(
+                    completionLabelsAt(`<<= ${text}|`, since, emptyProject),
+                ).to.eql([label]);
             });
         }
 
@@ -1811,32 +1279,32 @@ describe("SugarCube Completions", () => {
             ["`${Sa", "2.37.3", ["Save"]],
         ] as const) {
             it(`should suggest ${labels?.join(", ") ?? "nothing"} for ${text} at ${version ?? "no format version"}`, () => {
-                const results = apiCompletionLabels(text, version);
+                const results = completionLabelsAt(
+                    `<<= ${text}|`,
+                    version,
+                    emptyProject,
+                );
                 if (labels === undefined) expect(results).to.be.undefined;
                 else expect(results).to.have.members(labels);
             });
         }
 
         it("should replace the whole path, prefix included, after window.SugarCube.", () => {
-            const doc = buildDocument({
-                content: ":: Passage\n<<= window.SugarCube.Sa\n",
-            });
-            const parser = uut.getSugarCubeParser("2.37.3");
-
-            const results = parser?.generateCompletions(
-                doc,
-                Position.create(1, 23),
-                [],
-                new Index(),
-            );
-
-            expect(results?.itemDefaults?.editRange).to.eql(
-                Range.create(1, 4, 1, 23),
-            );
+            expect(
+                editRangeAt(
+                    "<<= window.SugarCube.Sa|\n",
+                    "2.37.3",
+                    emptyProject,
+                ),
+            ).to.eql(Range.create(1, 4, 1, 23));
         });
 
         it("should suggest each exported top-level name after SugarCube.", () => {
-            const results = apiCompletionLabels("SugarCube.", "2.37.3");
+            const results = completionLabelsAt(
+                "<<= SugarCube.|",
+                "2.37.3",
+                emptyProject,
+            );
 
             expect(results).to.include.members([
                 "SugarCube.Config",
