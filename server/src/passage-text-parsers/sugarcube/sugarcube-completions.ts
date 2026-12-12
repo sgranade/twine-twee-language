@@ -23,11 +23,9 @@ import {
     reservedAudioGroups,
 } from "./sugarcube-audio";
 import {
-    apiIntroducedIn,
     apiKinds,
+    completableApis,
     deprecatedApis,
-    memberlessApiObjectIntroducedIn,
-    scriptOnlyApiIntroducedIn,
     storyDataObjects,
     SugarCubeApiKind,
     sugarCubeExports,
@@ -570,26 +568,21 @@ function generateApiCompletions(
     const isExportedOrUnprefixed = (path: string) =>
         prefix === "" || sugarCubeExports.has(path.split(".")[0]);
 
-    // Get a list of available APIs that start with text. An object w/members
-    // comes from its members' paths, so it's offered only if one of them is.
+    // Get a list of available APIs that start with text.
     const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
-    for (const [path, availabilityVersion] of [
-        ...apiIntroducedIn,
-        ...memberlessApiObjectIntroducedIn,
-        ...(inScript ? scriptOnlyApiIntroducedIn : []),
-    ]) {
+    for (const [path, { since, scriptOnly }] of completableApis) {
+        if (scriptOnly && !inScript) continue;
         // Cutting a script-only path back to its first segment leaves a host
         // object (`JSON`), which SugarCube doesn't provide, so offer only
         // the whole path
         const isCutBackHostObject =
-            scriptOnlyApiIntroducedIn.has(path) &&
-            path.indexOf(".", pathText.length) !== -1;
+            scriptOnly && path.indexOf(".", pathText.length) !== -1;
         if (
             path.startsWith(pathText) &&
             !isCutBackHostObject &&
             isExportedOrUnprefixed(path) &&
             (formatVersion === undefined ||
-                isVersionAtLeast(formatVersion, availabilityVersion))
+                isVersionAtLeast(formatVersion, since))
         ) {
             // Make sure it's not deprecated
             const deprecatedSince = deprecatedApis.get(path)?.since;
@@ -604,12 +597,7 @@ function generateApiCompletions(
             }
         }
     }
-    // Add in SugarCube objects
-    for (const o of storyDataObjects) {
-        if (o.startsWith(pathText) && isExportedOrUnprefixed(o))
-            completions.push(o);
-    }
-    // And the global SugarCube exports its APIs on
+    // Add in the global that SugarCube exports its APIs on
     if (prefix === "" && sugarCubeGlobal.startsWith(pathText))
         completions.push(sugarCubeGlobal);
 
