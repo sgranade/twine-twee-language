@@ -1287,7 +1287,6 @@ const audioIdAfterRegex = /^[^\s:()"'<>]*/;
  *
  * @param document Document in which to generate the completions.
  * @param site The position's argument site.
- * @param widget Kind of the innermost widget around the position, if any.
  * @param index Project index.
  * @returns Completions, null if there are none, or undefined if the
  * argument doesn't take an audio ID.
@@ -1295,11 +1294,10 @@ const audioIdAfterRegex = /^[^\s:()"'<>]*/;
 function generateAudioArgumentCompletions(
     document: TextDocument,
     site: ArgumentSite,
-    widget: CompletionContext["widget"],
     index: ProjectIndex,
 ): GeneratedCompletions | null | undefined {
-    // The IDs replace the whole ID at the position. In a bareword, the IDs
-    // come before the variables and APIs.
+    // The IDs replace the whole ID at the position. SugarCube reads a
+    // bareword ID as a string, not TwineScript, so it only gets the IDs.
     const audio =
         site.argumentIndex === 0
             ? audioFirstArgument(site.macro.name)
@@ -1335,30 +1333,14 @@ function generateAudioArgumentCompletions(
                   { label: ":not(", kind: CompletionItemKind.Keyword },
               ]
             : ids(audio.kind);
-    const start = cursor - before.length;
-    const end = cursor + after.length;
-    if (isQuoted) {
-        if (candidates.length === 0) return null;
-        return {
-            candidates,
-            editRange: Range.create(
-                document.positionAt(start),
-                document.positionAt(end),
-            ),
-        };
-    }
-    return withCandidatesFirst(
-        document,
-        start,
-        end,
+    if (candidates.length === 0) return null;
+    return {
         candidates,
-        generateTwineScriptPathCompletions(
-            document,
-            site.in,
-            { path: site.path, widget },
-            index,
+        editRange: Range.create(
+            document.positionAt(cursor - before.length),
+            document.positionAt(cursor + after.length),
         ),
-    );
+    };
 }
 
 /**
@@ -1385,12 +1367,7 @@ function generateArgumentValueCompletions(
         );
         if (imageLink !== null) return imageLink;
     }
-    const audio = generateAudioArgumentCompletions(
-        document,
-        site,
-        widget,
-        index,
-    );
+    const audio = generateAudioArgumentCompletions(document, site, index);
     if (audio !== undefined) return audio;
     if (argumentParameterType(document, site) === "passage") {
         const passages = generatePassageArgumentCompletions(

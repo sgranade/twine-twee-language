@@ -373,6 +373,14 @@ describe("SugarCube Completions", () => {
             ['<<playlist "|', ["pl"]],
             ["<<removeplaylist '|", ["pl"]],
             ['<<removeaudiogroup "|', [":ui"]],
+            // SugarCube reads a bareword ID as a string, not TwineScript, so
+            // it gets only the IDs just like a bareword passage name does
+            ["<<audio B|", audioSelectorLabels],
+            ["<<audio |", audioSelectorLabels],
+            ["<<playlist p|", ["pl"]],
+            // A sigil starts a variable, which SugarCube evaluates
+            ["<<audio $x|", ["$x"]],
+            ["<<playlist $x|", ["$x"]],
             // Not where an ID is defined, or in an action
             ['<<cacheaudio "|', []],
             ['<<audio "bgm" "|', []],
@@ -1117,22 +1125,6 @@ describe("SugarCube Completions", () => {
                 expect(completionLabelsAt(text, version)).to.eql(labels);
             });
         }
-
-        it("should offer audio IDs before variables and APIs in a bareword selector", () => {
-            const items = completionListAt("<<audio B|", "2.37.3").list?.items;
-
-            const sorted = items
-                ?.toSorted((a, b) =>
-                    (a.sortText ?? a.label).localeCompare(
-                        b.sortText ?? b.label,
-                    ),
-                )
-                .map((item) => item.label);
-            expect(
-                sorted?.slice(0, audioSelectorLabels.length),
-            ).to.have.members(audioSelectorLabels);
-            expect(sorted).to.include("Browser");
-        });
 
         it("should sort the closing names after <</, innermost first", () => {
             const items = completionListAt(
