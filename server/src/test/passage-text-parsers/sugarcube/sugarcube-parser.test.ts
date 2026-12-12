@@ -4446,6 +4446,40 @@ describe("SugarCube Parser", () => {
             };
         };
 
+        // Setter macros' assignments are writes, other macros' are reads
+        for (const [passage, kind] of [
+            ["<<set $a = $b.c>>", OSugarCubeSymbolKind.VariableSet],
+            ["<<run $a = $b.c>>", OSugarCubeSymbolKind.VariableSet],
+            ["<<if $a = $b.c>><</if>>", OSugarCubeSymbolKind.Variable],
+            [
+                "<<if 1>><<elseif $a = $b.c>><</if>>",
+                OSugarCubeSymbolKind.Variable,
+            ],
+            [
+                "<<switch $a = $b.c>><<case 1>><</switch>>",
+                OSugarCubeSymbolKind.Variable,
+            ],
+            ["<<print $a = $b.c>>", OSugarCubeSymbolKind.Variable],
+            ["<<= $a = $b.c>>", OSugarCubeSymbolKind.Variable],
+            ["<<- $a = $b.c>>", OSugarCubeSymbolKind.Variable],
+        ] as const) {
+            it(`should parse the arguments of ${passage} as TwineScript`, () => {
+                const { references, tokens, errors } = parse(passage);
+
+                expect(errors).to.be.empty;
+                expect(references.map((r) => [r.contents, r.kind])).to.eql([
+                    ["$a", kind],
+                    ["$b", OSugarCubeSymbolKind.Variable],
+                    ["$b.c", OSugarCubeSymbolKind.Property],
+                ]);
+                expect(
+                    tokens
+                        .filter((t) => t.tokenType === ETokenType.operator)
+                        .map((t) => passage.slice(t.char, t.char + t.length)),
+                ).to.eql(["="]);
+            });
+        }
+
         it("should index and diagnose every statement in a <<set>> macro", () => {
             const { references, errors } = parse(
                 '<<set $a to "x"; $b to Setting.getValue("v")>>',
@@ -5278,33 +5312,6 @@ describe("SugarCube Parser", () => {
             ]);
         });
 
-        it("should capture a passage reference in an area tag's data-passage attribute", () => {
-            const header = ":: Passage\n";
-            const passage =
-                "Some content.\n" +
-                'data-passage example: <area  data-passage="OtherPassage">.\n';
-            const callbacks = new MockCallbacks();
-            const state = buildParsingState({
-                content: header + passage,
-                callbacks: callbacks,
-            });
-            const parser = uut.getSugarCubeParser(undefined);
-
-            parser?.parsePassageText(passage, header.length, state);
-            const result = callbacks.references;
-
-            expect(result).to.eql([
-                {
-                    contents: "OtherPassage",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(2, 43, 2, 55),
-                    ),
-                    kind: TwineSymbolKind.Passage,
-                },
-            ]);
-        });
-
         // The browser lowercases attribute names, so SugarCube honors any case
         for (const [text, contents, kind] of [
             ['<a DATA-PASSAGE="Next">go</a>', "Next", TwineSymbolKind.Passage],
@@ -5315,30 +5322,57 @@ describe("SugarCube Parser", () => {
             ],
         ] as const) {
             it(`should capture a reference to ${contents} in ${JSON.stringify(text)}`, () => {
+            const header = ":: Passage\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                    content: header + text,
+                callbacks: callbacks,
+            });
+            const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(text, header.length, state);
+            const result = callbacks.references;
+
+                const at = text.indexOf(contents);
+            expect(result).to.eql([
+                {
+                        contents: contents,
+                    location: Location.create(
+                        "fake-uri",
+                            Range.create(1, at, 1, at + contents.length),
+                    ),
+                        kind: kind,
+                },
+            ]);
+        });
+        }
+
+        it("should capture a passage reference in an area tag's data-passage attribute", () => {
                 const header = ":: Passage\n";
+            const passage =
+                "Some content.\n" +
+                'data-passage example: <area  data-passage="OtherPassage">.\n';
                 const callbacks = new MockCallbacks();
                 const state = buildParsingState({
-                    content: header + text,
+                content: header + passage,
                     callbacks: callbacks,
                 });
                 const parser = uut.getSugarCubeParser(undefined);
 
-                parser?.parsePassageText(text, header.length, state);
+            parser?.parsePassageText(passage, header.length, state);
                 const result = callbacks.references;
 
-                const at = text.indexOf(contents);
                 expect(result).to.eql([
                     {
-                        contents: contents,
+                    contents: "OtherPassage",
                         location: Location.create(
                             "fake-uri",
-                            Range.create(1, at, 1, at + contents.length),
+                        Range.create(2, 43, 2, 55),
                         ),
-                        kind: kind,
+                    kind: TwineSymbolKind.Passage,
                     },
                 ]);
             });
-        }
 
         it("should capture a passage reference in a button tag's data-passage attribute", () => {
             const header = ":: Passage\n";
@@ -7483,6 +7517,41 @@ describe("SugarCube Parser", () => {
                 );
                 expect(result.range).to.eql(Range.create(2, 20, 2, 28));
             });
+
+            // The browser lowercases attribute names, so SugarCube honors any case
+            for (const [text, message, flagged] of [
+                [
+                    '<a DATA-PASSAGE="Next" HREF="x">go</a>',
+                    `Both "data-passage" and "href" attributes aren't allowed`,
+                    "DATA-PASSAGE",
+                ],
+                [
+                    '<a data-passage="Next" @DATA-SETTER="$x to 1">go</a>',
+                    `"data-setter" can't have an evaluation directive`,
+                    "@",
+                ],
+            ] as const) {
+                it(`should error on ${JSON.stringify(flagged)} in ${JSON.stringify(text)}`, () => {
+                    const header = ":: Passage\n";
+                    const callbacks = new MockCallbacks();
+                    const state = buildParsingState({
+                        content: header + text,
+                        callbacks: callbacks,
+                    });
+                    const parser = uut.getSugarCubeParser(undefined);
+
+                    parser?.parsePassageText(text, header.length, state);
+                    const [result] = callbacks.errors;
+
+                    const at = text.indexOf(flagged);
+                    expect(callbacks.errors.length).to.equal(1);
+                    expect(result.severity).to.eql(DiagnosticSeverity.Error);
+                    expect(result.message).to.include(message);
+                    expect(result.range).to.eql(
+                        Range.create(1, at, 1, at + flagged.length),
+                    );
+                });
+            }
         });
     });
 });

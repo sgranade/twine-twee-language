@@ -1096,7 +1096,8 @@ describe("SugarCube Completions", () => {
             [":: S [script]\nJSON.re|", undefined, "2.37.0"],
             [":: S [script]\nJSON.p|", undefined, "2.36.0"],
             [":: S [script]\nJS|", undefined, "2.36.0"],
-            ["<<= JSON.re|", undefined, "2.36.0"], // A passage header
+            ["<<= JSON.re|", undefined, "2.36.0"],
+            // A passage header
             [":: P $x|", undefined],
             // A string or comment in a macro's arguments
             ["<<print 'Sa|", undefined],
