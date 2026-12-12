@@ -104,6 +104,7 @@
                             "function-missing-first-argument",
                             "function-not-available",
                             "function-will-ignore-first-argument",
+                            "hidden-macro",
                             "ignored-text",
                             "incorrect-completions",
                             "incorrect-javascript",

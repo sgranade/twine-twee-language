@@ -235,6 +235,10 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
         message: "Expected no arguments",
         severity: DiagnosticSeverity.Warning,
     },
+    [DiagnosticCodes.SugarCubeHiddenMacro]: {
+        message: "SugarCube won't run this macro",
+        severity: DiagnosticSeverity.Warning,
+    },
     [DiagnosticCodes.SugarCubeIncorrectRangeSyntax]: {
         message: "Range format syntax is `[[index,] value] range collection`",
     },

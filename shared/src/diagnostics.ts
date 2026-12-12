@@ -59,6 +59,7 @@ export const DiagnosticCodes = {
     SugarCubeEndmacroDeprecated: "endmacro-deprecated",
     SugarCubeExpectedArguments: "expected-arguments",
     SugarCubeExpectedNoArguments: "expected-no-arguments",
+    SugarCubeHiddenMacro: "hidden-macro",
     SugarCubeIncorrectRangeSyntax: "incorrect-range-syntax",
     SugarCubeIncorrectTwineLink: "incorrect-twine-link",
     SugarCubeInvalidMacroArguments: "invalid-macro-arguments",

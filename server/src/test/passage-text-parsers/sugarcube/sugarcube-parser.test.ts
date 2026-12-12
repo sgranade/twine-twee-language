@@ -5258,14 +5258,26 @@ describe("SugarCube Parser", () => {
 
         // A container's body ends at its closing tag in the raw text, so
         // unparsed text cut off by a closing tag is plain text. Each row is
-        // [passage, diagnostics as "message@char", references as
+        // [passage, diagnostics as "message@char+length", references as
         // "name@char", macro and comment tokens as "kind@char+length",
         // and optional CSS documents as "text@char"].
+        const hiddenInHtml =
+            'SugarCube won\'t run a macro inside an HTML tag. To set an attribute from TwineScript, use an attribute directive, like `@title="$x"`.';
+        const hiddenInLink =
+            "SugarCube won't run a macro inside link markup. Link text is evaluated as TwineScript, not markup. To build a link with macros, use `<<link>>`.";
+        const hiddenInSvg =
+            "SugarCube won't run a macro inside an `<svg>` element.";
+        const hiddenInUrl =
+            "SugarCube won't run a macro here because it's part of the URL before it.";
+        const hiddenInVariable =
+            "SugarCube won't run a macro here because it's part of the naked variable before it.";
+        const hiddenInStyle =
+            "SugarCube won't run a macro here because it's part of the `@@` style before it.";
         for (const [passage, diagnostics, references, tokens, css = []] of [
             [
                 "<<script>>/* <</script>> */<<set $x to 1>>",
                 // SugarCube runs `/* ` as the script body
-                ["Unterminated comment@11"],
+                ["Unterminated comment@11+1"],
                 ["script@2", "set@29", "$x@33"],
                 ["fn@2+6", "fn@15+7", "fn@29+3"],
             ],
@@ -5283,13 +5295,13 @@ describe("SugarCube Parser", () => {
             ],
             [
                 '<<script>>s = "<<script>>";<</script>>',
-                ["Closing macro <</script>> not found@0"],
+                ["Closing macro <</script>> not found@0+10"],
                 ["script@2"],
                 ["fn@2+6"],
             ],
             [
                 "<<if true>>/* <</if>> */<</if>>",
-                ["Opening macro <<if>> not found@24"],
+                ["Opening macro <<if>> not found@24+7"],
                 ["if@2"],
                 ["fn@2+2", "fn@16+3", "fn@26+3"],
             ],
@@ -5307,7 +5319,7 @@ describe("SugarCube Parser", () => {
             ],
             [
                 "<<if true>>/* <<if false>> */<</if>>",
-                ["Closing macro <</if>> not found@0"],
+                ["Closing macro <</if>> not found@0+11"],
                 ["if@2"],
                 ["fn@2+2", "comment@11+18"],
             ],
@@ -5375,7 +5387,7 @@ describe("SugarCube Parser", () => {
             [
                 '<<foo "a\n>><<set $y to 1>>">>',
                 [
-                    "Unable to parse macro argument: unterminated double quoted string@6",
+                    "Unable to parse macro argument: unterminated double quoted string@6+3",
                 ],
                 ["foo@2"],
                 ["fn@2+3"],
@@ -5383,14 +5395,14 @@ describe("SugarCube Parser", () => {
             [
                 "<<foo 'a\n>><<set $y to 1>>'>>",
                 [
-                    "Unable to parse macro argument: unterminated single quoted string@6",
+                    "Unable to parse macro argument: unterminated single quoted string@6+3",
                 ],
                 ["foo@2"],
                 ["fn@2+3"],
             ],
             [
                 '<<set $x to "a\nb">> <<set $y to 1>>',
-                ["Unterminated string constant@12"],
+                ["Unterminated string constant@12+3"],
                 ["set@2", "$x@6", "set@7", "$y@11"],
                 ["fn@2+3", "fn@7+3"],
             ],
@@ -5412,7 +5424,7 @@ describe("SugarCube Parser", () => {
                 ["fn@2+2", "fn@13+3", "fn@31+3"],
             ],
             ["/* <<set $a to 1>> */", [], [], ["comment@0+21"]],
-            // Markup that starts before an opener takes it, as in SugarCube
+            // Markup that starts before an opener takes it
             [
                 "[[a/*b|P]] text <<set $w to 1>> */",
                 [],
@@ -5465,19 +5477,24 @@ describe("SugarCube Parser", () => {
             // A failed link takes only its opener
             [
                 "[[a/* <<set $w to 1>> */",
-                ["unterminated link markup@2"],
+                ["unterminated link markup@2+22"],
                 [],
                 ["comment@3+21"],
             ],
             // Markup that starts before a macro tag takes it
-            ['<a title="<<print $x>>">y</a>', [], [], []],
-            ["http://site/<<print $x>>", [], [], []],
+            [
+                '<a title="<<print $x>>">y</a>',
+                [`${hiddenInHtml}@10+12`],
+                [],
+                [],
+            ],
+            ["http://site/<<print $x>>", [`${hiddenInUrl}@12+12`], [], []],
             // The setter has the macro, so it's a syntax error too
             [
                 "[[a|P][$x to <<a>>]]",
                 [
-                    "Macros aren't evaluated inside link setters@13",
-                    "Incomplete expression after the operator '='@10",
+                    "Macros aren't evaluated inside link setters@13+5",
+                    "Incomplete expression after the operator '='@10+2",
                 ],
                 ["P@4", "$x@7"],
                 [],
@@ -5498,7 +5515,7 @@ describe("SugarCube Parser", () => {
             // Unparsed text comes before an HTML tag at the same start
             ["<html><<set $v to 1>></html>", [], [], []],
             // An SVG block hides what's inside it
-            ["<svg><<set $w to 1>></svg>", [], [], []],
+            ["<svg><<set $w to 1>></svg>", [`${hiddenInSvg}@5+15`], [], []],
             ["<svg>[[P]] $v</svg>", [], [], []],
             ["<svg>/* x */</svg>", [], [], []],
             [
@@ -5507,8 +5524,13 @@ describe("SugarCube Parser", () => {
                 ["set@17", "$w@21"],
                 ["fn@17+3"],
             ],
-            ["<svg><svg></svg><<set $w to 1>></svg>", [], [], []],
-            ["<svg><<set $w to 1>></svg\n>", [], [], []],
+            [
+                "<svg><svg></svg><<set $w to 1>></svg>",
+                [`${hiddenInSvg}@16+15`],
+                [],
+                [],
+            ],
+            ["<svg><<set $w to 1>></svg\n>", [`${hiddenInSvg}@5+15`], [], []],
             // Only an <a> or <image> with a data-passage attribute keeps
             // its special attributes and attribute directives
             [
@@ -5538,22 +5560,98 @@ describe("SugarCube Parser", () => {
             // Same-name tags in claimed markup or an SVG block nest
             [
                 "<<if true>>[[<<if x>>]] A <</if>> B <</if>>",
-                [],
+                [`${hiddenInLink}@13+8`],
                 ["if@2", "<      >@13"],
                 ["fn@2+2", "fn@38+3"],
             ],
             [
                 "<<if true>><svg><<if x>></svg> A <</if>> B <</if>>",
-                [],
+                [`${hiddenInSvg}@16+8`],
                 ["if@2"],
                 ["fn@2+2", "fn@45+3"],
             ],
             [
                 "<<if true>>[[<<if x>> A <</if>> B <</if>>",
-                ["unterminated link markup@13"],
+                [`${hiddenInLink}@13+8`, "unterminated link markup@13+28"],
                 ["if@2"],
                 ["fn@2+2", "fn@36+3"],
             ],
+            // Markup SugarCube matches before a macro tag, or an SVG
+            // block, hides it
+            [
+                '<a title="<<print $x>> <<print $y>>">y</a>',
+                [`${hiddenInHtml}@10+12`, `${hiddenInHtml}@23+12`],
+                [],
+                [],
+            ],
+            ['<svg title="<<print $x>>">', [`${hiddenInHtml}@12+12`], [], []],
+            ["[[<<print $x>>|P]]", [`${hiddenInLink}@2+12`], ["P@15"], []],
+            ["[img[<<print $x>>]]", [`${hiddenInLink}@5+12`], [], []],
+            // A rejected link's opener claims the tag's first `<`
+            [
+                "[[<<print $x>>",
+                [`${hiddenInLink}@2+12`, "unterminated link markup@2+12"],
+                [],
+                [],
+            ],
+            ['$x["<<print 1>>"]', [`${hiddenInVariable}@4+11`], ["$x@0"], []],
+            ["@@color(<<print 1>>):x@@", [`${hiddenInStyle}@8+11`], [], []],
+            [
+                "<svg><text><<print $x>></text></svg>",
+                [`${hiddenInSvg}@11+12`],
+                [],
+                [],
+            ],
+            // A tag inside a hidden one doesn't count separately
+            [
+                "<a title=\"<<print '<<print 1>>'>>\">y</a>",
+                [`${hiddenInHtml}@10+23`],
+                [],
+                [],
+            ],
+            // The setter warning covers it
+            [
+                "[[a|P][$x to <<print 1>>]]",
+                [
+                    "Macros aren't evaluated inside link setters@13+11",
+                    "Incomplete expression after the operator '='@10+2",
+                ],
+                ["P@4", "$x@7"],
+                [],
+            ],
+            // Unknown macros, broken tags and tags that run into a
+            // macro SugarCube runs aren't hidden
+            ['<a title="<<notamacro>>">y</a>', [], [], []],
+            ['<a title="<<print $x">y</a>', [], [], []],
+            [
+                '<a title="<<print $x">y</a> <<print $y>>',
+                [],
+                ["print@30", "$y@36"],
+                ["fn@30+5"],
+            ],
+            [
+                "[[<<print $x|P]] <<print $y>>",
+                [],
+                ["print@19", "$y@25", "P@13"],
+                ["fn@19+5"],
+            ],
+            [
+                "[[<<print $x> <<print $y>>",
+                ["unterminated link markup@2+24"],
+                ["print@16", "$y@22"],
+                ["fn@16+5"],
+            ],
+            // The second tag is in an HTML tag inside the hidden one
+            [
+                "[[<<print $x <<print $y>>",
+                [`${hiddenInLink}@2+23`, "unterminated link markup@2+23"],
+                [],
+                [],
+            ],
+            // Unparsed text doesn't hide macros
+            ["/* <<print $x>> */", [], [], ["comment@0+18"]],
+            ["<html><<print $x>></html>", [], [], []],
+            ["<<print $x>>", [], ["print@2", "$x@8"], ["fn@2+5"]],
         ] as [string, string[], string[], string[], string[]?][]) {
             it(`should find body boundaries in the raw text of ${JSON.stringify(passage)}`, () => {
                 const header = ":: Passage\n";
@@ -5572,7 +5670,8 @@ describe("SugarCube Parser", () => {
 
                 expect({
                     diagnostics: callbacks.errors.map(
-                        (e) => `${e.message}@${e.range.start.character}`,
+                        (e) =>
+                            `${e.message}@${e.range.start.character}+${state.textDocument.offsetAt(e.range.end) - state.textDocument.offsetAt(e.range.start)}`,
                     ),
                     references: callbacks.references.map(
                         (r) =>
@@ -7206,6 +7305,24 @@ describe("SugarCube Parser", () => {
                 );
                 expect(result.range).to.eql(Range.create(1, 21, 1, 30));
                 expect(syntaxError.message).to.equal("Unexpected token '<'");
+            });
+
+            it("should warn on a hidden macro with the hidden-macro code", () => {
+                const header = ":: Passage\n";
+                const passage = '<a title="<<print $x>>">y</a>';
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                const parser = uut.getSugarCubeParser("2.37.3");
+
+                parser?.parsePassageText(passage, header.length, state);
+                const [result] = callbacks.errors;
+
+                expect(callbacks.errors.length).to.equal(1);
+                expect(result.code).to.equal("hidden-macro");
+                expect(result.severity).to.eql(DiagnosticSeverity.Warning);
             });
 
             it("should error on a closing macro that isn't a container", () => {

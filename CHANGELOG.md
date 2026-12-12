@@ -32,6 +32,7 @@ Four big changes:
 - SugarCube: Story variables and properties in script passages and `<<script>>` macros are now properly indexed, including `State.variables.var` and `state.temporary.temp` variables.
 - SugarCube: Warns if a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
 - SugarCube: Warns on use of deprecated API methods, property reads, task objects (like `prerender`), and `Config` settings.
+- SugarCube: Warns on a macro that'll be output as plain text instead of actually run because it's inside markup, like `<a title="<<print $x>>">` or `[[<<print $x>>|P]]` or an `<svg>` element.
 - SugarCube: Special story variables `_args` and `_contents` now produce warnings if used outside of `<<widget>>` macros.
 - SugarCube: Reports if you use API functions or object methods that don't yet exist in your version of SugarCube.
 - SugarCube: Macros inside link setters (such as `[[passage][<<set $var to 1>>]]`) now generate a warning about them not being evaluated.

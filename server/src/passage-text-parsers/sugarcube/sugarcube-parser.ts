@@ -38,7 +38,11 @@ import {
     isAudioId,
     trimAudioId,
 } from "./sugarcube-audio";
-import { MacroWalk, scriptMacroLanguage } from "./sugarcube-macro-walk";
+import {
+    ClaimedMarkup,
+    MacroWalk,
+    scriptMacroLanguage,
+} from "./sugarcube-macro-walk";
 import { createSugarCubeScriptExtractor } from "./sugarcube-script-symbols";
 import {
     findSpecialPassage,
@@ -377,6 +381,35 @@ const macroInASetterRegex = new RegExp(
     `(\\[\\[[^\\]]*\\]\\[.*?)((?:(?:${SC2Patterns.fullMacro}).*?)+)\\]`,
     "gm",
 );
+
+/**
+ * The warning message for a macro that claimed markup or an SVG block hides.
+ *
+ * @param markup The claimed markup or SVG block.
+ * @returns The message.
+ */
+function hiddenMacroMessage(markup: ClaimedMarkup): string {
+    const partOf = (what: string) =>
+        `SugarCube won't run a macro here because it's part of the ${what} before it.`;
+    switch (markup.svgBlock !== undefined ? "svg-block" : markup.kind) {
+        case "svg-block":
+            return "SugarCube won't run a macro inside an `<svg>` element.";
+        case "html":
+        case "svg":
+            return 'SugarCube won\'t run a macro inside an HTML tag. To set an attribute from TwineScript, use an attribute directive, like `@title="$x"`.';
+        case "link":
+        case "image":
+            return "SugarCube won't run a macro inside link markup. Link text is evaluated as TwineScript, not markup. To build a link with macros, use `<<link>>`.";
+        case "url":
+            return partOf("URL");
+        case "variable":
+            return partOf("naked variable");
+        case "style":
+            return partOf("`@@` style");
+        case "italics":
+            return partOf("`//` italics");
+    }
+}
 
 /**
  * Tokenize a receiver as the target of an opaque assignment.
@@ -1310,12 +1343,31 @@ function parseAndRemoveMacros(
     }
 
     // Warn on any macro that's inside of the setter portion of a link
+    const setterMacros: { at: number; end: number }[] = [];
     for (const m of erasedText.matchAll(macroInASetterRegex)) {
+        const at = m.index + m[1].length;
+        setterMacros.push({ at, end: at + m[2].length });
         logDiagnosticFor(
             DiagnosticCodes.SugarCubeLinkSetterIgnoresMacros,
             m[2],
-            m.index + m[1].length + textIndex,
+            at + textIndex,
             state,
+        );
+    }
+
+    // Warn on macros that markup or an SVG block hides, unless the setter
+    // warning already covers them
+    for (const { match, markup } of walk.hiddenMacros()) {
+        if (
+            setterMacros.some((s) => s.at <= match.index && match.index < s.end)
+        )
+            continue;
+        logDiagnosticFor(
+            DiagnosticCodes.SugarCubeHiddenMacro,
+            match[0],
+            match.index + textIndex,
+            state,
+            hiddenMacroMessage(markup),
         );
     }
 
