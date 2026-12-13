@@ -40,12 +40,7 @@ import {
 } from "./project-index";
 import { ETokenType, TokenModifier, TokenType } from "./semantic-tokens";
 import { Label, DiagnosticFix, Token, TwineDiagnostic } from "./types";
-import {
-    nextLineIndex,
-    pairwise,
-    removeAndCountPadding,
-    skipSpaces,
-} from "./utilities";
+import { nextLineIndex, pairwise, skipSpaces } from "./utilities";
 
 //#region UtilityFunctions
 
@@ -272,64 +267,129 @@ export interface TwineLink {
 }
 
 /**
+ * The sections of a Twine link's text before their spaces are trimmed.
+ */
+interface LinkSections {
+    /**
+     * Start and end in the link's text of the target.
+     */
+    target: [number, number];
+    /**
+     * The divider and display text, if the link has a divider.
+     */
+    displaySection?: {
+        /**
+         * The divider (`|`, `->`, or `<-`) w/its index in the link's
+         * text rather than the document.
+         */
+        divider: Token;
+        /**
+         * Start and end in the link's text of the display text.
+         */
+        display: [number, number];
+    };
+}
+
+/**
+ * Split a Twine link's text into its target and display text.
+ *
+ * Any `|` divides the link first, then `->`, then `<-`.
+ *
+ * @param linkText Text containing the link's internals without the [[ ]]
+ * @returns The link's sections.
+ */
+function splitLink(linkText: string): LinkSections {
+    for (const divider of ["|", "->", "<-"]) {
+        const at = linkText.indexOf(divider);
+        if (at === -1) continue;
+        const before: [number, number] = [0, at];
+        const after: [number, number] = [at + divider.length, linkText.length];
+        // [[target<-display]] puts the target first
+        const [target, display] =
+            divider === "<-" ? [before, after] : [after, before];
+        return {
+            target,
+            displaySection: { divider: Token.create(divider, at), display },
+        };
+    }
+    // [[target]] format
+    return { target: [0, linkText.length] };
+}
+
+/**
  * Parse the internal text of a Twine link.
  *
  * @param linkText Text containing the link's internals without the [[ ]]
  * @param linkIndex Index in the document where the link text begins (zero-based).
  */
 function parseLink(linkText: string, linkIndex: number): TwineLink {
-    let display = linkText; // The section that will be displayed
-    let displayIndex = 0; // Relative to the start of linkText
-    let target = display;
-    let targetIndex = displayIndex;
-    let dividerIndex: number;
-    let divider = "";
-
-    // [[display|target]] format
-    dividerIndex = display.indexOf("|");
-    if (dividerIndex !== -1) {
-        display = target.substring(0, dividerIndex);
-        targetIndex = dividerIndex + 1;
-        target = target.substring(targetIndex);
-        divider = "|";
-    } else {
-        // [[display->target]] format
-        dividerIndex = display.indexOf("->");
-
-        if (dividerIndex !== -1) {
-            display = target.substring(0, dividerIndex);
-            targetIndex = dividerIndex + 2;
-            target = target.substring(targetIndex);
-            divider = "->";
-        } else {
-            // [[target<-display]] format
-            dividerIndex = display.indexOf("<-");
-
-            if (dividerIndex !== -1) {
-                target = display.substring(0, dividerIndex);
-                displayIndex = dividerIndex + 2;
-                display = display.substring(displayIndex);
-                divider = "<-";
-            }
-            // Otherwise [[target]] format
-        }
-    }
-
-    let indexDelta;
-    [target, targetIndex] = skipSpaces(target, targetIndex);
+    const sections = splitLink(linkText);
+    const [target, targetIndex] = skipSpaces(
+        linkText.slice(...sections.target),
+        sections.target[0],
+    );
     const ret: TwineLink = {
         target: Token.create(target, linkIndex + targetIndex),
     };
-    if (dividerIndex !== -1) {
-        [display, indexDelta] = removeAndCountPadding(display);
-        displayIndex += indexDelta;
+    if (sections.displaySection !== undefined) {
+        const { divider, display } = sections.displaySection;
+        const [displayText, displayIndex] = skipSpaces(
+            linkText.slice(...display),
+            display[0],
+        );
         ret.displaySection = {
-            divider: Token.create(divider, linkIndex + dividerIndex),
-            display: Token.create(display, linkIndex + displayIndex),
+            divider: Token.create(divider.text, linkIndex + divider.at),
+            display: Token.create(displayText, linkIndex + displayIndex),
         };
     }
 
     return ret;
+}
+
+// A Twine link, which ends on its line
+const twineLinkRegex = /\[\[(.*?)\]\]/g;
+// The rest of a Twine link's text after a position in it
+const twineLinkRestRegex = /^.*?(?=\]\]|$)/m;
+
+/**
+ * Find the target of the Twine link a position is in.
+ *
+ * @param text Document text.
+ * @param offset Offset of the position in the document.
+ * @param linkSetterStart Where a setter starts in a link's text, for a
+ * story format with setters (see `StoryFormatParser.linkSetterStart`).
+ * @returns Start and end offsets of the link's target, spaces and all, or
+ * undefined if the position isn't in a link's target.
+ */
+export function twineLinkTargetAt(
+    text: string,
+    offset: number,
+    linkSetterStart?: StoryFormatParser["linkSetterStart"],
+): { start: number; end: number } | undefined {
+    // The link up to the position is parsed as if it closed there, so a link
+    // that closes before the position doesn't hold it. The link's text then
+    // runs to its `]]` or the end of the line.
+    const lineStart = text.lastIndexOf("\n", offset - 1) + 1;
+    const before = text.slice(lineStart, offset);
+    const open = [...(before + "]]").matchAll(twineLinkRegex)].find(
+        (m) => m.index + m[0].length === before.length + 2,
+    );
+    if (open === undefined) return undefined;
+
+    const linkStart = lineStart + open.index + 2;
+    const at = offset - linkStart;
+    let linkText =
+        text.slice(linkStart, offset) +
+        (twineLinkRestRegex.exec(text.slice(offset))?.[0] ?? "");
+    const setter = linkSetterStart?.(linkText);
+    if (setter !== undefined) {
+        if (setter < at) return undefined;
+        linkText = linkText.slice(0, setter);
+    }
+
+    const [start, end] = splitLink(linkText).target;
+    if (at < start || at > end) return undefined;
+    return { start: linkStart + start, end: linkStart + end };
 }
 
 /**
@@ -354,7 +414,7 @@ export function findAndParseLinks(
     state: ParsingState,
     storyFormatParsingState: StoryFormatParsingState,
 ): string {
-    for (const m of subsection.matchAll(/\[\[(.*?)\]\]/g)) {
+    for (const m of subsection.matchAll(twineLinkRegex)) {
         // Get rid of the link from the subsection text so it doesn't get re-parsed when we look for other content
         subsection =
             subsection.slice(0, m.index) +

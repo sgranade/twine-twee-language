@@ -665,6 +665,37 @@ function linkSetterStartAt(erased: string, at: number): number | undefined {
     return held.lineStart + held.line.lastIndexOf("][", setter.at) + 2;
 }
 
+// A `][` that may open a link's setter
+const innerMetaRegex = /\]\[/g;
+
+/**
+ * Find where a setter starts in a Twine link's text.
+ *
+ * SugarCube's markup lexer ends a link's target at the first `][` outside
+ * brackets, whatever follows it, so each `][` is tried in turn as the
+ * opening of an empty setter.
+ *
+ * @param linkText Text of the link between its `[[` and its `]]` or the
+ * end of its line.
+ * @returns Index in the link's text of the setter's `][`, or undefined if
+ * the link has no setter.
+ */
+export function linkSetterStart(linkText: string): number | undefined {
+    const open = "[[";
+    for (const m of linkText.matchAll(innerMetaRegex)) {
+        const markup = parseSquareBracketedMarkup(
+            `${open}${linkText.slice(0, m.index)}][]]`,
+            0,
+        );
+        if (
+            markup.error === undefined &&
+            markup.innerMeta?.at === open.length + m.index
+        )
+            return m.index;
+    }
+    return undefined;
+}
+
 /**
  * Find the square bracket markup (a link or an image) a position is in.
  *

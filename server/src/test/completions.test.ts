@@ -249,16 +249,26 @@ function storyDataCompletionsAt(
  *
  * @param before Text before the cursor.
  * @param after Text after the cursor.
- * @param options Whether the client supports completion list item defaults.
+ * @param options Whether the client supports completion list item defaults and
+ * whether the story format is SugarCube.
  * @returns The completions.
  */
 function linkCompletionsAt(
     before: string,
     after = "",
-    { itemDefaults = true } = {},
+    { itemDefaults = true, sugarCube = false } = {},
 ) {
     const doc = buildDocument({ uri: "fake-uri", content: before + after });
     const index = new Index();
+    if (sugarCube) {
+        index.setStoryData(
+            {
+                ifid: "mock-ifid",
+                storyFormat: { format: "SugarCube", formatVersion: "2.37.3" },
+            },
+            "fake-uri",
+        );
+    }
     index.setPassages("fake-uri", [buildPassage({ label: "Testy" })]);
     return uut.generateCompletions(
         doc,
@@ -554,10 +564,11 @@ describe("Completions", () => {
             });
         });
 
+        const sugarCube = { sugarCube: true };
         // The text before and after the cursor (^ in the test names, since
-        // link text holds |) and the range the passage name replaces, or
-        // null for no passage names.
-        for (const [before, after, range] of [
+        // link text holds |), the range the passage name replaces (or null
+        // for no passage names), and the project's options.
+        for (const [before, after, range, options] of [
             // The passage part of a link runs to its end or its ]]
             [" [[ ", "", Range.create(0, 3, 0, 4)],
             [" [[ t", "oupe", Range.create(0, 3, 0, 9)],
@@ -589,15 +600,37 @@ describe("Completions", () => {
                 "passage ]] not here",
                 Range.create(0, 12, 0, 27),
             ],
-            // A setter's ][ ends the passage and the setter isn't a passage
+            // In SugarCube, a setter's ][ ends the passage, and the setter
+            // isn't a passage
             [
                 " [[ toupe | replace",
                 " this ][$x to 1]]",
                 Range.create(0, 11, 0, 25),
+                sugarCube,
             ],
-            [" [[ go | Testy ][ Te", "[$x]]", null],
-            [" [[ go -> Testy ][ Te", "[$x]]", null],
-            [" [[ go | Testy]", "[$x]]", null],
+            [" [[ go | Testy ][ Te", "[$x]]", null, sugarCube],
+            [" [[ go -> Testy ][ Te", "[$x]]", null, sugarCube],
+            [" [[ go | Testy]", "[$x]]", null, sugarCube],
+            [" [[ go | Testy ][$arr[", "", null, sugarCube],
+            // A setter that holds ]], or a second ][, still ends the passage
+            [
+                " [[ go | Te",
+                'st][$x to "]]"]]',
+                Range.create(0, 8, 0, 13),
+                sugarCube,
+            ],
+            [" [[ Te", "st][a][b]]", Range.create(0, 3, 0, 8), sugarCube],
+            // Other formats have no setters
+            [" [[ go | Te", "sty ][x]]", Range.create(0, 8, 0, 18)],
+            // A link that closes before the position doesn't hold it
+            [" [[a]] b", "", null],
+            [" [[a | b]] c", "", null],
+            // A `|` wins over an earlier `->`, as in the parser
+            [" [[ a -> b | c", "]]", Range.create(0, 12, 0, 14)],
+            [" [[a | b", " <- c]]", Range.create(0, 6, 0, 13)],
+            [" [[a | b", " -> c]]", Range.create(0, 6, 0, 13)],
+            // A link's text runs from the line's first open [[
+            [" [[x [[b", "", Range.create(0, 3, 0, 8)],
             // [[target<-display]]: a `|` or `->` anywhere in the link wins
             // over `<-`
             [" [[ Testy <- di", "]]", null],
@@ -606,10 +639,15 @@ describe("Completions", () => {
             [" [[ a", " <- b | c]]", null],
             [" [[ a", " <- b -> c]]", null],
         ] as const) {
-            it(`should ${range === null ? "not suggest a passage" : "suggest a passage"} at ${JSON.stringify(before + "^" + after)}`, async () => {
-                const results = await linkCompletionsAt(before, after);
+            it(`should ${range === null ? "not suggest a passage" : "suggest a passage"} at ${JSON.stringify(before + "^" + after)}${options === sugarCube ? " in SugarCube" : ""}`, async () => {
+                const results = await linkCompletionsAt(before, after, options);
 
-                if (range === null) {
+                if (range === null && options === sugarCube) {
+                    // SugarCube may complete the setter's TwineScript
+                    expect(
+                        results?.items.map((i) => i.label) ?? [],
+                    ).not.to.include("Testy");
+                } else if (range === null) {
                     expect(results).to.be.null;
                 } else {
                     expect(results?.items.map((i) => i.label)).to.eql([

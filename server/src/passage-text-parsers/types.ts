@@ -147,6 +147,16 @@ export interface StoryFormatParser {
      */
     linkTargetIsCode?(text: string): boolean;
     /**
+     * For formats whose links can take a setter after the target
+     * (`[[target][setter]]`), where does that setter start in a link's text.
+     *
+     * @param linkText Text of the link between its `[[` and its `]]` or the
+     * end of its line.
+     * @returns Index in the link's text where the setter's opening (`][`)
+     * starts, or undefined if the link has no setter.
+     */
+    linkSetterStart?(linkText: string): number | undefined;
+    /**
      * Generate diagnostics.
      *
      * @param document Document to generate diagnostics for.

@@ -18,6 +18,7 @@ import {
     storyDataJSONUri,
     updateEmbeddedDocument,
 } from "./embedded-languages";
+import { twineLinkTargetAt } from "./parser";
 import { getStoryFormatParser } from "./passage-text-parsers";
 import { Passage, ProjectIndex } from "./project-index";
 import { containingRange, positionInRange } from "./utilities";
@@ -281,103 +282,40 @@ function generateTwineLinkCompletions(
     index: ProjectIndex,
 ): CompletionList | undefined {
     const text = document.getText();
-    let i = completionOffset;
-    let linkBeginOffset: number | undefined;
-    let arrowOrPipeOffset: number | undefined;
-    let passedReverseArrow = false;
-    // Find where the link should begin: [[, -> or |
-    for (; i >= 1; i--) {
-        // Don't go further back than the current line
-        if (text[i] === "\n") break;
-
-        // A `][` before or around the position starts a setter, which isn't
-        // a passage name
-        if (text[i - 1] === "]" && text[i] === "[") return undefined;
-
-        // Go until we find a leading [[, but note if we see a -> or | along the way
-        if (text[i - 1] === "[" && text[i] === "[") {
-            linkBeginOffset = i + 1;
-            break;
-        } else if (
-            text[i] === "|" ||
-            (text[i - 1] === "-" && text[i] === ">")
-        ) {
-            arrowOrPipeOffset = i + 1;
-        } else if (text[i - 1] === "<" && text[i] === "-") {
-            passedReverseArrow = true;
-        }
-    }
-    // Without a `|` or `->`, a `<-` before the position puts it in the
-    // display text of a [[target<-display]] link
-    if (passedReverseArrow && arrowOrPipeOffset === undefined) {
+    const target = twineLinkTargetAt(
+        text,
+        completionOffset,
+        parser?.linkSetterStart,
+    );
+    if (target === undefined) return undefined;
+    // The story format completes code in place of a passage name
+    if (
+        parser?.linkTargetIsCode?.(text.slice(target.start, completionOffset))
+    ) {
         return undefined;
     }
-    if (linkBeginOffset !== undefined) {
-        // If we found an arrow or pipe, that's where the link should begin
-        if (arrowOrPipeOffset !== undefined) {
-            linkBeginOffset = arrowOrPipeOffset;
-        }
-        // The story format completes code in place of a passage name
-        if (
-            parser?.linkTargetIsCode?.(
-                text.slice(linkBeginOffset, completionOffset),
-            )
-        ) {
-            return undefined;
-        }
 
-        // Find where the link should end: ]], ][, <-, or the end of the line
-        let linkEndOffset: number | undefined;
-        let suggestAPassage = true;
-        for (i = completionOffset; i < text.length; i++) {
-            // Don't go further forward than the current line,
-            // the pipe character, or a ->
-            if (text[i] === "\r" || text[i] === "\n") break;
-            if (text[i] === "|" || (text[i] === "-" && text[i + 1] === ">")) {
-                suggestAPassage = false;
-                break;
-            }
-
-            // A `<-` ends the passage name, but a `|` or `->` after it
-            // still wins, as in `parseLink`
-            if (text[i] === "<" && text[i + 1] === "-") {
-                linkEndOffset ??= i;
-            } else if (text[i] === "]" && /[\][]/.test(text[i + 1] ?? "")) {
-                linkEndOffset ??= i;
-                break;
-            }
-        }
-
-        // If we didn't have a pipe or -> to the right, suggest passage names
-        if (suggestAPassage) {
-            if (linkEndOffset === undefined) {
-                linkEndOffset = i;
-            }
-            const replacementRange = Range.create(
-                document.positionAt(linkBeginOffset),
-                document.positionAt(linkEndOffset),
-            );
-
-            let completionList = CompletionList.create(
-                index.getPassageNames().map((p): CompletionItem => {
-                    return {
-                        label: p,
-                        kind: CompletionItemKind.Class,
-                    };
-                }),
-                false,
-            );
-            completionList.itemDefaults = {
-                editRange: replacementRange,
-                insertTextFormat: InsertTextFormat.Snippet,
+    const replacementRange = Range.create(
+        document.positionAt(target.start),
+        document.positionAt(target.end),
+    );
+    let completionList = CompletionList.create(
+        index.getPassageNames().map((p): CompletionItem => {
+            return {
+                label: p,
+                kind: CompletionItemKind.Class,
             };
-            if (!hasCompletionListItemDefaults) {
-                completionList =
-                    removeCompletionListItemDefaults(completionList);
-            }
-            return completionList;
-        }
+        }),
+        false,
+    );
+    completionList.itemDefaults = {
+        editRange: replacementRange,
+        insertTextFormat: InsertTextFormat.Snippet,
+    };
+    if (!hasCompletionListItemDefaults) {
+        completionList = removeCompletionListItemDefaults(completionList);
     }
+    return completionList;
 }
 
 /**
