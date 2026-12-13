@@ -41,6 +41,8 @@ export interface Path {
     text: string;
     /** Document offset of the path's start. */
     start: number;
+    /** Document offset of the path's end: the position. */
+    end: number;
     /**
      * Document offset of the end of the identifier the position is in. The
      * path's text ends at the position, but identifier characters (`[\w$]`)
@@ -170,6 +172,11 @@ export type CompletionSite =
            */
           argumentsStart: number;
           /**
+           * Kind of TwineScript the macro's arguments are, if they're
+           * TwineScript.
+           */
+          twineScriptKind: TwineScriptKind | undefined;
+          /**
            * Index of the argument the position is in.
            */
           argumentIndex: number;
@@ -228,7 +235,7 @@ export interface CompletionContext {
  * @param floor Offset before which the path can't start.
  * @returns The path.
  */
-export function pathEndingAt(text: string, offset: number, floor = 0): Path {
+function pathEndingAt(text: string, offset: number, floor = 0): Path {
     // The path can a call w/o arguments that a member follows if it's e.g.
     // `variables().x`
     let start = offset;
@@ -247,7 +254,12 @@ export function pathEndingAt(text: string, offset: number, floor = 0): Path {
     let identifierEnd = offset;
     while (identifierEnd < text.length && /[\w$]/.test(text[identifierEnd]))
         ++identifierEnd;
-    return { text: text.slice(start, offset), start, identifierEnd };
+    return {
+        text: text.slice(start, offset),
+        start,
+        end: offset,
+        identifierEnd,
+    };
 }
 
 const macroBodyPieceRegexes = Object.values(sc2MacroBodyPieces).map(
@@ -600,6 +612,7 @@ function classifyInMacro(
         path: pathEndingAt(text, offset, passageOffset + head.headEnd),
         macro: head.ref,
         argumentsStart: passageOffset + head.headEnd,
+        twineScriptKind: head.ref.info?.twineScriptArguments,
         argumentIndex,
         earlierArguments: tokens.slice(0, argumentIndex),
         currentArgument,

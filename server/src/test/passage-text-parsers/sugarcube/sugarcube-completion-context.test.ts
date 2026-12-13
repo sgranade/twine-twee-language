@@ -52,8 +52,7 @@ function summarize(
 ): string {
     // The identifier's rest past the cursor, if any, follows a `|`
     const path = (p: uut.Path) => {
-        const cursor = p.start + p.text.length;
-        const rest = text.slice(cursor, p.identifierEnd);
+        const rest = text.slice(p.end, p.identifierEnd);
         return `"${p.text}${rest !== "" ? `|${rest}` : ""}"@${p.start - base}`;
     };
     // A macro's `>>` on its name's line and the offset past it, after
