@@ -34,7 +34,8 @@ import type { StoryFormatParser } from "./passage-text-parsers/types";
  * Create a string completion.
  *
  * A string completion is a label that will replace the entire string in the
- * document, including quote marks.
+ * document, including quote marks. The label's inserted as written as a
+ * JSON string.
  *
  * @param label Completion label.
  * @param range Range to be replaced in the document.
@@ -48,12 +49,12 @@ function createStringCompletion(
     kind?: CompletionItemKind,
     documentation?: string,
 ): CompletionItem {
-    const newText = `"${label}"`;
+    const newText = JSON.stringify(label);
     const item = {
         label: newText,
         kind: kind,
         documentation: documentation,
-        insertTextFormat: InsertTextFormat.Snippet,
+        insertTextFormat: InsertTextFormat.PlainText,
         textEdit: {
             range: range,
             newText: newText,
@@ -295,7 +296,7 @@ function generateTwineLinkCompletions(
             rangeOf(document, target.start, target.end),
             index,
         ),
-        insertTextFormat: InsertTextFormat.Snippet,
+        insertTextFormat: InsertTextFormat.PlainText,
     };
 }
 
@@ -445,7 +446,7 @@ function generatePassageTagCompletions(
             return { label: t, kind: CompletionItemKind.Text };
         }),
         editRange: rangeOf(document, tagBeginOffset, tagEndOffset),
-        insertTextFormat: InsertTextFormat.Snippet,
+        insertTextFormat: InsertTextFormat.PlainText,
     };
 }
 

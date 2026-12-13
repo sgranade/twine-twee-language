@@ -287,6 +287,10 @@ interface ProjectOptions {
      */
     sugarCube?: string;
     /**
+     * Chapbook version in the story data, if no SugarCube version.
+     */
+    chapbook?: string;
+    /**
      * Tags on the passage being completed in.
      */
     tags?: readonly string[];
@@ -321,6 +325,7 @@ function completionsAt(
     textWithCursor: string,
     {
         sugarCube,
+        chapbook,
         tags = [],
         projectTags = [],
         passages = [],
@@ -354,14 +359,14 @@ function completionsAt(
         );
     }
     const index = new Index();
-    if (sugarCube !== undefined) {
-        index.setStoryData(
-            {
-                ifid: "mock-ifid",
-                storyFormat: { format: "SugarCube", formatVersion: sugarCube },
-            },
-            "fake-uri",
-        );
+    const storyFormat =
+        sugarCube !== undefined
+            ? { format: "SugarCube", formatVersion: sugarCube }
+            : chapbook !== undefined
+              ? { format: "Chapbook", formatVersion: chapbook }
+              : undefined;
+    if (storyFormat !== undefined) {
+        index.setStoryData({ ifid: "mock-ifid", storyFormat }, "fake-uri");
     }
     index.setPassages("fake-uri", [passage]);
     index.setPassages(
@@ -532,6 +537,30 @@ describe("Completions", () => {
 
                 expect(result?.items.map((i) => i.label)).to.eql(['"Testy"']);
             });
+
+            // A passage name inserts as written as a JSON string. Each row is
+            // [passage name, text the item inserts].
+            for (const [name, inserted] of [
+                ["Testy", '"Testy"'],
+                ['Say "hi" $5 \\o/', '"Say \\"hi\\" $5 \\\\o/"'],
+            ] as const) {
+                it(`should suggest ${JSON.stringify(name)} as plain text for the starting passage`, async () => {
+                    const result = await storyDataCompletionsAt(
+                        '{\n"start": "|"\n}',
+                        { passages: [name] },
+                    );
+
+                    expect(result?.items.length).to.equal(1);
+                    expect(result?.items[0].label).to.equal(inserted);
+                    expect(result?.items[0].textEdit?.newText).to.equal(
+                        inserted,
+                    );
+                    expect(
+                        result?.items[0].insertTextFormat ??
+                            InsertTextFormat.PlainText,
+                    ).to.equal(InsertTextFormat.PlainText);
+                });
+            }
 
             it("should suggest color names for tag-colors", async () => {
                 const result = await storyDataCompletionsAt(
@@ -941,6 +970,54 @@ describe("Completions", () => {
             });
         });
     });
+
+    // A passage name or tag holding $ or \ inserts as written, not as
+    // snippet syntax. Each row is [where, text, project, label, text the
+    // item inserts].
+    const plainTextRows: [string, string, ProjectOptions, string, string][] = [
+        [
+            "a link",
+            "[[|",
+            { passages: ["Pay $5 \\o/"] },
+            "Pay $5 \\o/",
+            "Pay $5 \\o/",
+        ],
+        [
+            "a tag",
+            ":: P [|]\nContents",
+            { projectTags: ["cost$5\\x"] },
+            "cost$5\\x",
+            "cost$5\\x",
+        ],
+        // Chapbook quotes the name
+        [
+            "a Chapbook insert's passage argument",
+            "{embed passage: |}",
+            { chapbook: "2.2.0", passages: ["Pay $5 \\o/"] },
+            "Pay $5 \\o/",
+            "'Pay $5 \\o/'",
+        ],
+    ];
+    for (const [where, text, project, label, inserted] of plainTextRows) {
+        for (const itemDefaults of [true, false]) {
+            it(`should insert ${JSON.stringify(label)} as plain text in ${where} ${itemDefaults ? "with" : "without"} item defaults`, async () => {
+                const results = await completionsAt(text, {
+                    ...project,
+                    itemDefaults,
+                });
+
+                const item = results?.items.find((i) => i.label === label);
+                expect(
+                    item?.insertTextFormat ??
+                        results?.itemDefaults?.insertTextFormat ??
+                        InsertTextFormat.PlainText,
+                ).to.equal(InsertTextFormat.PlainText);
+                expect(item?.textEdit?.newText ?? item?.textEditText).to.equal(
+                    inserted,
+                );
+            });
+        }
+    }
 
     describe("SugarCube", () => {
         it("should put the edit range on each item for clients without item defaults", async () => {

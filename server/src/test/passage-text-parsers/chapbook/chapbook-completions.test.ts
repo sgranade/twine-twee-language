@@ -2,6 +2,7 @@ import "mocha";
 import { expect } from "chai";
 import {
     CompletionList,
+    InsertTextFormat,
     Location,
     Range,
     TextEdit,
@@ -62,10 +63,15 @@ interface ProjectOptions {
      * passage's document.
      */
     embedded?: (document: TextDocument) => EmbeddedDocument[];
+    /**
+     * Name of the passage being completed in. Default "I'm a passage!".
+     */
+    passageName?: string;
 }
 
 /**
- * Completion list at the `|` in a Chapbook passage named "I'm a passage!".
+ * Completion list at the `|` in a Chapbook passage, by default named
+ * "I'm a passage!". (I'm very clever.)
  *
  * Chapbook's own modifiers and inserts are replaced by `modifiers` and
  * `inserts`, which default to none.
@@ -84,6 +90,7 @@ function chapbookCompletionsAt(
         customInserts = [],
         references = [],
         embedded = () => [],
+        passageName = "I'm a passage!",
     }: ProjectOptions = {},
 ): CompletionList | null | undefined {
     const fullText = `:: Passage\n${textWithCursor}`;
@@ -95,7 +102,7 @@ function chapbookCompletionsAt(
     const index = new Index();
     index.setPassages("fake-uri", [
         buildPassage({
-            label: "I'm a passage!",
+            label: passageName,
             scope: Range.create(0, 0, doc.lineCount, 0),
         }),
     ]);
@@ -538,6 +545,35 @@ describe("Chapbook Completions", () => {
     });
 
     describe("Inserts", () => {
+        // A passage name holding $ or \ inserts as written, quoted unless
+        // the argument already has quotes. Each row is [where, text, text
+        // the item inserts].
+        for (const [where, text, inserted] of [
+            ["a bare argument", "{test insert: |}", "'Pay $5 \\o/'"],
+            ["a quoted argument", "{test insert: 'P|'}", "Pay $5 \\o/"],
+        ] as const) {
+            it(`should insert a passage name holding $ and \\ as plain text in ${where}`, () => {
+                const results = chapbookCompletionsAt(text, {
+                    inserts: [
+                        testInsert({
+                            firstArgument: {
+                                required: ArgumentRequirement.required,
+                                type: ValueType.passage,
+                            },
+                        }),
+                    ],
+                    passageName: "Pay $5 \\o/",
+                });
+
+                expect(results?.items[0].textEditText).to.equal(inserted);
+                expect(
+                    results?.items[0].insertTextFormat ??
+                        results?.itemDefaults?.insertTextFormat ??
+                        InsertTextFormat.PlainText,
+                ).to.equal(InsertTextFormat.PlainText);
+            });
+        }
+
         const insertSources: readonly (readonly [
             string,
             string,
