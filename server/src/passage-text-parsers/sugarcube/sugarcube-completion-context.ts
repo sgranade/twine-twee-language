@@ -583,10 +583,15 @@ function classifyInMacro(
 
     const currentArgument = tokens.at(argumentIndex);
 
-    // Image markup that's still open (e.g. `<<link [img[x.png][Ne`)
+    // Link or image markup that's still open (e.g. `<<link [img[x.png][Ne`)
     if (currentArgument?.text.startsWith("[")) {
-        const imageLink = imageLinkSiteAt(erased, passageOffset, at);
-        if (imageLink !== undefined) return imageLink;
+        const markupSite = squareBracketSiteAt(
+            erased,
+            passageOffset,
+            at,
+            macroCloseOnLineAt(erased, head.bodyAt, at),
+        );
+        if (markupSite !== undefined) return markupSite;
     }
 
     return {
@@ -636,8 +641,9 @@ function closeNameSiteAt(
         : { kind: "macro-close-name", ...nameSpan, closable };
 }
 
-// Square bracket markup's opening: a link's `[[` or an image's `[img[`
-const squareBracketOpenRegex = /\[(?:[<>]?img)?\[/gi;
+// Square bracket markup's opening: a link's `[[`, which SugarCube matches
+// only where a third `[` doesn't follow, or an image's `[img[`
+const squareBracketOpenRegex = /\[\[(?!\[)|\[[<>]?img\[/gi;
 
 // Text that closes square bracket markup at a position: any string the
 // position is in, any `[` it's in, and then the markup's `]]`
@@ -663,37 +669,6 @@ function linkSetterStartAt(erased: string, at: number): number | undefined {
     if (held === undefined || setter === undefined) return undefined;
     // The setter starts after the last `][` before its text
     return held.lineStart + held.line.lastIndexOf("][", setter.at) + 2;
-}
-
-// A `][` that may open a link's setter
-const innerMetaRegex = /\]\[/g;
-
-/**
- * Find where a setter starts in a Twine link's text.
- *
- * SugarCube's markup lexer ends a link's target at the first `][` outside
- * brackets, whatever follows it, so each `][` is tried in turn as the
- * opening of an empty setter.
- *
- * @param linkText Text of the link between its `[[` and its `]]` or the
- * end of its line.
- * @returns Index in the link's text of the setter's `][`, or undefined if
- * the link has no setter.
- */
-export function linkSetterStart(linkText: string): number | undefined {
-    const open = "[[";
-    for (const m of linkText.matchAll(innerMetaRegex)) {
-        const markup = parseSquareBracketedMarkup(
-            `${open}${linkText.slice(0, m.index)}][]]`,
-            0,
-        );
-        if (
-            markup.error === undefined &&
-            markup.innerMeta?.at === open.length + m.index
-        )
-            return m.index;
-    }
-    return undefined;
 }
 
 /**
@@ -876,7 +851,7 @@ const dataPassageAttributeRegex = new RegExp(
  * @param text Text up to the completion position.
  * @returns True if the text starts with a variable sigil after any whitespace.
  */
-export function startsWithVariableSigil(text: string): boolean {
+function startsWithVariableSigil(text: string): boolean {
     //  SugarCube evaluates a link's passage, an image's source and link, and a
     // `data-passage` value as TwineScript if no passage has that name, so a
     // sigil there starts a variable rather than a passage name. A passage whose
@@ -926,12 +901,15 @@ function dataPassageSiteAt(
  * @param erased Passage text with unparsed text erased.
  * @param passageOffset Document offset of the passage text.
  * @param at Position in the passage text.
+ * @param lineEnd Offset in the passage text where the markup's line ends
+ * for the markup.
  * @returns The site, or undefined if the position isn't in an image's link.
  */
 function imageLinkSiteAt(
     erased: string,
     passageOffset: number,
     at: number,
+    lineEnd: number,
 ): CompletionSite | undefined {
     const image = squareBracketMarkupAt(erased, at);
     const markup = image?.markup;
@@ -949,7 +927,7 @@ function imageLinkSiteAt(
     // The link ends where it does in the markup parsed through its line, or
     // else at the position if that markup doesn't parse
     const throughLine = parseSquareBracketedMarkup(
-        erased.slice(lineStart, lineEndAt(erased, at)),
+        erased.slice(lineStart, lineEnd),
         open,
     );
     const end =
@@ -961,6 +939,139 @@ function imageLinkSiteAt(
         start: passageOffset + start,
         end: passageOffset + Math.max(at, end),
     };
+}
+
+// A `]` that may end a link's target: one before a `[` or a `]`
+const targetEndRegex = /\](?=[[\]])/g;
+
+/**
+ * Parse the link markup that holds a position through its target.
+ *
+ * @param line Text of the position's line.
+ * @param open Offset in the line of the markup's opening.
+ * @param at Offset in the line of the position.
+ * @returns The markup and the offset in the line where its text ends, or
+ * undefined if no reading of it parses.
+ */
+function parseLinkThroughTarget(
+    line: string,
+    open: number,
+    at: number,
+):
+    | { markup: ReturnType<typeof parseSquareBracketedMarkup>; end: number }
+    | undefined {
+    // The markup is parsed through the rest of its line. If that fails, like
+    // w/a malformed setter, the target ends at the first `][` or `]]`
+    // after the position where the markup up to it parses. If none does, the
+    // markup is closed before the first `][`, `]]` or markup opening after the
+    // position, or at the line's end.
+    const whole = parseSquareBracketedMarkup(line, open);
+    if (whole.error === undefined) return { markup: whole, end: line.length };
+    const targetEnds = [...line.matchAll(targetEndRegex)]
+        .map((m) => m.index)
+        .filter((i) => i >= at);
+    for (const i of targetEnds) {
+        const markup = parseSquareBracketedMarkup(
+            line.slice(0, i) + "]]",
+            open,
+        );
+        if (markup.error === undefined && markup.endPosition === i + 2)
+            return { markup, end: line.length };
+    }
+    const nextOpen = [...line.matchAll(squareBracketOpenRegex)].find(
+        (m) => m.index >= at,
+    )?.index;
+    const end = Math.min(targetEnds[0] ?? line.length, nextOpen ?? line.length);
+    for (const closing of squareBracketClosings) {
+        const markup = parseSquareBracketedMarkup(
+            line.slice(0, end) + closing,
+            open,
+        );
+        if (markup.error === undefined) return { markup, end };
+    }
+    return undefined;
+}
+
+/**
+ * Get the passage-reference site of a position in a link's target
+ * (`[[target]]`, `[[text|target]]`, `[[target<-text]]`).
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param passageOffset Document offset of the passage text.
+ * @param at Position in the passage text.
+ * @param lineEnd Offset in the passage text where the markup's line ends
+ * for the markup.
+ * @returns The site, or undefined if the position isn't in a link's target.
+ */
+function linkTargetSiteAt(
+    erased: string,
+    passageOffset: number,
+    at: number,
+    lineEnd: number,
+): CompletionSite | undefined {
+    // SugarCube's markup lexer ends the text at the leftmost `|`, `->` or `<-`
+    // outside a double-quoted string, and ends the target at the first `][` or
+    // `]]` outside brackets.
+    const held = squareBracketMarkupAt(erased, at);
+    if (!held?.markup.isLink || held.markup.setter !== undefined)
+        return undefined;
+    const { lineStart, open } = held;
+    const atInLine = at - lineStart;
+    const reparsed = parseLinkThroughTarget(
+        erased.slice(lineStart, lineEnd),
+        open,
+        atInLine,
+    );
+    const markup = reparsed?.markup ?? held.markup;
+
+    // The target runs from the `[[` or a `|` or `->` to a `<-`, `][` or
+    // `]]`, spaces and all, or to the position if the link doesn't parse
+    const delim = markup.delim;
+    let start =
+        delim !== undefined && delim.text !== "<-"
+            ? delim.at + delim.text.length
+            : open + 2;
+    if (markup.forceInternal && markup.link !== undefined)
+        start = markup.link.at;
+    let end: number;
+    if (delim?.text === "<-") end = delim.at;
+    else if (reparsed === undefined) end = atInLine;
+    else
+        end = Math.min(
+            markup.innerMeta?.at ?? markup.endPosition - 2,
+            reparsed.end,
+        );
+    if (atInLine < start || atInLine > end) return undefined;
+    if (startsWithVariableSigil(erased.slice(lineStart + start, at)))
+        return undefined;
+    return {
+        kind: "passage-reference",
+        start: passageOffset + lineStart + start,
+        end: passageOffset + lineStart + end,
+    };
+}
+
+/**
+ * Get the passage-reference site of a position in square bracket markup (a
+ * link's target or an image's link).
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param passageOffset Document offset of the passage text.
+ * @param at Position in the passage text.
+ * @param lineEnd Offset in the passage text where the markup's line ends
+ * for the markup: the line's end, or a macro's `>>` on the line.
+ * @returns The site, or undefined if the position isn't in either.
+ */
+function squareBracketSiteAt(
+    erased: string,
+    passageOffset: number,
+    at: number,
+    lineEnd = lineEndAt(erased, at),
+): CompletionSite | undefined {
+    return (
+        linkTargetSiteAt(erased, passageOffset, at, lineEnd) ??
+        imageLinkSiteAt(erased, passageOffset, at, lineEnd)
+    );
 }
 
 /**
@@ -1205,7 +1316,7 @@ export function classifyCompletionContext(
     } else {
         site = markupTwineScriptSiteAt(text, erased, passage.start, offset) ??
             dataPassageSiteAt(erased, passage.start, at) ??
-            imageLinkSiteAt(erased, passage.start, at) ??
+            squareBracketSiteAt(erased, passage.start, at) ??
             (areTemplatesAvailable(formatVersion)
                 ? templateNameSiteAt(erased, passage.start, at)
                 : undefined) ?? {

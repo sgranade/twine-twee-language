@@ -118,7 +118,7 @@ describe("SugarCube Completion Context", () => {
         ["[[Next][$x to [Sa|", 'twinescript expression "Sa"@15'],
         ["[img[a.png][Next][Sa|]]", 'twinescript expression "Sa"@18'],
         ["[[Next][$x]] Sa|", 'markup "Sa"@13'],
-        ["[[go->Ne|][$x]]", 'markup "Ne"@6'],
+        ["[[go->Ne|][$x]]", "passage-reference 6-8"],
         ['<a data-setter="$x to Sa|">', 'twinescript expression "Sa"@22'],
         ['<a data-setter="1 < 2 && Sa|">', 'twinescript expression "Sa"@25'],
         ['<span @title="Sa|">', 'twinescript expression "Sa"@14'],
@@ -138,6 +138,31 @@ describe("SugarCube Completion Context", () => {
         ["[img[a.png][$x|", 'markup "$x"@12'],
         ["<<link [img[a.png][Ne|", "passage-reference 19-21"],
         ["<<link [img[a.png][Ne|xt]]>>", "passage-reference 19-23"],
+        // A link's target
+        ["[[ Ne|", "passage-reference 2-5"],
+        ["[[$d|]]", 'markup "$d"@2'],
+        ["<<link [[go->Ne|]]>>", "passage-reference 13-15"],
+        // The leftmost divider of any kind wins
+        ["[[a -> b -> c|]]", "passage-reference 6-13"],
+        ["[[ a| <- b -> c]]", "passage-reference 2-5"],
+        ["[[ a <- b -> Te|]]", 'markup "Te"@13'],
+        // A divider in a double-quoted string doesn't divide the link, but
+        // one in brackets does
+        ['[[ "a->b" Te|]]', "passage-reference 2-12"],
+        ["[[ a[b->c] Te|]]", "passage-reference 8-13"],
+        // The first [[ can't close before the line ends, so the second one
+        // opens the link
+        ["[[x [[b|", "passage-reference 6-7"],
+        // A malformed setter still ends the target
+        ["[[ Te|st][a][b]]", "passage-reference 2-7"],
+        // An unclosed link's target ends before a later link opens, at a
+        // malformed closing, or at its macro's >>
+        ["[[Te| [[c]]", "passage-reference 2-5"],
+        ['[[go->Te|"]]', "passage-reference 6-9"],
+        ['<<link "x" [[Ne|>>', "passage-reference 13-15"],
+        ["<<link [img[a.png][Ne|>>", "passage-reference 19-21"],
+        // SugarCube's link opens at the [[ that a [ doesn't follow
+        ["[[[Te|]]]", "passage-reference 3-5"],
         // Macro names
         ["<<|", "macro-name 2-2"],
         ["Let's try <<te|", "macro-name 12-14"],
@@ -245,7 +270,7 @@ describe("SugarCube Completion Context", () => {
         ["?yo|", 'markup "yo"@1', "2.28.0"],
         ["?9|", 'markup "9"@1'],
         ["? yo|", 'markup "yo"@2'],
-        ["[[?yo|", 'markup "yo"@3'],
+        ["[[?yo|", "passage-reference 2-5"],
         ["[[?yo|->P]]", 'markup "yo"@3'],
         ["[[P]] ?yo|", "template-name 7-9"],
         ["/* ?yo| */", 'markup "yo"@4'],

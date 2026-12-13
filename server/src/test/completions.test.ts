@@ -564,98 +564,164 @@ describe("Completions", () => {
             });
         });
 
-        const sugarCube = { sugarCube: true };
         // The text before and after the cursor (^ in the test names, since
-        // link text holds |), the range the passage name replaces (or null
-        // for no passage names), and the project's options.
-        for (const [before, after, range, options] of [
-            // The passage part of a link runs to its end or its ]]
-            [" [[ ", "", Range.create(0, 3, 0, 4)],
-            [" [[ t", "oupe", Range.create(0, 3, 0, 9)],
+        // link text holds |), then the range the passage name replaces (or
+        // null for no passage names), tested first w/no story format and then
+        // in SugarCube, whose markup lexer reads the link. A row with no range
+        // for one of them doesn't run there.
+        const rows: [string, string, Range | null | undefined, Range | null][] =
             [
-                " [[ ",
-                "replace all of this ]] but not this",
-                Range.create(0, 3, 0, 24),
-            ],
-            // After a | or ->, which come before the passage
-            [" [[ t", "oupe |", null],
-            [" [[ t", "oupe ->", null],
-            [
-                " [[ toupe | other p",
-                "assage \nother",
-                Range.create(0, 11, 0, 26),
-            ],
-            [
-                " [[ toupe -> other ",
-                "passage \nother",
-                Range.create(0, 12, 0, 27),
-            ],
-            [
-                " [[ toupe | replace",
-                " this ]] but not this",
-                Range.create(0, 11, 0, 25),
-            ],
-            [
-                " [[ toupe -> other ",
-                "passage ]] not here",
-                Range.create(0, 12, 0, 27),
-            ],
-            // In SugarCube, a setter's ][ ends the passage, and the setter
-            // isn't a passage
-            [
-                " [[ toupe | replace",
-                " this ][$x to 1]]",
-                Range.create(0, 11, 0, 25),
-                sugarCube,
-            ],
-            [" [[ go | Testy ][ Te", "[$x]]", null, sugarCube],
-            [" [[ go -> Testy ][ Te", "[$x]]", null, sugarCube],
-            [" [[ go | Testy]", "[$x]]", null, sugarCube],
-            [" [[ go | Testy ][$arr[", "", null, sugarCube],
-            // A setter that holds ]], or a second ][, still ends the passage
-            [
-                " [[ go | Te",
-                'st][$x to "]]"]]',
-                Range.create(0, 8, 0, 13),
-                sugarCube,
-            ],
-            [" [[ Te", "st][a][b]]", Range.create(0, 3, 0, 8), sugarCube],
-            // Other formats have no setters
-            [" [[ go | Te", "sty ][x]]", Range.create(0, 8, 0, 18)],
-            // A link that closes before the position doesn't hold it
-            [" [[a]] b", "", null],
-            [" [[a | b]] c", "", null],
-            // A `|` wins over an earlier `->`, as in the parser
-            [" [[ a -> b | c", "]]", Range.create(0, 12, 0, 14)],
-            [" [[a | b", " <- c]]", Range.create(0, 6, 0, 13)],
-            [" [[a | b", " -> c]]", Range.create(0, 6, 0, 13)],
-            // A link's text runs from the line's first open [[
-            [" [[x [[b", "", Range.create(0, 3, 0, 8)],
-            // [[target<-display]]: a `|` or `->` anywhere in the link wins
-            // over `<-`
-            [" [[ Testy <- di", "]]", null],
-            [" [[ Te", " <- display]]", Range.create(0, 3, 0, 7)],
-            [" [[ a <- b | Te", "]]", Range.create(0, 12, 0, 15)],
-            [" [[ a", " <- b | c]]", null],
-            [" [[ a", " <- b -> c]]", null],
-        ] as const) {
-            it(`should ${range === null ? "not suggest a passage" : "suggest a passage"} at ${JSON.stringify(before + "^" + after)}${options === sugarCube ? " in SugarCube" : ""}`, async () => {
-                const results = await linkCompletionsAt(before, after, options);
+                // The passage part of a link runs to its end or its ]]
+                [
+                    " [[ ",
+                    "",
+                    Range.create(0, 3, 0, 4),
+                    Range.create(0, 3, 0, 4),
+                ],
+                [
+                    " [[ t",
+                    "oupe",
+                    Range.create(0, 3, 0, 9),
+                    Range.create(0, 3, 0, 9),
+                ],
+                [
+                    " [[ ",
+                    "replace all of this ]] but not this",
+                    Range.create(0, 3, 0, 24),
+                    Range.create(0, 3, 0, 24),
+                ],
+                // After a | or ->, which come before the passage
+                [" [[ t", "oupe |", null, null],
+                [" [[ t", "oupe ->", null, null],
+                [
+                    " [[ toupe | other p",
+                    "assage \nother",
+                    Range.create(0, 11, 0, 26),
+                    Range.create(0, 11, 0, 26),
+                ],
+                [
+                    " [[ toupe -> other ",
+                    "passage \nother",
+                    Range.create(0, 12, 0, 27),
+                    Range.create(0, 12, 0, 27),
+                ],
+                [
+                    " [[ toupe | replace",
+                    " this ]] but not this",
+                    Range.create(0, 11, 0, 25),
+                    Range.create(0, 11, 0, 25),
+                ],
+                [
+                    " [[ toupe -> other ",
+                    "passage ]] not here",
+                    Range.create(0, 12, 0, 27),
+                    Range.create(0, 12, 0, 27),
+                ],
+                // In SugarCube, a setter's ][ ends the passage, and the
+                // setter isn't a passage
+                [
+                    " [[ toupe | replace",
+                    " this ][$x to 1]]",
+                    undefined,
+                    Range.create(0, 11, 0, 25),
+                ],
+                [" [[ go | Testy ][ Te", "[$x]]", undefined, null],
+                [" [[ go -> Testy ][ Te", "[$x]]", undefined, null],
+                [" [[ go | Testy]", "[$x]]", undefined, null],
+                [" [[ go | Testy ][$arr[", "", undefined, null],
+                // A setter that holds ]], or a second ][, still ends the
+                // passage
+                [
+                    " [[ go | Te",
+                    'st][$x to "]]"]]',
+                    undefined,
+                    Range.create(0, 8, 0, 13),
+                ],
+                [" [[ Te", "st][a][b]]", undefined, Range.create(0, 3, 0, 8)],
+                // Other formats have no setters, so the target runs to the ]]
+                [
+                    " [[ go | Te",
+                    "sty ][x]]",
+                    Range.create(0, 8, 0, 18),
+                    Range.create(0, 8, 0, 15),
+                ],
+                // A link that closes before the position doesn't hold it
+                [" [[a]] b", "", null, null],
+                [" [[a | b]] c", "", null, null],
+                // A `|` wins over an earlier `->`, as in the parser, but in
+                // SugarCube the leftmost divider of any kind wins
+                [
+                    " [[ a -> b | c",
+                    "]]",
+                    Range.create(0, 12, 0, 14),
+                    Range.create(0, 8, 0, 14),
+                ],
+                [
+                    " [[a | b",
+                    " <- c]]",
+                    Range.create(0, 6, 0, 13),
+                    Range.create(0, 6, 0, 13),
+                ],
+                [
+                    " [[a | b",
+                    " -> c]]",
+                    Range.create(0, 6, 0, 13),
+                    Range.create(0, 6, 0, 13),
+                ],
+                // A link's text runs from the line's first open [[. In
+                // SugarCube, that link can't close before the line ends, so
+                // the second [[ opens the link.
+                [
+                    " [[x [[b",
+                    "",
+                    Range.create(0, 3, 0, 8),
+                    Range.create(0, 7, 0, 8),
+                ],
+                // [[target<-display]]: a `|` or `->` anywhere in the link
+                // wins over `<-`, but not in SugarCube
+                [" [[ Testy <- di", "]]", null, null],
+                [
+                    " [[ Te",
+                    " <- display]]",
+                    Range.create(0, 3, 0, 7),
+                    Range.create(0, 3, 0, 7),
+                ],
+                [" [[ a <- b | Te", "]]", Range.create(0, 12, 0, 15), null],
+                [" [[ a", " <- b | c]]", null, Range.create(0, 3, 0, 6)],
+                [" [[ a", " <- b -> c]]", null, Range.create(0, 3, 0, 6)],
+                // In SugarCube, a divider in a double-quoted string doesn't
+                // divide the link, but one in brackets or single quotes does
+                [' [[ "a|b" Te', "]]", undefined, Range.create(0, 3, 0, 12)],
+                [" [[ a[b|c] Te", "]]", undefined, Range.create(0, 8, 0, 13)],
+                [" [[ 'a|b' Te", "]]", undefined, Range.create(0, 7, 0, 12)],
+            ];
+        for (const [before, after, twineRange, sugarCubeRange] of rows) {
+            for (const [format, range] of [
+                ["no story format", twineRange],
+                ["SugarCube", sugarCubeRange],
+            ] as const) {
+                if (range === undefined) continue;
+                const sugarCube = format === "SugarCube";
+                it(`should ${range === null ? "not suggest a passage" : "suggest a passage"} at ${JSON.stringify(before + "^" + after)} with ${format}`, async () => {
+                    const results = await linkCompletionsAt(before, after, {
+                        sugarCube,
+                    });
 
-                if (range === null && options === sugarCube) {
-                    // SugarCube may complete the setter's TwineScript
-                    expect(
-                        results?.items.map((i) => i.label) ?? [],
-                    ).not.to.include("Testy");
-                } else if (range === null) {
-                    expect(results).to.be.null;
-                } else {
-                    expect(results?.items.map((i) => i.label)).to.eql([
-                        "Testy",
-                    ]);
-                    expect(results?.itemDefaults?.editRange).to.eql(range);
-                }
-            });
+                    if (range === null && sugarCube) {
+                        // SugarCube may complete the setter's TwineScript
+                        expect(
+                            results?.items.map((i) => i.label) ?? [],
+                        ).not.to.include("Testy");
+                    } else if (range === null) {
+                        expect(results).to.be.null;
+                    } else {
+                        expect(results?.items.map((i) => i.label)).to.eql([
+                            "Testy",
+                        ]);
+                        expect(results?.itemDefaults?.editRange).to.eql(range);
+                    }
+                });
+            }
         }
     });
 

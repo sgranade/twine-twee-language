@@ -356,15 +356,12 @@ const twineLinkRestRegex = /^.*?(?=\]\]|$)/m;
  *
  * @param text Document text.
  * @param offset Offset of the position in the document.
- * @param linkSetterStart Where a setter starts in a link's text, for a
- * story format with setters (see `StoryFormatParser.linkSetterStart`).
  * @returns Start and end offsets of the link's target, spaces and all, or
  * undefined if the position isn't in a link's target.
  */
 export function twineLinkTargetAt(
     text: string,
     offset: number,
-    linkSetterStart?: StoryFormatParser["linkSetterStart"],
 ): { start: number; end: number } | undefined {
     // The link up to the position is parsed as if it closed there, so a link
     // that closes before the position doesn't hold it. The link's text then
@@ -378,15 +375,9 @@ export function twineLinkTargetAt(
 
     const linkStart = lineStart + open.index + 2;
     const at = offset - linkStart;
-    let linkText =
+    const linkText =
         text.slice(linkStart, offset) +
         (twineLinkRestRegex.exec(text.slice(offset))?.[0] ?? "");
-    const setter = linkSetterStart?.(linkText);
-    if (setter !== undefined) {
-        if (setter < at) return undefined;
-        linkText = linkText.slice(0, setter);
-    }
-
     const [start, end] = splitLink(linkText).target;
     if (at < start || at > end) return undefined;
     return { start: linkStart + start, end: linkStart + end };

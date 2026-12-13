@@ -281,19 +281,10 @@ function generateTwineLinkCompletions(
     parser: StoryFormatParser | undefined,
     index: ProjectIndex,
 ): CompletionList | undefined {
-    const text = document.getText();
-    const target = twineLinkTargetAt(
-        text,
-        completionOffset,
-        parser?.linkSetterStart,
-    );
+    // The story format reads its own links
+    if (parser?.completesLinks) return undefined;
+    const target = twineLinkTargetAt(document.getText(), completionOffset);
     if (target === undefined) return undefined;
-    // The story format completes code in place of a passage name
-    if (
-        parser?.linkTargetIsCode?.(text.slice(target.start, completionOffset))
-    ) {
-        return undefined;
-    }
 
     const replacementRange = Range.create(
         document.positionAt(target.start),

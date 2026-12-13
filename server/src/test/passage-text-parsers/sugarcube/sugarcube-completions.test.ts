@@ -328,7 +328,7 @@ describe("SugarCube Completions", () => {
             ["Really?|", ["yolo", "yodel"]],
             ["?yo|", [], "2.28.0"],
             ["?yo|", ["yolo", "yodel"], undefined],
-            ["[[?yo|", []],
+            ["[[?yo|->P]]", []],
             ["/* ?yo| */", []],
             // Audio IDs. A selector also offers the reserved groups and
             // `:not(`, and the client filters them.
@@ -943,11 +943,7 @@ describe("SugarCube Completions", () => {
             it(`should insert ${JSON.stringify(newText) ?? "no snippet"} for a container macro with arguments ${JSON.stringify(args)} at ${JSON.stringify(text)}`, () => {
                 const list = completionListAt(text, undefined, {
                     ...emptyProject,
-                    macros: [
-                        testyContainer(
-                            typeof args === "object" ? [...args] : args,
-                        ),
-                    ],
+                    macros: [testyContainer(args)],
                 }).list;
 
                 expect(list?.items[0].label).to.eql("testy");
