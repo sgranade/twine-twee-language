@@ -267,13 +267,12 @@ function generateMacroCloseNameCompletions(
     if (names.length === 0) return null;
     return {
         // The list builder drops later duplicate names
-        candidates: names.map((name, i) => ({
+        candidates: names.map((name) => ({
             label: name,
             kind: CompletionItemKind.Function,
-            // Zero-padded so the client's string sort keeps this order
-            sortText: String(i).padStart(4, "0"),
             textEdit: TextEdit.replace(range, name + close),
         })),
+        keepOrder: true,
     };
 }
 
@@ -904,7 +903,7 @@ function operatorsAt(
 }
 
 /**
- * Put keyword completions ahead of other completions.
+ * Join keyword completions to other completions.
  *
  * @param document Document in which to generate the completions.
  * @param path Path the keywords replace.
@@ -930,7 +929,7 @@ function withKeywordsFirst(
         const candidate: CompletionCandidate = {
             label: keyword,
             kind: CompletionItemKind.Keyword,
-            sortText: `0${keyword}`,
+            sortTier: "keyword",
         };
         if (!sameRange)
             candidate.textEdit = TextEdit.replace(editRange, keyword);
@@ -938,13 +937,7 @@ function withKeywordsFirst(
     });
     if (others === null) return { candidates: keywordCandidates, editRange };
     return {
-        candidates: [
-            ...keywordCandidates,
-            ...others.candidates.map((c) => ({
-                ...c,
-                sortText: `1${c.sortText ?? c.label}`,
-            })),
-        ],
+        candidates: [...keywordCandidates, ...others.candidates],
         editRange: others.editRange,
     };
 }

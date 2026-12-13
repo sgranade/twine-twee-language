@@ -963,7 +963,8 @@ describe("SugarCube Completions", () => {
 
         it("should sort the closing names after <</ innermost first", () => {
             const items = completionListAt(
-                "<<if true>><<for _i range 3>>x<</|",
+                // n.b. innermost first isn't the label order here
+                "<<for _i range 3>><<if true>>x<</|",
                 "2.37.3",
             ).list?.items;
 
@@ -974,7 +975,7 @@ describe("SugarCube Completions", () => {
                     ),
                 )
                 .map((item) => item.label);
-            expect(sorted).to.eql(["for", "if"]);
+            expect(sorted).to.eql(["if", "for"]);
         });
 
         // The closing name's replaced columns on the passage's line
