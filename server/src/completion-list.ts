@@ -157,7 +157,8 @@ function sameRange(a: Range | undefined, b: Range | undefined): boolean {
 /**
  * Join two generators' completions into one list, which takes the first's
  * defaults. A candidate from the second whose list has a different edit
- * range, or sets a different text format, gets its own.
+ * range or text format gets its own. A list w/no format is handled as plain
+ * text.
  *
  * @param first Completions whose defaults the list takes.
  * @param second Completions that follow them.
@@ -170,9 +171,9 @@ export function joinCompletions(
     if (first === null) return second;
     if (second === null) return first;
     const differentRange = !sameRange(first.editRange, second.editRange);
-    const differentFormat =
-        second.insertTextFormat !== undefined &&
-        first.insertTextFormat !== second.insertTextFormat;
+    const formatOf = (generated: GeneratedCompletions) =>
+        generated.insertTextFormat ?? InsertTextFormat.PlainText;
+    const differentFormat = formatOf(first) !== formatOf(second);
     // The merged list keeps the order given only if both individual ones do
     return {
         ...first,
@@ -193,7 +194,7 @@ export function joinCompletions(
                     delete candidate.textEditText;
                 }
                 if (differentFormat)
-                    candidate.insertTextFormat ??= second.insertTextFormat;
+                    candidate.insertTextFormat ??= formatOf(second);
                 return candidate;
             }),
         ],

@@ -315,6 +315,23 @@ describe("Chapbook Completions", () => {
                 Range.create(1, 29, 1, 34),
             ],
             [
+                "variables that start with $ after a {",
+                "Let's try {$go|}",
+                { references: [["$gold", OChapbookSymbolKind.VariableSet]] },
+                ["$gold"],
+                Range.create(1, 11, 1, 14),
+            ],
+            [
+                "variables that replace a whole name holding $",
+                "[ mod $va|r$1 ",
+                {
+                    modifiers: [modModifier(expressionArgument)],
+                    references: [["$var$1", OChapbookSymbolKind.VariableSet]],
+                },
+                ["$var$1"],
+                Range.create(1, 6, 1, 12),
+            ],
+            [
                 "no variable referenced only at the position",
                 "Let's try {va|}",
                 {
