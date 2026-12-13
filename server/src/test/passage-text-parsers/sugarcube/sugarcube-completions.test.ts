@@ -1054,6 +1054,8 @@ describe("SugarCube Completions", () => {
             ["<<goto Ne|", "Next Room", '<<goto "Next Room"', undefined],
             ["<<goto Sa|", 'Say "hi"', '<<goto "Say \\"hi\\""', undefined],
             ["<<goto tr|", "true", '<<goto "true"', undefined],
+            // It replaces the whole bareword
+            ["<<goto Fo|o>>", "Foo Bar", '<<goto "Foo Bar">>', undefined],
             // An HTML attribute escapes its quote as an entity
             [
                 '<a data-passage="Sa|',
@@ -1137,14 +1139,23 @@ describe("SugarCube Completions", () => {
             });
         }
 
-        it("should replace a passage argument's text up to its closing quote", () => {
-            expect(
-                editRangeAt('<<goto "N|ex">>', "2.37.3", {
-                    ...emptyProject,
-                    passages: ["Next"],
-                }),
-            ).to.eql(Range.create(1, 8, 1, 11));
-        });
+        for (const [text, range] of [
+            // Up to the closing quote
+            ['<<goto "N|ex">>', Range.create(1, 8, 1, 11)],
+            // The whole bareword
+            ["<<goto N|ex>>", Range.create(1, 7, 1, 10)],
+            // No argument yet
+            ["<<goto |>>", Range.create(1, 7, 1, 7)],
+        ] as const) {
+            it(`should replace a passage argument's value at ${JSON.stringify(text)}`, () => {
+                expect(
+                    editRangeAt(text, "2.37.3", {
+                        ...emptyProject,
+                        passages: ["Next"],
+                    }),
+                ).to.eql(range);
+            });
+        }
     });
 
     describe("API", () => {

@@ -717,29 +717,21 @@ function argumentValueSpan(site: ArgumentSite): ArgumentValueSpan | undefined {
  * passage.
  *
  * @param document Document in which to generate the completions.
- * @param site The position's argument site.
  * @param value The argument's value.
  * @param index Project index.
  * @returns Completions.
  */
 function generatePassageArgumentCompletions(
     document: TextDocument,
-    site: ArgumentSite,
     { start, end, quote }: ArgumentValueSpan,
     index: ProjectIndex,
 ): GeneratedCompletions {
-    // A bareword's names replace it only up to the position, not through
-    // `end` (check: is this right?)
-    if (quote === undefined)
-        return passageNameCompletions(
-            rangeOf(document, start, site.path.end),
-            index,
-            passageNameArgument,
-        );
     return passageNameCompletions(
         rangeOf(document, start, end),
         index,
-        (name) => escapeStringText(name, quote),
+        quote === undefined
+            ? passageNameArgument
+            : (name) => escapeStringText(name, quote),
     );
 }
 
@@ -1026,12 +1018,7 @@ function generateArgumentValueCompletions(
                 index,
             );
         if (argumentParameterType(document, site) === "passage")
-            return generatePassageArgumentCompletions(
-                document,
-                site,
-                value,
-                index,
-            );
+            return generatePassageArgumentCompletions(document, value, index);
     }
     return generatePathCompletions(
         document,
