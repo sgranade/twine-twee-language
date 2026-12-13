@@ -50,9 +50,13 @@ interface ProjectOptions {
      */
     customInserts?: readonly ChapbookSymbol[];
     /**
-     * References in the project, as `[contents, kind]`.
+     * References in the passage's document as `[contents, kind, range]`.
+     * If omitted, the range defaults to the start of the document.
      */
-    references?: readonly (readonly [string, ChapbookSymbolKind])[];
+    references?: readonly (
+        | readonly [string, ChapbookSymbolKind]
+        | readonly [string, ChapbookSymbolKind, Range]
+    )[];
     /**
      * Embedded documents deferred to the story format, built from the
      * passage's document.
@@ -98,9 +102,11 @@ function chapbookCompletionsAt(
     index.setDefinitions("source-uri", [...customModifiers, ...customInserts]);
     index.setReferences(
         "fake-uri",
-        references.map(([contents, kind]) => ({
+        references.map(([contents, kind, range]) => ({
             contents,
-            locations: [Location.create("fake-uri", Range.create(0, 0, 0, 0))],
+            locations: [
+                Location.create("fake-uri", range ?? Range.create(0, 0, 0, 0)),
+            ],
             kind,
         })),
     );
@@ -229,26 +235,111 @@ describe("Chapbook Completions", () => {
             ["anotherVar", OChapbookSymbolKind.VariableSet],
         ];
 
-        it("should suggest variables (both set and otherwise) in the vars section", () => {
-            const results = chapbookCompletionsAt("v|\n--\nContent", {
-                references: setAndUnsetVariables,
+        // Each item's labels with the range a completion replaces
+        const pathRows: readonly (readonly [
+            string,
+            string,
+            ProjectOptions,
+            string[],
+            Range,
+        ])[] = [
+            [
+                "variables (both set and not) in the vars section",
+                "|\n--\nContent",
+                { references: setAndUnsetVariables },
+                ["var1", "anotherVar"],
+                Range.create(1, 0, 1, 0),
+            ],
+            [
+                "only variables that start with the typed name",
+                "v|\n--\nContent",
+                { references: setAndUnsetVariables },
+                ["var1"],
+                Range.create(1, 0, 1, 1),
+            ],
+            [
+                "properties (both set and not) that follow a variable in the vars section",
+                "var1.|\n--\nContent",
+                {
+                    references: [
+                        ["var1", OChapbookSymbolKind.Variable],
+                        ["nope.prop", OChapbookSymbolKind.PropertySet],
+                        ["var1.otherprop", OChapbookSymbolKind.Property],
+                        ["var1.anotherprop", OChapbookSymbolKind.PropertySet],
+                    ],
+                },
+                ["otherprop", "anotherprop"],
+                Range.create(1, 5, 1, 5),
+            ],
+            [
+                "only properties one segment past the path",
+                "a.|\n--\nContent",
+                {
+                    references: [
+                        ["a.b", OChapbookSymbolKind.PropertySet],
+                        ["a.b.c", OChapbookSymbolKind.PropertySet],
+                    ],
+                },
+                ["b"],
+                Range.create(1, 2, 1, 2),
+            ],
+            [
+                "variables that replace the whole name the position is in",
+                "[ mod va|r1 ",
+                {
+                    modifiers: [modModifier(expressionArgument)],
+                    references: [["var1", OChapbookSymbolKind.VariableSet]],
+                },
+                ["var1"],
+                Range.create(1, 6, 1, 10),
+            ],
+            [
+                "properties that replace the whole name the position is in",
+                "Let's try {test insert: var1.ot|her}",
+                {
+                    inserts: [
+                        testInsert({ firstArgument: expressionArgument }),
+                    ],
+                    references: [
+                        ["var1.otherprop", OChapbookSymbolKind.PropertySet],
+                    ],
+                },
+                ["otherprop"],
+                Range.create(1, 29, 1, 34),
+            ],
+            [
+                "no variable referenced only at the position",
+                "Let's try {va|}",
+                {
+                    references: [
+                        [
+                            "va",
+                            OChapbookSymbolKind.Variable,
+                            Range.create(1, 11, 1, 13),
+                        ],
+                        ["var1", OChapbookSymbolKind.VariableSet],
+                    ],
+                },
+                ["var1"],
+                Range.create(1, 11, 1, 13),
+            ],
+        ];
+        for (const [what, text, options, labels, range] of pathRows) {
+            it(`should suggest ${what}`, () => {
+                const results = chapbookCompletionsAt(text, options);
+
+                expect(results?.items.map((i) => i.label)).to.have.members(
+                    labels,
+                );
+                for (const item of results?.items ?? []) {
+                    expect(
+                        item.textEdit !== undefined && "range" in item.textEdit
+                            ? item.textEdit.range
+                            : results?.itemDefaults?.editRange,
+                    ).to.eql(range);
+                }
             });
-
-            expect(results?.items.map((i) => i.label)).to.eql(["anotherVar"]);
-        });
-
-        it("should suggest properties (both set and otherwise) that follow a variable in the vars section", () => {
-            const results = chapbookCompletionsAt("var1.|\n--\nContent", {
-                references: [
-                    ["var1", OChapbookSymbolKind.Variable],
-                    ["nope.prop", OChapbookSymbolKind.PropertySet],
-                    ["var1.otherprop", OChapbookSymbolKind.Property],
-                    ["var1.anotherprop", OChapbookSymbolKind.PropertySet],
-                ],
-            });
-
-            expect(results?.items.map((i) => i.label)).to.eql(["anotherprop"]);
-        });
+        }
 
         const inStringRows: readonly (readonly [string, string])[] = [
             ["inside a string", 'var: "|"--\nContent'],

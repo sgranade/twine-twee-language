@@ -5,14 +5,21 @@ import {
     InsertTextFormat,
     Position,
     Range,
-    CompletionItem,
     TextEdit,
 } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
+import {
+    CompletionCandidate,
+    GeneratedCompletions,
+    buildCompletionList,
+    generateIndexedPathCompletions,
+    passageNameCompletions,
+    rangeOf,
+} from "../../completion-list";
 import { EmbeddedDocument } from "../../embedded-languages";
 import { LexedToken, tokenize } from "../../js-tokenize";
-import { ProjectIndex, References } from "../../project-index";
+import { ProjectIndex } from "../../project-index";
 import { isVersionAtLeast } from "../../utilities";
 import { MacroInfo, MacroParent } from "./macros";
 import {
@@ -95,70 +102,6 @@ function widgetSpecialVariableNames(
 }
 
 /**
- * A completion a generator offers.
- */
-interface CompletionCandidate {
-    label: string;
-    kind?: CompletionItemKind;
-    /**
-     * Text the client sorts the candidate by, if it's not its label.
-     */
-    sortText?: string;
-    /**
-     * Edit that replaces the list's edit range, such as a container macro's
-     * snippet.
-     */
-    textEdit?: TextEdit;
-    insertTextFormat?: InsertTextFormat;
-    filterText?: string;
-}
-
-/**
- * A generator's completions.
- */
-interface GeneratedCompletions {
-    candidates: CompletionCandidate[];
-    editRange?: Range;
-}
-
-/**
- * Build a completion list.
- *
- * @param generated Generated completions.
- * @returns The completion list.
- */
-function buildCompletionList(generated: GeneratedCompletions): CompletionList {
-    const seenLabels = new Set<string>();
-    const items: CompletionItem[] = [];
-    for (const candidate of generated.candidates) {
-        // If we've already seen the label, drop it
-        if (seenLabels.has(candidate.label)) continue;
-        seenLabels.add(candidate.label);
-        const item: CompletionItem = { ...candidate };
-        if (candidate.textEdit === undefined)
-            item.textEditText = candidate.label;
-        items.push(item);
-    }
-    const completionList = CompletionList.create(items);
-    if (generated.editRange !== undefined) {
-        completionList.itemDefaults = { editRange: generated.editRange };
-    }
-    return completionList;
-}
-
-/**
- * Create a range between two document offsets.
- *
- * @param document Document the offsets are in.
- * @param start Offset where the range starts.
- * @param end Offset where the range ends.
- * @returns The range.
- */
-function rangeOf(document: TextDocument, start: number, end: number): Range {
-    return Range.create(document.positionAt(start), document.positionAt(end));
-}
-
-/**
  * Make completions that replace the text between two document offsets.
  *
  * @param document Document in which to generate the completions.
@@ -221,8 +164,6 @@ function generateVariableAndPropertyCompletions(
     index: ProjectIndex,
 ): GeneratedCompletions | null {
     const { text } = path;
-    // The path ends at the cursor
-    const cursor = path.end;
 
     // The path as captured by the index (e.g. `$x` for `State.variables.x`)
     const prefix = sugarCubeGlobalPrefixRegex.exec(text)?.[0] ?? "";
@@ -248,70 +189,37 @@ function generateVariableAndPropertyCompletions(
     // sigiled variable or a story data object
     if (!isRooted && !sigiledVarOrStoryDataObjectRegex.test(segments[0]))
         return null;
-    const isVariable = segments.length === 1;
     // Leave a bare story data object to API completions
-    if (isVariable && !isSigil(indexedPath[0])) return null;
+    if (segments.length === 1 && !isSigil(indexedPath[0])) return null;
 
-    // A completion replaces the path's last segment, and a state root's
-    // variable leaves out the sigil
-    const labelOf = (contents: string): string => {
-        const last = contents.slice(contents.lastIndexOf(".") + 1);
-        return isRooted && isVariable ? last.slice(1) : last;
-    };
-    // The indexer records the half-typed name at the cursor as a reference,
-    // & we don't want to offer that as a completion if it doesn't exist
-    // as a reference elsewhere
-    const isReferencedAwayFromCursor = (ref: References): boolean =>
-        ref.locations.some(
-            (loc) =>
-                loc.uri !== document.uri ||
-                cursor <= document.offsetAt(loc.range.start) ||
-                document.offsetAt(loc.range.end) < cursor,
-        );
-
-    // Get all variables or properties that start w/the path and have an
-    // equal number of segments
-    const kind = isVariable
-        ? CompletionItemKind.Variable
-        : CompletionItemKind.Property;
-    const candidates = index
-        .getProjectReferences(
-            isVariable
-                ? [
-                      OSugarCubeSymbolKind.VariableSet,
-                      OSugarCubeSymbolKind.Variable,
-                  ]
-                : [
-                      OSugarCubeSymbolKind.PropertySet,
-                      OSugarCubeSymbolKind.Property,
-                  ],
-        )
-        .filter(
-            (ref) =>
-                ref.contents.startsWith(indexedPath) &&
-                ref.contents.split(".").length === segments.length &&
-                isReferencedAwayFromCursor(ref),
-        )
-        .map((ref) => ({ label: labelOf(ref.contents), kind }));
-    // Since no passage sets a widget's special variables and thus the index
-    // never captures them, add them here
-    if (isVariable) {
-        const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
-        candidates.push(
-            ...widgetSpecialVariableNames(widget, formatVersion)
-                .filter((name) => name.startsWith(indexedPath))
-                .map((name) => ({ label: labelOf(name), kind })),
-        );
-    }
     // An empty list still tells the caller the path is a variable's
-    return {
-        candidates,
-        editRange: rangeOf(
-            document,
-            cursor - labelOf(indexedPath).length,
-            path.identifierEnd,
-        ),
-    };
+    return generateIndexedPathCompletions(
+        document,
+        {
+            text: indexedPath,
+            end: path.end,
+            identifierEnd: path.identifierEnd,
+        },
+        index,
+        {
+            variableKinds: [
+                OSugarCubeSymbolKind.VariableSet,
+                OSugarCubeSymbolKind.Variable,
+            ],
+            propertyKinds: [
+                OSugarCubeSymbolKind.PropertySet,
+                OSugarCubeSymbolKind.Property,
+            ],
+            // No passage sets a widget's special variable, so the index
+            // never has them
+            extraVariables: widgetSpecialVariableNames(
+                widget,
+                index.getStoryData()?.storyFormat?.formatVersion,
+            ),
+            // A state root's variable leaves out the sigil
+            labelsOmitSigil: isRooted,
+        },
+    );
 }
 
 /**
@@ -711,42 +619,6 @@ function argumentParameterType(
     return parameters.validate(args).info.argFormatTypes[args.length - 1];
 }
 
-/**
- * Generate completions for passage names.
- *
- * @param document Document in which to generate the completions.
- * @param start Offset where the text the completions replace starts.
- * @param end Offset where that text ends.
- * @param index Project index.
- * @param toInsertText Converts a passage name to the text to insert.
- * @returns Completions.
- */
-function generatePassageNameCompletions(
-    document: TextDocument,
-    start: number,
-    end: number,
-    index: ProjectIndex,
-    toInsertText: (name: string) => string,
-): GeneratedCompletions {
-    const editRange = rangeOf(document, start, end);
-    return {
-        candidates: index.getPassageNames().map((name) => {
-            const candidate: CompletionCandidate = {
-                label: name,
-                kind: CompletionItemKind.Class,
-            };
-            const newText = toInsertText(name);
-            if (newText !== name) {
-                candidate.textEdit = TextEdit.replace(editRange, newText);
-                // Editors filter by the text in the edit range
-                candidate.filterText = newText;
-            }
-            return candidate;
-        }),
-        editRange,
-    };
-}
-
 // Words SugarCube reads as something other than a passage name
 const nonPassageBarewords = new Set([
     "null",
@@ -860,15 +732,15 @@ function generatePassageArgumentCompletions(
     // A bareword's names replace it only up to the position, not through
     // `end` (check: is this right?)
     if (quote === undefined)
-        return generatePassageNameCompletions(
-            document,
-            start,
-            site.path.end,
+        return passageNameCompletions(
+            rangeOf(document, start, site.path.end),
             index,
             passageNameArgument,
         );
-    return generatePassageNameCompletions(document, start, end, index, (name) =>
-        escapeStringText(name, quote),
+    return passageNameCompletions(
+        rangeOf(document, start, end),
+        index,
+        (name) => escapeStringText(name, quote),
     );
 }
 
@@ -891,10 +763,8 @@ function generatePassageReferenceCompletions(
     index: ProjectIndex,
 ): GeneratedCompletions {
     const quote = site.attributeQuote;
-    return generatePassageNameCompletions(
-        document,
-        site.start,
-        site.end,
+    return passageNameCompletions(
+        rangeOf(document, site.start, site.end),
         index,
         (name) =>
             quote === undefined

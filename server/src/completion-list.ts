@@ -1,0 +1,308 @@
+import {
+    CompletionItem,
+    CompletionItemKind,
+    CompletionList,
+    InsertTextFormat,
+    Range,
+    TextEdit,
+} from "vscode-languageserver";
+import { TextDocument } from "vscode-languageserver-textdocument";
+
+import { ProjectIndex } from "./project-index";
+
+/**
+ * A completion offered by a generator.
+ */
+export interface CompletionCandidate {
+    label: string;
+    kind?: CompletionItemKind;
+    /**
+     * Text the client sorts the candidate by, if not its label.
+     */
+    sortText?: string;
+    /**
+     * Edit that replaces its own range, such as a container macro's snippet.
+     */
+    textEdit?: TextEdit;
+    /**
+     * Text that replaces the list's edit range, if not the label.
+     */
+    textEditText?: string;
+    insertTextFormat?: InsertTextFormat;
+    filterText?: string;
+}
+
+/**
+ * A generator's completions and the defaults its items share.
+ */
+export interface GeneratedCompletions {
+    candidates: CompletionCandidate[];
+    /**
+     * Range the candidates replace, unless they have their own edit.
+     */
+    editRange?: Range;
+    /**
+     * Format of the candidates' text, unless they set their own.
+     */
+    insertTextFormat?: InsertTextFormat;
+}
+
+/**
+ * Build a completion list.
+ *
+ * Later candidates with the same label as an earlier one are dropped.
+ *
+ * @param generated Generated completions.
+ * @returns The completion list.
+ */
+export function buildCompletionList(
+    generated: GeneratedCompletions,
+): CompletionList {
+    const seenLabels = new Set<string>();
+    const items: CompletionItem[] = [];
+    for (const candidate of generated.candidates) {
+        if (seenLabels.has(candidate.label)) continue;
+        seenLabels.add(candidate.label);
+        const item: CompletionItem = { ...candidate };
+        if (candidate.textEdit === undefined)
+            item.textEditText ??= candidate.label;
+        items.push(item);
+    }
+    const completionList = CompletionList.create(items);
+    if (
+        generated.editRange !== undefined ||
+        generated.insertTextFormat !== undefined
+    ) {
+        completionList.itemDefaults = {};
+        if (generated.editRange !== undefined)
+            completionList.itemDefaults.editRange = generated.editRange;
+        if (generated.insertTextFormat !== undefined)
+            completionList.itemDefaults.insertTextFormat =
+                generated.insertTextFormat;
+    }
+    return completionList;
+}
+
+/**
+ * Create a range between two document offsets.
+ *
+ * @param document Document the offsets are in.
+ * @param start Offset where the range starts.
+ * @param end Offset where the range ends.
+ * @returns The range.
+ */
+export function rangeOf(
+    document: TextDocument,
+    start: number,
+    end: number,
+): Range {
+    return Range.create(document.positionAt(start), document.positionAt(end));
+}
+
+/**
+ * Are two ranges the same?
+ *
+ * @param a One range, if any.
+ * @param b The other range, if any.
+ * @returns True if both are missing or they cover the same text.
+ */
+function sameRange(a: Range | undefined, b: Range | undefined): boolean {
+    if (a === undefined || b === undefined) return a === b;
+    return (
+        a.start.line === b.start.line &&
+        a.start.character === b.start.character &&
+        a.end.line === b.end.line &&
+        a.end.character === b.end.character
+    );
+}
+
+/**
+ * Join two generators' completions into one list, which takes the first's
+ * defaults. A candidate from the second whose list has a different edit
+ * range, or sets a different text format, gets its own.
+ *
+ * @param first Completions whose defaults the list takes.
+ * @param second Completions that follow them.
+ * @returns The joined completions, or null if both are null.
+ */
+export function joinCompletions(
+    first: GeneratedCompletions | null,
+    second: GeneratedCompletions | null,
+): GeneratedCompletions | null {
+    if (first === null) return second;
+    if (second === null) return first;
+    const differentRange = !sameRange(first.editRange, second.editRange);
+    const differentFormat =
+        second.insertTextFormat !== undefined &&
+        first.insertTextFormat !== second.insertTextFormat;
+    return {
+        ...first,
+        candidates: [
+            ...first.candidates,
+            ...second.candidates.map((c) => {
+                const candidate: CompletionCandidate = { ...c };
+                if (
+                    differentRange &&
+                    candidate.textEdit === undefined &&
+                    second.editRange !== undefined
+                ) {
+                    candidate.textEdit = TextEdit.replace(
+                        second.editRange,
+                        candidate.textEditText ?? candidate.label,
+                    );
+                    delete candidate.textEditText;
+                }
+                if (differentFormat)
+                    candidate.insertTextFormat ??= second.insertTextFormat;
+                return candidate;
+            }),
+        ],
+    };
+}
+
+/**
+ * Generate completions for the project's passage names.
+ *
+ * A name whose inserted text differs from it, such as a quoted or escaped
+ * name, gets its own edit that's filtered by that text.
+ *
+ * @param editRange Range the names replace.
+ * @param index Project index.
+ * @param toInsertText Converts a passage name to the text to insert.
+ * @returns Completions, which are empty if the project has no passages.
+ */
+export function passageNameCompletions(
+    editRange: Range,
+    index: ProjectIndex,
+    toInsertText: (name: string) => string = (name) => name,
+): GeneratedCompletions {
+    return {
+        candidates: index.getPassageNames().map((name) => {
+            const candidate: CompletionCandidate = {
+                label: name,
+                kind: CompletionItemKind.Class,
+            };
+            const newText = toInsertText(name);
+            if (newText !== name) {
+                candidate.textEdit = TextEdit.replace(editRange, newText);
+                // Editors filter by the text in the edit range
+                candidate.filterText = newText;
+            }
+            return candidate;
+        }),
+        editRange,
+    };
+}
+
+/**
+ * A path as the project index records it (such as `$x.y`) ending at the
+ * completion position.
+ */
+export interface IndexedPath {
+    /**
+     * The path's text.
+     */
+    text: string;
+    /**
+     * Document offset where the path ends: the completion position.
+     */
+    end: number;
+    /**
+     * Document offset where the identifier the position is in ends.
+     */
+    identifierEnd: number;
+}
+
+/**
+ * How a story format's index records variables and properties.
+ */
+export interface IndexedPathOptions {
+    /**
+     * Symbol kinds of variable references, set or not.
+     */
+    variableKinds: readonly number[];
+    /**
+     * Symbol kinds of property references, set or not.
+     */
+    propertyKinds: readonly number[];
+    /**
+     * Variables the index doesn't record, such as a widget's special
+     * variables.
+     */
+    extraVariables?: readonly string[];
+    /**
+     * True if variables' labels leave out their sigil, as when a state root
+     * stands in for it.
+     */
+    labelsOmitSigil?: boolean;
+}
+
+/**
+ * Generate completions for variables and properties from the project
+ * index: a variable for a path's first segment, and a property for each
+ * segment after that.
+ *
+ * The completions are the references, set or not, that start with the path
+ * and have as many segments, labeled with their last segment. A completion
+ * replaces the path's last segment through the end of the identifier the
+ * position is in.
+ *
+ * @param document Document in which to generate the completions.
+ * @param path The path.
+ * @param index Project index.
+ * @param options How the index records variables and properties.
+ * @returns Completions, whose list may be empty.
+ */
+export function generateIndexedPathCompletions(
+    document: TextDocument,
+    path: IndexedPath,
+    index: ProjectIndex,
+    {
+        variableKinds,
+        propertyKinds,
+        extraVariables = [],
+        labelsOmitSigil = false,
+    }: IndexedPathOptions,
+): GeneratedCompletions {
+    const cursor = path.end;
+    const segmentCount = path.text.split(".").length;
+    const isVariable = segmentCount === 1;
+    const labelOf = (contents: string): string => {
+        const last = contents.slice(contents.lastIndexOf(".") + 1);
+        return isVariable && labelsOmitSigil ? last.slice(1) : last;
+    };
+    // The indexer can record the half-typed name at the cursor as a
+    // reference, so offer a name only if it's referenced anywhere else
+    const isReferencedAwayFromCursor = (
+        locations: readonly { uri: string; range: Range }[],
+    ): boolean =>
+        locations.some(
+            (loc) =>
+                loc.uri !== document.uri ||
+                cursor <= document.offsetAt(loc.range.start) ||
+                document.offsetAt(loc.range.end) < cursor,
+        );
+
+    const kind = isVariable
+        ? CompletionItemKind.Variable
+        : CompletionItemKind.Property;
+    const names = index
+        .getProjectReferences(isVariable ? variableKinds : propertyKinds)
+        .filter(
+            (ref) =>
+                ref.contents.startsWith(path.text) &&
+                ref.contents.split(".").length === segmentCount &&
+                isReferencedAwayFromCursor(ref.locations),
+        )
+        .map((ref) => ref.contents);
+    if (isVariable)
+        names.push(...extraVariables.filter((v) => v.startsWith(path.text)));
+    return {
+        candidates: names.map((name) => ({ label: labelOf(name), kind })),
+        editRange: rangeOf(
+            document,
+            cursor - labelOf(path.text).length,
+            path.identifierEnd,
+        ),
+    };
+}
