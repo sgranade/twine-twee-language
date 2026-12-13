@@ -668,6 +668,8 @@ describe("Completions", () => {
                     Range.create(0, 6, 0, 13),
                     Range.create(0, 6, 0, 13),
                 ],
+                // A `->` split by the position doesn't divide the link
+                [" [[b -", "> c]]", null, null],
                 // A link's text runs from the line's first open [[. In
                 // SugarCube, that link can't close before the line ends, so
                 // the second [[ opens the link.

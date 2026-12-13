@@ -461,6 +461,8 @@ describe("SugarCube Completions", () => {
             ['<svg><a data-passage="P" @title="$go|"></a></svg>', ["$gold"]],
             ['<svg><rect @title="$go|"/></svg>', []],
             ['<svg><rect data-passage="|"/></svg>', []],
+            // A malformed attribute before `data-passage` breaks the tag
+            ['<a "x" data-passage="Sa|', []],
             // Script code gets APIs
             [":: S [script]\nSa|", ["Save"]],
             [":: S [script]\nSave.b|", ["Save.base64", "Save.browser"]],
@@ -571,6 +573,8 @@ describe("SugarCube Completions", () => {
                 '<<audio "bgm" play>>',
             ],
             ['<<audio ":ui:not(b|', "bgm", "Constant", '<<audio ":ui:not(bgm'],
+            // An unclosed string's value ends at the position
+            ['<<audio "b|gm', "bgm", "Constant", '<<audio "bgmgm'],
             [
                 '<<audio "bgm :u|i:all">>',
                 ":ui",
@@ -932,6 +936,8 @@ describe("SugarCube Completions", () => {
                 "testy>>${0}<</testy>>",
                 14,
             ],
+            // A >> in a string isn't the tag's end
+            ['Let\'s try <<te| "a>>b"', undefined, "testy>>${0}<</testy>>", 14],
             // Following text and a >>
             [
                 "Let's try <<te| other arguments>> stuff",
@@ -1081,6 +1087,26 @@ describe("SugarCube Completions", () => {
                 "[img[a.png][Ne|xt]]",
                 "Next Room",
                 "[img[a.png][Next Room]]",
+                undefined,
+            ],
+            // A source can hold nested brackets
+            [
+                "[img[a[1].png][Ne|xt]]",
+                "Next Room",
+                "[img[a[1].png][Next Room]]",
+                undefined,
+            ],
+            // Markup that doesn't parse ends the link at the position
+            [
+                "[img[a.png][Ne|xt]",
+                "Next Room",
+                "[img[a.png][Next Roomxt]",
+                undefined,
+            ],
+            [
+                "[img[a.png][Ne|xt] more]]",
+                "Next Room",
+                "[img[a.png][Next Roomxt] more]]",
                 undefined,
             ],
             [

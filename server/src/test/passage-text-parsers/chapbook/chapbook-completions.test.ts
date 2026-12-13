@@ -368,12 +368,20 @@ describe("Chapbook Completions", () => {
                 { customModifiers: [customModifierSymbol("custom modifier")] },
                 "custom modifier",
             ],
+            [
+                "built-in (not a same-named custom)",
+                {
+                    modifiers: [modModifier()],
+                    customModifiers: [customModifierSymbol("mod")],
+                },
+                "mod",
+            ],
         ];
         for (const [source, options, label] of nameSourceRows) {
             it(`should suggest ${source} modifiers after a [ at the start of the line`, () => {
                 const results = chapbookCompletionsAt("[ he|re ", options);
 
-                expect(results?.items[0]?.label).to.eql(label);
+                expect(results?.items.map((i) => i.label)).to.eql([label]);
                 expect(results?.itemDefaults?.editRange).to.eql(
                     Range.create(1, 2, 1, 7),
                 );
@@ -547,6 +555,21 @@ describe("Chapbook Completions", () => {
                     customInserts: [customInsertSymbol("custom insert", info)],
                 }),
             ],
+            // The custom insert's required argument would change its edit text
+            [
+                "built-in (not a same-named custom)",
+                "test insert",
+                (info) => ({
+                    inserts: [testInsert(info)],
+                    customInserts: [
+                        customInsertSymbol("test insert", {
+                            firstArgument: {
+                                required: ArgumentRequirement.required,
+                            },
+                        }),
+                    ],
+                }),
+            ],
         ];
 
         const nameEditRangeRows: readonly (readonly [string, string, Range])[] =
@@ -577,7 +600,7 @@ describe("Chapbook Completions", () => {
                 it(`should suggest ${source} insert names after a { ${where}`, () => {
                     const results = chapbookCompletionsAt(text, project());
 
-                    expect(results?.items[0]?.label).to.eql(name);
+                    expect(results?.items.map((i) => i.label)).to.eql([name]);
                     expect(results?.items[0]?.textEditText).to.eql(name);
                     expect(results?.itemDefaults?.editRange).to.eql(range);
                 });
