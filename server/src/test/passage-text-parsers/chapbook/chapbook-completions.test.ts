@@ -537,7 +537,7 @@ describe("Chapbook Completions", () => {
 
                 expect(results?.items[0].label).to.eql("I'm a passage!");
                 expect(results?.items[0].textEditText).to.eql(
-                    "'I'm a passage!'",
+                    `"I'm a passage!"`,
                 );
                 expect(results?.itemDefaults?.editRange).to.eql(range);
             });
@@ -545,14 +545,62 @@ describe("Chapbook Completions", () => {
     });
 
     describe("Inserts", () => {
-        // A passage name holding $ or \ inserts as written, quoted unless
-        // the argument already has quotes. Each row is [where, text, text
-        // the item inserts].
-        for (const [where, text, inserted] of [
-            ["a bare argument", "{test insert: |}", "'Pay $5 \\o/'"],
-            ["a quoted argument", "{test insert: 'P|'}", "Pay $5 \\o/"],
+        // A passage name is inserted as plain text with appropriate quote marks
+        // and escapes: quoted with ' or, if only ' is in the name, ", or escaped
+        // if the argument has both. Each row is [where, passage name text, text
+        // the item inserts, edit range].
+        for (const [where, name, text, inserted, range] of [
+            [
+                "$ and \\ in a bare argument",
+                "Pay $5 \\o/",
+                "{test insert: |}",
+                "'Pay $5 \\\\o/'",
+                Range.create(1, 14, 1, 14),
+            ],
+            [
+                "$ and \\ in a quoted argument",
+                "Pay $5 \\o/",
+                "{test insert: 'P|'}",
+                "Pay $5 \\\\o/",
+                Range.create(1, 15, 1, 16),
+            ],
+            [
+                '" in a bare argument',
+                'Say "hi"',
+                "{test insert: |}",
+                `'Say "hi"'`,
+                Range.create(1, 14, 1, 14),
+            ],
+            [
+                "' and \" in a bare argument",
+                `I'm "here"`,
+                "{test insert: |}",
+                `'I\\'m "here"'`,
+                Range.create(1, 14, 1, 14),
+            ],
+            [
+                "' typed after an opening '",
+                "I'm a passage!",
+                "{test insert: '|}",
+                "I\\'m a passage!'",
+                Range.create(1, 15, 1, 15),
+            ],
+            [
+                "' typed after an opening \"",
+                "I'm a passage!",
+                '{test insert: "|}',
+                `I'm a passage!"`,
+                Range.create(1, 15, 1, 15),
+            ],
+            [
+                '" typed in a "-quoted argument',
+                'Say "hi"',
+                '{test insert: "S|"}',
+                'Say \\"hi\\"',
+                Range.create(1, 15, 1, 16),
+            ],
         ] as const) {
-            it(`should insert a passage name holding $ and \\ as plain text in ${where}`, () => {
+            it(`should insert a passage name holding ${where} as a string Chapbook reads as the name`, () => {
                 const results = chapbookCompletionsAt(text, {
                     inserts: [
                         testInsert({
@@ -562,10 +610,11 @@ describe("Chapbook Completions", () => {
                             },
                         }),
                     ],
-                    passageName: "Pay $5 \\o/",
+                    passageName: name,
                 });
 
                 expect(results?.items[0].textEditText).to.equal(inserted);
+                expect(results?.itemDefaults?.editRange).to.eql(range);
                 expect(
                     results?.items[0].insertTextFormat ??
                         results?.itemDefaults?.insertTextFormat ??
@@ -816,7 +865,7 @@ describe("Chapbook Completions", () => {
 
                     expect(results?.items[0].label).to.eql("I'm a passage!");
                     expect(results?.items[0].textEditText).to.eql(
-                        "'I'm a passage!'",
+                        `"I'm a passage!"`,
                     );
                     expect(results?.itemDefaults?.editRange).to.eql(
                         Range.create(1, cursor, 1, cursor),
@@ -841,7 +890,7 @@ describe("Chapbook Completions", () => {
             );
 
             expect(results?.items[0].label).to.eql("I'm a passage!");
-            expect(results?.items[0].textEditText).to.eql("I'm a passage!");
+            expect(results?.items[0].textEditText).to.eql("I\\'m a passage!");
             expect(results?.itemDefaults?.editRange).to.eql(
                 Range.create(1, 25, 1, 36),
             );
@@ -965,7 +1014,7 @@ describe("Chapbook Completions", () => {
             );
 
             expect(results?.items[0].label).to.eql("I'm a passage!");
-            expect(results?.items[0].textEditText).to.eql("I'm a passage!");
+            expect(results?.items[0].textEditText).to.eql("I\\'m a passage!");
             expect(results?.itemDefaults?.editRange).to.eql(
                 Range.create(1, 30, 1, 34),
             );

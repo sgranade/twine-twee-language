@@ -17,7 +17,7 @@ import {
 } from "../../completion-list";
 import { EmbeddedDocument } from "../../embedded-languages";
 import { ProjectIndex } from "../../project-index";
-import { removeAndCountPadding } from "../../utilities";
+import { escapeStringText, removeAndCountPadding } from "../../utilities";
 import {
     divideChapbookPassage,
     findStartOfModifierOrInsert,
@@ -282,6 +282,17 @@ function insertPropertiesToCompletionItems(
 }
 
 /**
+ * Choose the quote to wrap a string in: `'`, unless the text already has a
+ * `'` but no `"`. The text then needs escaping only if it holds both quotes.
+ *
+ * @param text Text that will go in the string.
+ * @returns The quote character.
+ */
+function stringQuoteFor(text: string): string {
+    return text.includes("'") && !text.includes('"') ? '"' : "'";
+}
+
+/**
  * Generate completions for passage names.
  *
  * @param document Document in which to generate the completions.
@@ -302,28 +313,35 @@ function generatePassageCompletions(
     // leave those in place so editors that reduce completion options
     // based on that existing text don't fail because none of the
     // passage names start with quote marks
-    let prefix = "'";
-    let suffix = "'";
+    let typedQuote: string | undefined;
+    let addOpening = true;
+    let addClosing = true;
     const [sec, padLeft, padRight] = removeAndCountPadding(section);
     start += padLeft;
     end -= padRight;
     if (sec.startsWith("'") || sec.startsWith('"')) {
-        prefix = "";
-        suffix = sec[0];
+        typedQuote = sec[0];
+        addOpening = false;
         start++;
     }
-    if (sec.endsWith("'") || sec.endsWith('"')) {
-        suffix = "";
-        if (prefix !== "") prefix = sec.slice(-1);
+    // A lone quote is an opening quote, not also the closing one
+    if (
+        (sec.endsWith("'") || sec.endsWith('"')) &&
+        (addOpening || sec.length > 1)
+    ) {
+        typedQuote ??= sec.slice(-1);
+        addClosing = false;
         end--;
     }
 
     return {
         candidates: index.getPassageNames().map((p) => {
+            const quote = typedQuote ?? stringQuoteFor(p);
+            const escaped = escapeStringText(p, quote);
             return {
                 label: p,
                 kind: CompletionItemKind.Class,
-                textEditText: `${prefix}${p}${suffix}`,
+                textEditText: `${addOpening ? quote : ""}${escaped}${addClosing ? quote : ""}`,
             };
         }),
         insertTextFormat: InsertTextFormat.PlainText,

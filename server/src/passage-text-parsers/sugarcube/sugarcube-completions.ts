@@ -20,7 +20,7 @@ import {
 import { EmbeddedDocument } from "../../embedded-languages";
 import { LexedToken, tokenize } from "../../js-tokenize";
 import { ProjectIndex } from "../../project-index";
-import { isVersionAtLeast } from "../../utilities";
+import { escapeStringText, isVersionAtLeast } from "../../utilities";
 import { MacroInfo, MacroParent } from "./macros";
 import {
     AudioArgument,
@@ -627,17 +627,6 @@ const nonPassageBarewords = new Set([
     "NaN",
     "Infinity",
 ]);
-
-/**
- * Escape text to go inside a quoted string.
- *
- * @param text Text to escape.
- * @param quote The string's quote character.
- * @returns The escaped text.
- */
-function escapeStringText(text: string, quote: string): string {
-    return text.replace(/\\/g, "\\\\").replaceAll(quote, `\\${quote}`);
-}
 
 /**
  * Convert a passage name to a macro argument that SugarCube reads as that

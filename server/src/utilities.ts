@@ -178,6 +178,17 @@ export function eraseMatches(
 const paddingAndTextRegex = /^(\s*)(.*?)(\s*)$/s;
 
 /**
+ * Escape text to go inside a quoted JavaScript string.
+ *
+ * @param text Text to escape.
+ * @param quote The string's quote character.
+ * @returns The escaped text.
+ */
+export function escapeStringText(text: string, quote: string): string {
+    return text.replace(/\\/g, "\\\\").replaceAll(quote, `\\${quote}`);
+}
+
+/**
  * Remove padding from a string and capture how many pad characters were removed.
  *
  * @param s String to remove leading padding from.

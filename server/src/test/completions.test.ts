@@ -529,16 +529,7 @@ describe("Completions", () => {
                 ]);
             });
 
-            it("should suggest passage names for the starting passage", async () => {
-                const result = await storyDataCompletionsAt(
-                    '{\n"start": "|"\n}',
-                    { passages: ["Testy"] },
-                );
-
-                expect(result?.items.map((i) => i.label)).to.eql(['"Testy"']);
-            });
-
-            // A passage name inserts as written as a JSON string. Each row is
+            // A passage name inserts as written, as a JSON string. Each row is
             // [passage name, text the item inserts].
             for (const [name, inserted] of [
                 ["Testy", '"Testy"'],
@@ -989,13 +980,13 @@ describe("Completions", () => {
             "cost$5\\x",
             "cost$5\\x",
         ],
-        // Chapbook quotes the name
+        // Chapbook quotes the name and escapes it as a JavaScript string
         [
             "a Chapbook insert's passage argument",
             "{embed passage: |}",
             { chapbook: "2.2.0", passages: ["Pay $5 \\o/"] },
             "Pay $5 \\o/",
-            "'Pay $5 \\o/'",
+            "'Pay $5 \\\\o/'",
         ],
     ];
     for (const [where, text, project, label, inserted] of plainTextRows) {
