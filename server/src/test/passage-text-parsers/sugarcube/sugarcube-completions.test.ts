@@ -1070,6 +1070,26 @@ describe("SugarCube Completions", () => {
                 "<a data-passage='It&#39;s",
                 undefined,
             ],
+            // A `<` operator in an earlier value doesn't start a tag
+            [
+                '<a title="1 < 2" data-passage="Sa|',
+                "Say",
+                '<a title="1 < 2" data-passage="Say',
+                undefined,
+            ],
+            // An image's link takes the name as it is, through the link's end
+            [
+                "[img[a.png][Ne|xt]]",
+                "Next Room",
+                "[img[a.png][Next Room]]",
+                undefined,
+            ],
+            [
+                "<<link [img[a.png][Ne|",
+                "Next Room",
+                "<<link [img[a.png][Next Room",
+                undefined,
+            ],
             // A T3LT custom macro's `passage` parameter
             [
                 '<<mygo "go" "Ne|',

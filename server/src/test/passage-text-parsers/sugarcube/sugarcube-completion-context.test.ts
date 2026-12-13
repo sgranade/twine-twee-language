@@ -56,18 +56,34 @@ function summarize(
         const rest = text.slice(cursor, p.identifierEnd);
         return `"${p.text}${rest !== "" ? `|${rest}` : ""}"@${p.start - base}`;
     };
+    // A macro's `>>` on its name's line and the offset past it, after
+    // `..` if more than spaces come between the name and it
+    const close = (c: { end: number; followsName: boolean } | undefined) =>
+        c === undefined ? "" : ` ${c.followsName ? "" : ".."}>>${c.end - base}`;
     switch (site.kind) {
         case "header":
             return "header";
         case "markup":
             return `markup ${path(site.path)}`;
-        case "macro-name":
         case "template-name":
             return `${site.kind} ${site.nameStart - base}-${site.nameEnd - base}`;
+        case "macro-name":
+            return (
+                `${site.kind} ${site.nameStart - base}-${site.nameEnd - base}` +
+                close(site.close)
+            );
         case "macro-close-name":
             return (
                 `${site.kind} ${site.nameStart - base}-${site.nameEnd - base}` +
-                ` [${site.closable.map((c) => c.name).join(",")}]`
+                ` [${site.closable.map((c) => c.name).join(",")}]` +
+                close(site.close)
+            );
+        case "passage-reference":
+            return (
+                `passage-reference ${site.start - base}-${site.end - base}` +
+                (site.attributeQuote !== undefined
+                    ? ` ${site.attributeQuote}`
+                    : "")
             );
         case "after-macro":
             return `after-macro ${site.macro.isClosing ? "/" : ""}${site.macro.name}`;
@@ -110,15 +126,31 @@ describe("SugarCube Completion Context", () => {
         ["<span @title=Sa|>", 'twinescript expression "Sa"@13'],
         ["<span @title=\"'Sa|'\">", 'twinescript string "Sa"@15'],
         ['<span title="Sa|">', 'markup "Sa"@13'],
+        // Passage references
+        ['<a data-passage="Sa|', 'passage-reference 17-19 "'],
+        ['<a data-passage="Sa|y" title="x">', 'passage-reference 17-20 "'],
+        ["<a DATA-PASSAGE='It|'>", "passage-reference 17-19 '"],
+        ['<a title="1 < 2" data-passage="Sa|', 'passage-reference 31-33 "'],
+        ['<a data-passage="$x|', 'markup "$x"@17'],
+        ['/* <a data-passage="Sa| */', 'markup "Sa"@20'],
+        ["[img[a.png][Ne|", "passage-reference 12-14"],
+        ["[img[a.png][Ne|xt]]", "passage-reference 12-16"],
+        ["[img[a.png][$x|", 'markup "$x"@12'],
+        ["<<link [img[a.png][Ne|", "passage-reference 19-21"],
+        ["<<link [img[a.png][Ne|xt]]>>", "passage-reference 19-23"],
         // Macro names
         ["<<|", "macro-name 2-2"],
         ["Let's try <<te|", "macro-name 12-14"],
-        ["<<te|sty>>", "macro-name 2-7"],
+        ["<<te|sty>>", "macro-name 2-7 >>9"],
+        ["<<if| $x>>", "macro-name 2-4 ..>>9"],
+        ['<<if| "a>>b">>', "macro-name 2-4 ..>>13"],
+        ["<<if|\n>>", "macro-name 2-4"],
         ["<<my-wi|", "macro-name 2-7"],
         ["<<<se|", "macro-name 3-5"],
         ["<<endi|", "macro-name 2-6"],
         ["<</|", "macro-close-name 3-3 []"],
-        ["<</if|>>", "macro-close-name 3-5 []"],
+        ["<</if|>>", "macro-close-name 3-5 [] >>7"],
+        ["<</if| >>", "macro-close-name 3-5 [] >>8"],
         ["<<if $x>><<for _i range 3>><</|", "macro-close-name 30-30 [for,if]"],
         // Arguments
         ["<<=|", 'argument expression = #0 [] ""@3'],
@@ -190,7 +222,10 @@ describe("SugarCube Completion Context", () => {
         ["<<script>>x<</sc|ri", "macro-close-name 14-18 [script]"],
         ['<<script>>"<</|"', "macro-close-name 14-14 [script]"],
         ["<<if $x>><<script>>x<</|", "macro-close-name 23-23 [script]"],
-        ["<<if $x>><<script>>x<</|script>>", "macro-close-name 23-29 [script]"],
+        [
+            "<<if $x>><<script>>x<</|script>>",
+            "macro-close-name 23-29 [script] >>31",
+        ],
         [":: P [script]\n<</|", 'script javascript ""@17'],
         // Blocks that hide macros
         ["/* <<se| */", 'markup "se"@5'],
@@ -202,7 +237,7 @@ describe("SugarCube Completion Context", () => {
         ["<style><<se|</style>", 'markup "se"@9'],
         ["<!-- <<se| -->", 'markup "se"@7'],
         ["/* $fo| */", 'markup "$fo"@3'],
-        // Template names, from 2.29.0
+        // Template names, from 2.29.0 on
         ["?yo|", "template-name 1-3"],
         ["Really?|", "template-name 7-7"],
         ["?yo|lo-x there", "template-name 1-7"],
@@ -264,6 +299,23 @@ describe("SugarCube Completion Context", () => {
                 containers,
             );
             expect(context.widget).to.equal(widget);
+        });
+    }
+
+    for (const [text, valueEnd] of [
+        ['<<goto "Fo|o">>', 11],
+        ['<<goto "Fo|o', 10],
+        ["<<playlist p|l play>>", 13],
+        ["<<audio tr|ack>>", 13],
+        ["<<audio |track>>", 13],
+        ["<<audio | track>>", 8],
+    ] as const) {
+        it(`should end the argument's value at ${valueEnd} in ${JSON.stringify(text)}`, () => {
+            const context = classify(text);
+
+            expect(context.site.kind).to.equal("argument");
+            if (context.site.kind !== "argument") return;
+            expect(context.site.valueEnd - header.length).to.equal(valueEnd);
         });
     }
 

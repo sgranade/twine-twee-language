@@ -82,6 +82,20 @@ export interface OpenContainer {
 }
 
 /**
+ * A macro's `>>` on the line of its name.
+ */
+export interface MacroClose {
+    /**
+     * Document offset just past the `>>`.
+     */
+    end: number;
+    /**
+     * Whether only spaces and tabs come between the name and the `>>`.
+     */
+    followsName: boolean;
+}
+
+/**
  * What a completion position is in.
  */
 export type CompletionSite =
@@ -95,7 +109,13 @@ export type CompletionSite =
      */
     | { kind: "svg-block" }
     /** A macro's name after `<<`, from `nameStart` to the end of the word */
-    | { kind: "macro-name"; nameStart: number; nameEnd: number }
+    | {
+          kind: "macro-name";
+          nameStart: number;
+          nameEnd: number;
+          /** The macro's `>>`, if it has one on the name's line */
+          close: MacroClose | undefined;
+      }
     /**
      * A template's name after `?` in markup, from `nameStart` to the end of
      * the name
@@ -111,6 +131,30 @@ export type CompletionSite =
            * first.
            */
           closable: readonly OpenContainer[];
+          /** The macro's `>>`, if it has one on the name's line */
+          close: MacroClose | undefined;
+      }
+    /**
+     * A passage name SugarCube reads from markup (a `data-passage`
+     * attribute's quoted value or an image's link). Text that starts w/a
+     * variable's sigil is TwineScript instead so it's not a passage
+     * reference.
+     */
+    | {
+          kind: "passage-reference";
+          /** Document offset of the reference's start */
+          start: number;
+          /**
+           * Document offset of the reference's end: its closing delimiter
+           * on the line, or else the position
+           */
+          end: number;
+          /**
+           * The quote around the attribute value the reference is in, if
+           * any. A passage name's own such quotes are written as HTML
+           * entities there.
+           */
+          attributeQuote?: '"' | "'";
       }
     /** Directly after the `>>` that ends a macro */
     | { kind: "after-macro"; macro: MacroRef }
@@ -138,6 +182,13 @@ export type CompletionSite =
            * position, or undefined if the position starts a new argument.
            */
           currentArgument: ArgumentToken | undefined;
+          /**
+           * Document offset of the end of the argument's value (before a
+           * string's closing quote, or else the end of a bareword or other
+           * token), or the position if the value is an unclosed string or no
+           * argument holds or starts at the position.
+           */
+          valueEnd: number;
       }
     /** A script passage or a `<<script>>` macro's body */
     | { kind: "script"; language: "javascript" | "twinescript"; path: Path }
@@ -373,14 +424,107 @@ function macroNameSpanAt(
     passageOffset: number,
     nameStart: number,
     at: number,
-): { nameStart: number; nameEnd: number } | undefined {
+):
+    | { nameStart: number; nameEnd: number; close: MacroClose | undefined }
+    | undefined {
     macroWordNameRegex.lastIndex = nameStart;
     const wordLength = macroWordNameRegex.exec(erased)?.[0].length ?? 0;
     if (at < nameStart || at > nameStart + wordLength) return undefined;
+    const nameEnd = nameStart + wordLength;
     return {
         nameStart: passageOffset + nameStart,
-        nameEnd: passageOffset + nameStart + wordLength,
+        nameEnd: passageOffset + nameEnd,
+        close: macroCloseOnLine(erased, passageOffset, nameEnd),
     };
+}
+
+/**
+ * Find the `>>` of the macro whose name ends at an offset if the macro
+ * closes on the name's line.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param passageOffset Document offset of the passage text.
+ * @param nameEnd Offset of the end of the macro's name in the passage text.
+ * @returns The macro's `>>`, or undefined if it isn't on the name's line.
+ */
+function macroCloseOnLine(
+    erased: string,
+    passageOffset: number,
+    nameEnd: number,
+): MacroClose | undefined {
+    const closeAt = macroCloseOnLineAt(erased, nameEnd, nameEnd);
+    if (closeAt === undefined) return undefined;
+    return {
+        end: passageOffset + closeAt + 2,
+        followsName: /^[ \t]*$/.test(erased.slice(nameEnd, closeAt)),
+    };
+}
+
+/**
+ * Find the `>>` that ends a macro if it's on the line of an offset.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param bodyAt Offset in the passage text where the search through the
+ * macro's body starts.
+ * @param at Offset on the line.
+ * @returns Offset of the `>>` in the passage text, or undefined if the
+ * macro doesn't close by the end of the line.
+ */
+function macroCloseOnLineAt(
+    erased: string,
+    bodyAt: number,
+    at: number,
+): number | undefined {
+    const end = findMacroEnd(erased.slice(0, lineEndAt(erased, at)), bodyAt);
+    return end === undefined ? undefined : end - ">>".length;
+}
+
+/**
+ * Get the end of the line an offset is on.
+ *
+ * @param text Text containing the line.
+ * @param at Offset on the line.
+ * @returns Offset of the line's newline, or the end of the text.
+ */
+function lineEndAt(text: string, at: number): number {
+    const lineEnd = text.indexOf("\n", at);
+    return lineEnd === -1 ? text.length : lineEnd;
+}
+
+/**
+ * Find where the value of the macro argument at an offset ends.
+ *
+ * The argument is lexed through the end of its line or the macro's `>>`,
+ * whichever comes first.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param from Offset of the argument's start in the passage text.
+ * @param at Position in the passage text.
+ * @param bodyAt Offset of the macro's body in the passage text.
+ * @returns Offset in the passage text of the value's end: before a string's
+ * closing quote, or the end of another token. The position if the value is
+ * an unclosed string or no token starts at `from`.
+ */
+function argumentValueEndAt(
+    erased: string,
+    from: number,
+    at: number,
+    bodyAt: number,
+): number {
+    const bound =
+        macroCloseOnLineAt(erased, bodyAt, at) ?? lineEndAt(erased, at);
+    const token = tokenizeMacroArguments(erased.slice(from, bound), 0).at(0);
+    if (
+        token === undefined ||
+        token.at !== 0 ||
+        token.type === MacroParse.Item.Error
+    )
+        return at;
+    const length =
+        token.type === MacroParse.Item.String
+            ? token.text.length - 1
+            : token.text.length;
+    return Math.max(at, from + length);
 }
 
 /**
@@ -437,6 +581,14 @@ function classifyInMacro(
     else if (/\s/.test(bodyText.at(-1) ?? "")) argumentIndex = tokens.length;
     else argumentIndex = tokens.length - 1;
 
+    const currentArgument = tokens.at(argumentIndex);
+
+    // Image markup that's still open (e.g. `<<link [img[x.png][Ne`)
+    if (currentArgument?.text.startsWith("[")) {
+        const imageLink = imageLinkSiteAt(erased, passageOffset, at);
+        if (imageLink !== undefined) return imageLink;
+    }
+
     return {
         kind: "argument",
         in: lexicalSpotAtEnd(text.slice(passageOffset + head.headEnd, offset)),
@@ -445,7 +597,15 @@ function classifyInMacro(
         argumentsStart: passageOffset + head.headEnd,
         argumentIndex,
         earlierArguments: tokens.slice(0, argumentIndex),
-        currentArgument: tokens.at(argumentIndex),
+        currentArgument,
+        valueEnd:
+            passageOffset +
+            argumentValueEndAt(
+                erased,
+                (currentArgument?.at ?? offset) - passageOffset,
+                at,
+                head.bodyAt,
+            ),
     };
 }
 
@@ -511,8 +671,9 @@ function linkSetterStartAt(erased: string, at: number): number | undefined {
  * @param erased Passage text with unparsed text erased.
  * @param at Position in the passage text.
  * @returns The markup, the line up to the position w/the closing that
- * ends the markup, and the line's offset in the passage text; or undefined
- * if the position isn't in square bracket markup.
+ * ends the markup, the line's offset in the passage text, and the markup's
+ * offset in the line; or undefined if the position isn't in square bracket
+ * markup.
  */
 function squareBracketMarkupAt(
     erased: string,
@@ -522,6 +683,8 @@ function squareBracketMarkupAt(
           markup: ReturnType<typeof parseSquareBracketedMarkup>;
           line: string;
           lineStart: number;
+          /** Offset in the line of the markup's opening */
+          open: number;
       }
     | undefined {
     // The markup up to the position is parsed as if it closed there.
@@ -536,7 +699,7 @@ function squareBracketMarkupAt(
             if (markup.error !== undefined) continue;
             // Markup that closes before the position doesn't hold it
             if (markup.endPosition !== line.length) break;
-            return { markup, line, lineStart };
+            return { markup, line, lineStart, open: m.index };
         }
     }
     return undefined;
@@ -548,15 +711,37 @@ const partialTemplateNameRegex = new RegExp(`\\?(?:${templateNamePattern})?$`);
 const templateNameRestRegex = /^[\w-]*/;
 // A bare URL that ends the text, which SugarCube matches before a template
 const urlEndRegex = new RegExp(`${bareUrlPattern}$`);
+// The start of an HTML tag, including its name and any complete attributes
+const htmlTagHeadPattern = `^<[a-z][^\\s/>]*(?:\\s+${htmlAttrName}(?:\\s*=\\s*${htmlAttrValue})?)*`;
 // An HTML tag up to the position, which may end in an attribute value's
 // open quote
 const htmlTagPrefixRegex = new RegExp(
-    `^<[a-z][^\\s/>]*(?:\\s+${htmlAttrName}(?:\\s*=\\s*${htmlAttrValue})?)*` +
+    htmlTagHeadPattern +
         `(?:\\s+${htmlAttrName}\\s*=\\s*(?:"[^"]*|'[^']*))?\\s*$`,
     "i",
 );
 // A whole HTML tag where the search starts
 const htmlTagAtRegex = new RegExp(htmlTag, "y");
+
+/**
+ * Find the start of the HTML tag a position may be in.
+ *
+ * n.b. a `<` operator (`1 < 2`) doesn't start a tag.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param at Position in the passage text.
+ * @returns Offset of the tag's `<`, or undefined if there's none.
+ */
+function tagStartBefore(erased: string, at: number): number | undefined {
+    for (
+        let tagStart = at > 0 ? erased.lastIndexOf("<", at - 1) : -1;
+        tagStart !== -1;
+        tagStart = tagStart > 0 ? erased.lastIndexOf("<", tagStart - 1) : -1
+    ) {
+        if (/[A-Za-z]/.test(erased[tagStart + 1] ?? "")) return tagStart;
+    }
+    return undefined;
+}
 
 /**
  * Is a position in an HTML tag? SugarCube doesn't wikify a tag's attribute
@@ -567,17 +752,8 @@ const htmlTagAtRegex = new RegExp(htmlTag, "y");
  * @returns True if the position is in an HTML tag.
  */
 function isInHtmlTag(erased: string, at: number): boolean {
-    // A tag starts at a `<` followed by its name. The position is in it if the
-    // tag closes after the position, or if the tag is still being typed: it's
-    // unclosed, and starts on the position's line. A stray `<` on an earlier
-    // line (`if a <b then`) isn't a tag, as in SugarCube.
-
-    // A `<` operator (`1 < 2`) doesn't start a tag
-    let tagStart = erased.lastIndexOf("<", at - 1);
-    while (tagStart !== -1 && !/[A-Za-z]/.test(erased[tagStart + 1] ?? "")) {
-        tagStart = tagStart > 0 ? erased.lastIndexOf("<", tagStart - 1) : -1;
-    }
-    if (tagStart === -1) return false;
+    const tagStart = tagStartBefore(erased, at);
+    if (tagStart === undefined) return false;
     const prefix = erased.slice(tagStart, at);
     if (!htmlTagPrefixRegex.test(prefix)) return false;
     htmlTagAtRegex.lastIndex = tagStart;
@@ -624,7 +800,7 @@ function templateNameSiteAt(
 // evaluates as TwineScript. Group 1 is set for a `datta-setter` attribute,
 // and group 2, 3, or 4 is the value up to the position.
 const twineScriptAttributeValueRegex = new RegExp(
-    `^<[a-z][^\\s/>]*(?:\\s+${htmlAttrName}(?:\\s*=\\s*${htmlAttrValue})?)*` +
+    htmlTagHeadPattern +
         `\\s+(?:(data-setter)|(?:@|sc-eval:)${htmlAttrName})\\s*=\\s*` +
         `(?:"([^"]*)|'([^']*)|([^\\s"'=<>\`]*))$`,
     "i", // The browser lowercases attribute names so we don't care about case
@@ -643,24 +819,117 @@ function twineScriptAttributeStartAt(
     erased: string,
     at: number,
 ): { start: number; twineScriptKind: TwineScriptKind } | undefined {
-    // A tag starts at a `<` followed by its name, so a `<` operator in a
-    // value (`1 < 2`) doesn't
-    for (
-        let tagStart = erased.lastIndexOf("<", at - 1);
-        tagStart !== -1;
-        tagStart = tagStart > 0 ? erased.lastIndexOf("<", tagStart - 1) : -1
-    ) {
-        if (!/[A-Za-z]/.test(erased[tagStart + 1] ?? "")) continue;
-        const m = twineScriptAttributeValueRegex.exec(
-            erased.slice(tagStart, at),
-        );
-        if (m === null) return undefined;
-        return {
-            start: at - (m[2] ?? m[3] ?? m[4]).length,
-            twineScriptKind: m[1] === undefined ? "expression" : "setter",
-        };
-    }
-    return undefined;
+    const tagStart = tagStartBefore(erased, at);
+    if (tagStart === undefined) return undefined;
+    const m = twineScriptAttributeValueRegex.exec(erased.slice(tagStart, at));
+
+    if (m === null) return undefined;
+    return {
+        start: at - (m[2] ?? m[3] ?? m[4]).length,
+        twineScriptKind: m[1] === undefined ? "expression" : "setter",
+    };
+}
+
+// An HTML tag up to the position in its `data-passage` attribute's quoted
+// value. Group 1 or 2 is the value up to the position in double or single
+// quotes.
+const dataPassageAttributeRegex = new RegExp(
+    htmlTagHeadPattern + `\\s+data-passage\\s*=\\s*(?:"([^"]*)|'([^']*))$`,
+    // The browser lowercases attribute names, so SugarCube honors any case
+    "i",
+);
+
+/**
+ * Does text SugarCube reads as a passage name start with a variable's sigil?
+ *
+ * @param text Text up to the completion position.
+ * @returns True if the text starts with a variable sigil after any whitespace.
+ */
+export function startsWithVariableSigil(text: string): boolean {
+    //  SugarCube evaluates a link's passage, an image's source and link, and a
+    // `data-passage` value as TwineScript if no passage has that name, so a
+    // sigil there starts a variable rather than a passage name. A passage whose
+    // name starts with a sigil gets no completion there: variables win.
+    return /^\s*[$_]/.test(text);
+}
+
+/**
+ * Get the passage-reference site of a position in a `data-passage`
+ * attribute's quoted value.
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param passageOffset Document offset of the passage text.
+ * @param at Position in the passage text.
+ * @returns The site, or undefined if the position isn't in such a value.
+ */
+function dataPassageSiteAt(
+    erased: string,
+    passageOffset: number,
+    at: number,
+): CompletionSite | undefined {
+    const tagStart = tagStartBefore(erased, at);
+    if (tagStart === undefined) return undefined;
+    const m = dataPassageAttributeRegex.exec(erased.slice(tagStart, at));
+    if (m === null) return undefined;
+    const value = m[1] ?? m[2];
+    if (startsWithVariableSigil(value)) return undefined;
+    const quote = m[1] !== undefined ? '"' : "'";
+    // An attribute value has no escapes, so its quote closes it
+    const closingQuote = erased.indexOf(quote, at);
+    return {
+        kind: "passage-reference",
+        start: passageOffset + at - value.length,
+        end:
+            passageOffset +
+            (closingQuote !== -1 && closingQuote < lineEndAt(erased, at)
+                ? closingQuote
+                : at),
+        attributeQuote: quote,
+    };
+}
+
+/**
+ * Get the passage-reference site of a position in an image's link
+ * (`[img[source][link]]`).
+ *
+ * @param erased Passage text with unparsed text erased.
+ * @param passageOffset Document offset of the passage text.
+ * @param at Position in the passage text.
+ * @returns The site, or undefined if the position isn't in an image's link.
+ */
+function imageLinkSiteAt(
+    erased: string,
+    passageOffset: number,
+    at: number,
+): CompletionSite | undefined {
+    const image = squareBracketMarkupAt(erased, at);
+    const markup = image?.markup;
+    if (
+        !markup?.isImage ||
+        markup.link === undefined ||
+        markup.setter !== undefined ||
+        markup.innerMeta === undefined
+    )
+        return undefined;
+    const { lineStart, open } = image!;
+    // The link starts after its `][`, spaces and all
+    const start = lineStart + markup.innerMeta.at + 2;
+    if (startsWithVariableSigil(erased.slice(start, at))) return undefined;
+    // The link ends where it does in the markup parsed through its line, or
+    // else at the position if that markup doesn't parse
+    const throughLine = parseSquareBracketedMarkup(
+        erased.slice(lineStart, lineEndAt(erased, at)),
+        open,
+    );
+    const end =
+        throughLine.error === undefined && throughLine.link !== undefined
+            ? lineStart + throughLine.link.at + throughLine.link.text.length
+            : at;
+    return {
+        kind: "passage-reference",
+        start: passageOffset + start,
+        end: passageOffset + Math.max(at, end),
+    };
 }
 
 /**
@@ -904,6 +1173,8 @@ export function classifyCompletionContext(
         site = { kind: "svg-block" };
     } else {
         site = markupTwineScriptSiteAt(text, erased, passage.start, offset) ??
+            dataPassageSiteAt(erased, passage.start, at) ??
+            imageLinkSiteAt(erased, passage.start, at) ??
             (areTemplatesAvailable(formatVersion)
                 ? templateNameSiteAt(erased, passage.start, at)
                 : undefined) ?? {
