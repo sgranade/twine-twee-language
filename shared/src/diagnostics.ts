@@ -2,6 +2,7 @@
  * Twine diagnostic codes.
  */
 export const DiagnosticCodes = {
+    Deprecated: "deprecated",
     IncorrectJavaScript: "incorrect-javascript",
     IncorrectPassageMetadataFormat: "incorrect-passage-metadata-format",
     IncorrectPassageTagFormat: "incorrect-passage-tag-format",
@@ -12,6 +13,7 @@ export const DiagnosticCodes = {
     PassageHeaderTextAfterTags: "passage-header-text-after-tags",
     PassageNameWithClosingCharacter: "passage-name-with-closing-character",
     PassageTagsAfterMetadata: "passage-tags-after-metadata",
+    Removed: "removed",
     ReplacesStoryData: "replaces-story-data",
     ReplacesStoryTitle: "replaces-story-title",
     ScriptDeclarationNotGlobal: "script-declaration-not-global",
@@ -50,13 +52,8 @@ export const DiagnosticCodes = {
     ChapbookVariableShadowedByBrowser: "chapbook-variable-shadowed-by-browser",
     // SugarCube
     SugarCubeApiNotAvailable: "api-not-available",
-    SugarCubeDeprecatedApi: "deprecated-api",
-    SugarCubeDeprecatedApiRemoved: "deprecated-api-removed",
-    SugarCubeDeprecatedSpecialPassage: "deprecated-special-passage",
-    SugarCubeDeprecatedTag: "deprecated-tag",
     SugarCubeEitherDataPassageOrHref: "either-data-passage-or-href",
     SugarCubeElseIfAfterElse: "elseif-after-else",
-    SugarCubeEndmacroDeprecated: "endmacro-deprecated",
     SugarCubeExpectedArguments: "expected-arguments",
     SugarCubeExpectedNoArguments: "expected-no-arguments",
     SugarCubeHiddenMacro: "hidden-macro",
@@ -69,7 +66,6 @@ export const DiagnosticCodes = {
     SugarCubeMacroFileError: "macro-file-error",
     SugarCubeMacroHasNoClosingMacro: "macro-has-no-closing-macro",
     SugarCubeMacroNotAvailable: "macro-not-available",
-    SugarCubeMacroRemoved: "macro-removed",
     SugarCubeMissingCloseMacro: "missing-close-macro",
     SugarCubeMissingOpenMacro: "missing-open-macro",
     SugarCubeMissingParentMacro: "missing-parent-macro",

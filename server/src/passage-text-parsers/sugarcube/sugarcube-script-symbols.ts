@@ -573,12 +573,12 @@ function findDeprecatedApiUses(
                 : deprecated.replacement
                   ? `; use ${deprecated.replacement} instead`
                   : "";
-        const removed = read && deprecated.throwsOnRead === true;
-        const status = removed ? "can't be read" : "is deprecated";
+        const { code, status } =
+            read && deprecated.throwsOnRead === true
+                ? { code: DiagnosticCodes.Removed, status: "can't be read" }
+                : { code: DiagnosticCodes.Deprecated, status: "is deprecated" };
         diagnostics.push({
-            code: removed
-                ? DiagnosticCodes.SugarCubeDeprecatedApiRemoved
-                : DiagnosticCodes.SugarCubeDeprecatedApi,
+            code,
             message: `\`${path}\` ${status} as of SugarCube version ${deprecated.since}${replacement}`,
             text: name.name,
             at: name.start,

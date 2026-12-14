@@ -218,16 +218,15 @@ describe("Code Actions", () => {
         const storyData =
             ':: StoryData\n{"ifid": "x", "format": "SugarCube", "format-version": "2.37.0"}\n\n';
 
-        // Code actions for each deprecated-api diagnostic a document gets,
+        // Code actions for each deprecated diagnostic a document gets,
         // with the text the fix action's edit produces, if any
         function fixesFor(doc: TextDocument, index: Index) {
             return index
                 .getParseErrors(doc.uri)
                 .filter(
                     (d) =>
-                        d.code === DiagnosticCodes.SugarCubeDeprecatedApi ||
-                        d.code ===
-                            DiagnosticCodes.SugarCubeDeprecatedApiRemoved,
+                        d.code === DiagnosticCodes.Deprecated ||
+                        d.code === DiagnosticCodes.Removed,
                 )
                 .map((d) => {
                     const actions = uut.getCodeActionsAt(
@@ -269,7 +268,7 @@ describe("Code Actions", () => {
             expect(result.map((r) => r.titles)).to.eql([
                 [
                     "Replace `Save.slots.save` with `Save.browser.slot.save`",
-                    "Disable deprecated-api for this passage",
+                    "Disable deprecated for this passage",
                 ],
             ]);
         });
@@ -307,7 +306,7 @@ describe("Code Actions", () => {
                 {
                     titles: [
                         "Replace `Config.saves.slots` with `Config.saves.maxSlotSaves`",
-                        "Disable deprecated-api-removed for this passage",
+                        "Disable removed for this passage",
                     ],
                     preferred: [
                         "Replace `Config.saves.slots` with `Config.saves.maxSlotSaves`",
@@ -321,7 +320,7 @@ describe("Code Actions", () => {
             const result = fixesInTwee("<<run Save.slots.load(0)>>");
 
             expect(result.map((r) => r.titles)).to.eql([
-                ["Disable deprecated-api for this passage"],
+                ["Disable deprecated for this passage"],
             ]);
         });
 
@@ -329,7 +328,7 @@ describe("Code Actions", () => {
             const result = fixesInTwee("<<run Save.slots.load(0)>>");
 
             expect(result.map((r) => r.preferred)).to.eql([
-                ["Disable deprecated-api for this passage"],
+                ["Disable deprecated for this passage"],
             ]);
         });
 

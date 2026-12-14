@@ -56,6 +56,11 @@ interface DiagnosticMetadata {
 }
 
 const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
+    [DiagnosticCodes.Deprecated]: {
+        message: "This is deprecated in this version of the story format",
+        severity: DiagnosticSeverity.Warning,
+        tags: [DiagnosticTag.Deprecated],
+    },
     [DiagnosticCodes.IncorrectJavaScript]: {
         message: "Incorrect JavaScript",
     },
@@ -88,6 +93,10 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
     },
     [DiagnosticCodes.PassageTagsAfterMetadata]: {
         message: "Tags need to come before metadata",
+    },
+    [DiagnosticCodes.Removed]: {
+        message:
+            "This was removed from this version of the story format and doesn't work",
     },
     [DiagnosticCodes.ReplacesStoryData]: {
         message: "This replaces existing StoryData; is that intentional?",
@@ -210,32 +219,11 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
     [DiagnosticCodes.SugarCubeApiNotAvailable]: {
         message: "This isn't available until a later version of SugarCube",
     },
-    [DiagnosticCodes.SugarCubeDeprecatedApi]: {
-        message: "This is deprecated in this version of SugarCube",
-        severity: DiagnosticSeverity.Warning,
-        tags: [DiagnosticTag.Deprecated],
-    },
-    [DiagnosticCodes.SugarCubeDeprecatedApiRemoved]: {
-        message: "This can't be read in this version of SugarCube",
-    },
-    [DiagnosticCodes.SugarCubeDeprecatedSpecialPassage]: {
-        message:
-            "This special passage is deprecated in this version of SugarCube",
-        severity: DiagnosticSeverity.Warning,
-    },
-    [DiagnosticCodes.SugarCubeDeprecatedTag]: {
-        message: "This tag is deprecated in this version of SugarCube",
-        severity: DiagnosticSeverity.Warning,
-    },
     [DiagnosticCodes.SugarCubeEitherDataPassageOrHref]: {
         message: `Both "data-passage" and "href" attributes aren't allowed`,
     },
     [DiagnosticCodes.SugarCubeElseIfAfterElse]: {
         message: "<<elseif>> can't come after an <<else>>",
-    },
-    [DiagnosticCodes.SugarCubeEndmacroDeprecated]: {
-        message: "<<endmacro>> is deprecated; use <</macro>> instead",
-        severity: DiagnosticSeverity.Warning,
     },
     [DiagnosticCodes.SugarCubeExpectedArguments]: {
         message: "Expected arguments",
@@ -279,10 +267,6 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
     [DiagnosticCodes.SugarCubeMacroNotAvailable]: {
         message:
             "This macro isn't available until a later version of SugarCube",
-    },
-    [DiagnosticCodes.SugarCubeMacroRemoved]: {
-        message:
-            "This macro was removed and isn't availabe in this version of SugarCube",
     },
     [DiagnosticCodes.SugarCubeMissingCloseMacro]: {
         message: "Matching close macro not found",

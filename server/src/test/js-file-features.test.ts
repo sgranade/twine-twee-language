@@ -1014,9 +1014,7 @@ describe(".js File Story Variable References", () => {
                 index
                     .getParseErrors(script.uri)
                     .map((d) => [d.code, script.getText(d.range), d.tags]),
-            ).to.eql([
-                ["deprecated-api", "update", [DiagnosticTag.Deprecated]],
-            ]);
+            ).to.eql([["deprecated", "update", [DiagnosticTag.Deprecated]]]);
         });
 
         it("should report a deprecated property read in a .js file", () => {
@@ -1028,7 +1026,7 @@ describe(".js File Story Variable References", () => {
                 index
                     .getParseErrors(script.uri)
                     .map((d) => [d.code, script.getText(d.range), d.tags]),
-            ).to.eql([["deprecated-api", "title", [DiagnosticTag.Deprecated]]]);
+            ).to.eql([["deprecated", "title", [DiagnosticTag.Deprecated]]]);
         });
 
         it("should report an assignment to a deprecated Config setting in a .js file", () => {
@@ -1040,7 +1038,7 @@ describe(".js File Story Variable References", () => {
                 index
                     .getParseErrors(script.uri)
                     .map((d) => [d.code, script.getText(d.range), d.tags]),
-            ).to.eql([["deprecated-api", "slots", [DiagnosticTag.Deprecated]]]);
+            ).to.eql([["deprecated", "slots", [DiagnosticTag.Deprecated]]]);
         });
 
         it("should report a built-in method used through SugarCube that isn't exported in a .js file", () => {

@@ -79,24 +79,19 @@ describe("Diagnostics", () => {
     });
 
     describe("Creating", () => {
-        it("should make deprecated-api a Warning tagged deprecated", () => {
+        it("should make deprecated a Warning tagged deprecated", () => {
             const doc = buildDocument({ content: "UI.jumpto()" });
 
-            const result = uut.createDiagnostic("deprecated-api", 3, 9, doc);
+            const result = uut.createDiagnostic("deprecated", 3, 9, doc);
 
             expect(result.severity).to.eql(DiagnosticSeverity.Warning);
             expect(result.tags).to.eql([DiagnosticTag.Deprecated]);
         });
 
-        it("should make deprecated-api-removed an untagged Error", () => {
+        it("should make removed an untagged Error", () => {
             const doc = buildDocument({ content: "Config.saves.slots" });
 
-            const result = uut.createDiagnostic(
-                "deprecated-api-removed",
-                13,
-                18,
-                doc,
-            );
+            const result = uut.createDiagnostic("removed", 13, 18, doc);
 
             expect(result.severity).to.eql(DiagnosticSeverity.Error);
             expect(result).not.to.have.property("tags");

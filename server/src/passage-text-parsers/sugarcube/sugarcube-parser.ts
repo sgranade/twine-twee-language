@@ -1159,7 +1159,7 @@ function checkMacroAvailability(
         );
     } else if (availability === "removed") {
         logDiagnosticFor(
-            DiagnosticCodes.SugarCubeMacroRemoved,
+            DiagnosticCodes.Removed,
             macroText,
             macroIndex,
             state,
@@ -1220,7 +1220,7 @@ function parseAndRemoveMacros(
         // Mention that e.g. "<<endif>>" alternate ending macros are deprecated
         if (walked.endVariant) {
             logDiagnosticFor(
-                DiagnosticCodes.SugarCubeEndmacroDeprecated,
+                DiagnosticCodes.Deprecated,
                 m[0],
                 m.index + textIndex,
                 state,
@@ -1694,7 +1694,7 @@ function checkForSpecialPassages(state: ParsingState): boolean {
         if (isDeprecated(specialPassage, formatVersion)) {
             logRawDiagnostic(
                 createDiagnosticFromRange(
-                    DiagnosticCodes.SugarCubeDeprecatedSpecialPassage,
+                    DiagnosticCodes.Deprecated,
                     passageName.location.range,
                     `${specialPassage.name} is deprecated as of SugarCube version ${specialPassage.deprecated}`,
                 ),
@@ -1776,7 +1776,7 @@ function checkPassageTags(
             ) {
                 logRawDiagnostic(
                     createDiagnosticFromRange(
-                        DiagnosticCodes.SugarCubeDeprecatedTag,
+                        DiagnosticCodes.Deprecated,
                         tag.location.range,
                         `${specialTag.name} is deprecated as of SugarCube version ${specialTag.deprecated}`,
                     ),

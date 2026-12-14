@@ -938,7 +938,7 @@ describe("SugarCube Deprecated API Calls", () => {
                 .diagnostics,
         ).to.eql([
             [
-                "deprecated-api",
+                "deprecated",
                 "save",
                 "`Save.slots.save` is deprecated as of SugarCube version 2.37.0; use `Save.browser.slot.save` instead",
             ],
@@ -957,7 +957,7 @@ describe("SugarCube Deprecated API Calls", () => {
             extract("UI.jumpto();", { formatVersion: "2.37.0" }).diagnostics,
         ).to.eql([
             [
-                "deprecated-api",
+                "deprecated",
                 "jumpto",
                 "`UI.jumpto` is deprecated as of SugarCube version 2.37.0",
             ],
@@ -969,7 +969,7 @@ describe("SugarCube Deprecated API Calls", () => {
             extract("Save.slots.save?.(1);", {
                 formatVersion: "2.37.0",
             }).diagnostics.map((d) => [d[0], d[1]]),
-        ).to.eql([["deprecated-api", "save"]]);
+        ).to.eql([["deprecated", "save"]]);
     });
 
     it("should not report bare reads of a method", () => {
@@ -1055,12 +1055,12 @@ describe("SugarCube Deprecated Properties and Task Objects", () => {
             }).diagnostics,
         ).to.eql([
             [
-                "deprecated-api",
+                "deprecated",
                 "title",
                 "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
             ],
             [
-                "deprecated-api",
+                "deprecated",
                 "title",
                 "`Story.title` is deprecated as of SugarCube version 2.37.0; use `Story.name` instead",
             ],
@@ -1072,7 +1072,7 @@ describe("SugarCube Deprecated Properties and Task Objects", () => {
             extract('Story.title = "x";', {
                 formatVersion: "2.37.0",
             }).diagnostics.map((d) => [d[0], d[1]]),
-        ).to.eql([["deprecated-api", "title"]]);
+        ).to.eql([["deprecated", "title"]]);
     });
 
     it("should report Story.domId, SugarCube.Story.title and Save.slots.length at 2.37.0", () => {
@@ -1112,17 +1112,17 @@ describe("SugarCube Deprecated Properties and Task Objects", () => {
             ).diagnostics,
         ).to.eql([
             [
-                "deprecated-api",
+                "deprecated",
                 "prerender",
                 "`prerender` is deprecated as of SugarCube version 2.31.0",
             ],
             [
-                "deprecated-api",
+                "deprecated",
                 "predisplay",
                 "`predisplay` is deprecated as of SugarCube version 2.31.0",
             ],
             [
-                "deprecated-api",
+                "deprecated",
                 "postrender",
                 "`postrender` is deprecated as of SugarCube version 2.31.0",
             ],
@@ -1164,7 +1164,7 @@ describe("SugarCube Deprecated Config Settings", () => {
                 .diagnostics,
         ).to.eql([
             [
-                "deprecated-api",
+                "deprecated",
                 "slots",
                 "`Config.saves.slots` is deprecated as of SugarCube version 2.37.0; use `Config.saves.maxSlotSaves` instead",
             ],
@@ -1173,7 +1173,7 @@ describe("SugarCube Deprecated Config Settings", () => {
 
     it("should report reads and compound assignments of Config.saves.slots at 2.37.0 as removed", () => {
         const removed = [
-            "deprecated-api-removed",
+            "removed",
             "slots",
             "`Config.saves.slots` can't be read as of SugarCube version 2.37.0; use `Config.saves.maxSlotSaves` instead",
         ];
@@ -1193,12 +1193,12 @@ describe("SugarCube Deprecated Config Settings", () => {
             ).diagnostics,
         ).to.eql([
             [
-                "deprecated-api-removed",
+                "removed",
                 "ifAssignmentError",
                 "`Config.macros.ifAssignmentError` can't be read as of SugarCube version 2.37.0; to check whether `<<if>>` reports assignments, read `Config.debug || Config.enableOptionalDebugging`",
             ],
             [
-                "deprecated-api",
+                "deprecated",
                 "ifAssignmentError",
                 "`Config.macros.ifAssignmentError` is deprecated as of SugarCube version 2.37.0; use `Config.enableOptionalDebugging` instead",
             ],
@@ -1210,7 +1210,7 @@ describe("SugarCube Deprecated Config Settings", () => {
             extract("delete Config.saves.slots;", {
                 formatVersion: "2.37.0",
             }).diagnostics.map((d) => [d[0], d[1]]),
-        ).to.eql([["deprecated-api", "slots"]]);
+        ).to.eql([["deprecated", "slots"]]);
     });
 
     it("should report a read of a setting that doesn't throw as deprecated, not removed", () => {
@@ -1220,7 +1220,7 @@ describe("SugarCube Deprecated Config Settings", () => {
             }).diagnostics,
         ).to.eql([
             [
-                "deprecated-api",
+                "deprecated",
                 "autoload",
                 "`Config.saves.autoload` is deprecated as of SugarCube version 2.37.0",
             ],
@@ -1232,7 +1232,7 @@ describe("SugarCube Deprecated Config Settings", () => {
             extract("if (Config.saves.onLoad) {}", {
                 formatVersion: "2.36.0",
             }).diagnostics.map((d) => [d[0], d[1]]),
-        ).to.eql([["deprecated-api-removed", "onLoad"]]);
+        ).to.eql([["removed", "onLoad"]]);
     });
 
     it("should report an assignment to Config.saves.onLoad at 2.36.0 but not 2.35.0", () => {
@@ -1241,7 +1241,7 @@ describe("SugarCube Deprecated Config Settings", () => {
                 .diagnostics,
         ).to.eql([
             [
-                "deprecated-api",
+                "deprecated",
                 "onLoad",
                 "`Config.saves.onLoad` is deprecated as of SugarCube version 2.36.0; use the `Save.onLoad` API instead",
             ],
@@ -1257,7 +1257,7 @@ describe("SugarCube Deprecated Config Settings", () => {
             extract("SugarCube.Config.saves.slots = 4;", {
                 formatVersion: "2.37.0",
             }).diagnostics.map((d) => [d[0], d[1]]),
-        ).to.eql([["deprecated-api", "slots"]]);
+        ).to.eql([["deprecated", "slots"]]);
         expect(
             extract("const Config = { saves: {} }; Config.saves.slots = 4;", {
                 formatVersion: "2.37.0",
