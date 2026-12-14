@@ -22,6 +22,7 @@ export interface TwineDiagnostic extends Diagnostic {
  * to `end` with `newText`.
  */
 export interface DiagnosticFix {
+    title: string;
     start: number;
     end: number;
     newText: string;

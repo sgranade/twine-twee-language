@@ -44,6 +44,8 @@ function extract(
                   text.slice(d.preferredFix.end)
                 : undefined,
         ),
+        // Title of each diagnostic's fix, or undefined if it has none
+        fixTitles: (result.diagnostics ?? []).map((d) => d.preferredFix?.title),
         vars: result.variables.map((v) => [
             v.contents,
             text.slice(
@@ -1263,34 +1265,73 @@ describe("SugarCube Deprecated API Quick Fixes", () => {
         ]);
     });
 
-    const fixes: [string, string][] = [
-        ["Story.title;", "Story.name;"],
-        ["UIBar.update();", "UI.update();"],
-        ["Save.slots.length;", "Save.browser.slot.size;"],
-        ["Config.saves.slots = 4;", "Config.saves.maxSlotSaves = 4;"],
+    const saveTitle = "Replace `Save.slots.save` with `Save.browser.slot.save`";
+    const reviverTitle =
+        "Replace `JSON.reviveWrapper` with `Serial.createReviver`";
+    // Text, its fixed text, and the fix's title
+    const fixes: [string, string, string][] = [
+        [
+            "Story.title;",
+            "Story.name;",
+            "Replace `Story.title` with `Story.name`",
+        ],
+        [
+            "UIBar.update();",
+            "UI.update();",
+            "Replace `UIBar.update` with `UI.update`",
+        ],
+        [
+            "Save.slots.length;",
+            "Save.browser.slot.size;",
+            "Replace `Save.slots.length` with `Save.browser.slot.size`",
+        ],
+        [
+            "Config.saves.slots = 4;",
+            "Config.saves.maxSlotSaves = 4;",
+            "Replace `Config.saves.slots` with `Config.saves.maxSlotSaves`",
+        ],
         [
             "Config.macros.ifAssignmentError = true;",
             "Config.enableOptionalDebugging = true;",
+            "Replace `Config.macros.ifAssignmentError` with `Config.enableOptionalDebugging`",
         ],
         [
             "SugarCube.Save.slots.save(1);",
             "SugarCube.Save.browser.slot.save(1);",
+            saveTitle,
         ],
         [
             "window.SugarCube.Save.slots.save(1);",
             "window.SugarCube.Save.browser.slot.save(1);",
+            saveTitle,
         ],
         [
             "SugarCube?.Save.slots.save(1);",
             "SugarCube?.Save.browser.slot.save(1);",
+            saveTitle,
         ],
-        ["Save.slots.save?.(1);", "Save.browser.slot.save?.(1);"],
-        ['JSON.reviveWrapper("c", d);', 'Serial.createReviver("c", d);'],
-        ['window.JSON.reviveWrapper("c", d);', 'Serial.createReviver("c", d);'],
+        ["Save.slots.save?.(1);", "Save.browser.slot.save?.(1);", saveTitle],
+        [
+            'JSON.reviveWrapper("c", d);',
+            'Serial.createReviver("c", d);',
+            reviverTitle,
+        ],
+        [
+            'window.JSON.reviveWrapper("c", d);',
+            'Serial.createReviver("c", d);',
+            reviverTitle,
+        ],
     ];
-    for (const [text, expected] of fixes) {
-        it(`should fix \`${text}\` to \`${expected}\``, () => {
-            expect(fixed(text)).to.eql([expected]);
+    for (const [text, expected, title] of fixes) {
+        it(`should fix \`${text}\` to \`${expected}\` titled "${title}"`, () => {
+            // No arrange
+
+            const result = extract(text, { formatVersion: "2.37.0" });
+
+            expect([result.fixed, result.fixTitles]).to.eql([
+                [expected],
+                [title],
+            ]);
         });
     }
 

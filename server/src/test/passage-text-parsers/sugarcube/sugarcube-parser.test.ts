@@ -7384,6 +7384,7 @@ describe("SugarCube Parser", () => {
                 expect(syntaxError.message).to.equal("Unexpected token '<'");
             });
 
+            // The body boundary table checks each hidden macro's message and range
             it("should warn on a hidden macro with the hidden-macro code", () => {
                 const header = ":: Passage\n";
                 const passage = '<a title="<<print $x>>">y</a>';
@@ -7983,12 +7984,20 @@ describe("SugarCube Parser", () => {
                         expect(fixes?.preferredFix).to.eql(
                             quoted === undefined
                                 ? undefined
-                                : { range, newText: quoted },
+                                : {
+                                      title: `Quote as \`${quoted}\``,
+                                      edit: { range, newText: quoted },
+                                  },
                         );
                         expect(fixes?.otherFixes).to.eql(
                             backTicked === undefined
                                 ? undefined
-                                : [{ range, newText: backTicked }],
+                                : [
+                                      {
+                                          title: `Wrap \`${receiver}\` in back-ticks`,
+                                          edit: { range, newText: backTicked },
+                                      },
+                                  ],
                         );
                     });
                 }

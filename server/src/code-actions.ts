@@ -109,8 +109,8 @@ function generateFixActions(
         ];
         for (const fix of fixes) {
             const action = CodeAction.create(
-                `Replace with \`${fix.newText}\``,
-                { changes: { [uri]: [fix] } },
+                fix.title,
+                { changes: { [uri]: [fix.edit] } },
                 CodeActionKind.QuickFix,
             );
             action.diagnostics = [d];

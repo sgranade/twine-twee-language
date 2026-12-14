@@ -703,7 +703,8 @@ function parseMacroArgs(
                         );
                         const backTicked = backTickReceiver(sc2Token.text);
                         const end = sc2Token.at + sc2Token.text.length;
-                        const asFix = (newText: string) => ({
+                        const asFix = (title: string, newText: string) => ({
+                            title,
                             start: sc2Token.at,
                             end,
                             newText,
@@ -726,11 +727,19 @@ function parseMacroArgs(
                                 preferredFix:
                                     quoted === undefined
                                         ? undefined
-                                        : asFix(quoted),
+                                        : asFix(
+                                              `Quote as \`${quoted}\``,
+                                              quoted,
+                                          ),
                                 otherFixes:
                                     backTicked === undefined
                                         ? undefined
-                                        : [asFix(backTicked)],
+                                        : [
+                                              asFix(
+                                                  `Wrap \`${sc2Token.text}\` in back-ticks`,
+                                                  backTicked,
+                                              ),
+                                          ],
                             },
                         );
                     }

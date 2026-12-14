@@ -24,9 +24,17 @@ import {
 } from "./types";
 
 /**
- * What a diagnostic carries in its `data` field.
+ * Fix data in a diagnostic.
  */
-export type DiagnosticData = DiagnosticFixes<TextEdit>;
+export interface DiagnosticDataFix {
+    title: string;
+    edit: TextEdit;
+}
+
+/**
+ * What a diagnostic has in its `data` field.
+ */
+export type DiagnosticData = DiagnosticFixes<DiagnosticDataFix>;
 
 /**
  * Metadata for diagnostic.
@@ -411,14 +419,16 @@ export function createDiagnostic(
         },
         message,
     );
-    const toEdit = (fix: DiagnosticFix) =>
-        TextEdit.replace(
+    const toEdit = (fix: DiagnosticFix): DiagnosticDataFix => ({
+        title: fix.title,
+        edit: TextEdit.replace(
             Range.create(
                 textDocument.positionAt(fix.start),
                 textDocument.positionAt(fix.end),
             ),
             fix.newText,
-        );
+        ),
+    });
     const data: DiagnosticData = {};
     if (fixes?.preferredFix) data.preferredFix = toEdit(fixes.preferredFix);
     if (fixes?.otherFixes?.length) {
@@ -454,17 +464,27 @@ export function createDiagnosticFromRange(
 }
 
 /**
- * Get the edits that fix a diagnostic.
+ * Whether a value is a diagnostic's fix.
+ */
+function isDiagnosticDataFix(value: unknown): value is DiagnosticDataFix {
+    const fix = value as Partial<DiagnosticDataFix> | undefined;
+    return typeof fix?.title === "string" && TextEdit.is(fix.edit);
+}
+
+/**
+ * Get the fixes offered by a diagnostic.
  *
  * @param diagnostic Diagnostic.
- * @returns The diagnostic's valid edits
+ * @returns The diagnostic's valid fixes.
  */
 export function diagnosticFixes(diagnostic: Diagnostic): DiagnosticData {
     const data = diagnostic.data as Partial<DiagnosticData> | undefined;
     const fixes: DiagnosticData = {};
-    if (TextEdit.is(data?.preferredFix)) fixes.preferredFix = data.preferredFix;
+    if (isDiagnosticDataFix(data?.preferredFix)) {
+        fixes.preferredFix = data.preferredFix;
+    }
     const otherFixes = Array.isArray(data?.otherFixes)
-        ? data.otherFixes.filter((f) => TextEdit.is(f))
+        ? data.otherFixes.filter(isDiagnosticDataFix)
         : [];
     if (otherFixes.length) fixes.otherFixes = otherFixes;
     return fixes;

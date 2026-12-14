@@ -143,29 +143,26 @@ describe("Code Actions", () => {
     });
 
     describe("Diagnostic Fixes", () => {
-        // A diagnostic's fixes, as new text for its first four characters on
-        // the passage's second line, then the action titles in order and the
-        // preferred one
+        // A diagnostic's fixes as titles of fixes that replace its first
+        // four characters on the passage's second line, then the action
+        // titles in order and the preferred one
         const fixCases: [
             { preferredFix?: string; otherFixes?: string[] },
             string[],
             string,
         ][] = [
             [
-                { preferredFix: '"$x"', otherFixes: ["`$x`"] },
+                { preferredFix: "Fix one", otherFixes: ["Fix two"] },
                 [
-                    'Replace with `"$x"`',
-                    "Replace with ``$x``",
+                    "Fix one",
+                    "Fix two",
                     "Disable missing-passage for this passage",
                 ],
-                'Replace with `"$x"`',
+                "Fix one",
             ],
             [
-                { otherFixes: ["`$x`"] },
-                [
-                    "Replace with ``$x``",
-                    "Disable missing-passage for this passage",
-                ],
+                { otherFixes: ["Fix two"] },
+                ["Fix two", "Disable missing-passage for this passage"],
                 "Disable missing-passage for this passage",
             ],
             [
@@ -181,10 +178,11 @@ describe("Code Actions", () => {
                     content: ":: Start\n$x is here\n",
                 });
                 updateProjectIndex(tw, ParseLevel.Full, index);
-                const asFix = (newText: string) => ({
+                const asFix = (title: string) => ({
+                    title,
                     start: 9,
                     end: 13,
-                    newText,
+                    newText: "$y",
                 });
                 const diagnostic = createDiagnostic(
                     DiagnosticCodes.MissingPassage,
@@ -221,7 +219,7 @@ describe("Code Actions", () => {
             ':: StoryData\n{"ifid": "x", "format": "SugarCube", "format-version": "2.37.0"}\n\n';
 
         // Code actions for each deprecated-api diagnostic a document gets,
-        // with the text a "Replace with" action's edit produces, if any
+        // with the text the fix action's edit produces, if any
         function fixesFor(doc: TextDocument, index: Index) {
             return index
                 .getParseErrors(doc.uri)
@@ -235,10 +233,10 @@ describe("Code Actions", () => {
                         [d],
                         index,
                     );
-                    const replace = actions.find((a) =>
-                        a.title.startsWith("Replace with"),
+                    const fix = actions.find(
+                        (a) => !a.title.startsWith("Disable"),
                     );
-                    const edits = replace?.edit?.changes?.[doc.uri];
+                    const edits = fix?.edit?.changes?.[doc.uri];
                     return {
                         titles: actions.map((a) => a.title),
                         preferred: actions
@@ -267,7 +265,7 @@ describe("Code Actions", () => {
 
             expect(result.map((r) => r.titles)).to.eql([
                 [
-                    "Replace with `Save.browser.slot.save`",
+                    "Replace `Save.slots.save` with `Save.browser.slot.save`",
                     "Disable deprecated-api for this passage",
                 ],
             ]);
@@ -277,7 +275,7 @@ describe("Code Actions", () => {
             const result = fixesInTwee("<<run Save.slots.save(0)>>");
 
             expect(result.map((r) => r.preferred)).to.eql([
-                ["Replace with `Save.browser.slot.save`"],
+                ["Replace `Save.slots.save` with `Save.browser.slot.save`"],
             ]);
         });
 
@@ -335,8 +333,12 @@ describe("Code Actions", () => {
 
             expect(fixesFor(script, index)).to.eql([
                 {
-                    titles: ["Replace with `Save.browser.slot.save`"],
-                    preferred: ["Replace with `Save.browser.slot.save`"],
+                    titles: [
+                        "Replace `Save.slots.save` with `Save.browser.slot.save`",
+                    ],
+                    preferred: [
+                        "Replace `Save.slots.save` with `Save.browser.slot.save`",
+                    ],
                     fixed: "Save.browser.slot.save(1);",
                 },
             ]);
