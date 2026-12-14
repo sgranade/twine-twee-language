@@ -13,7 +13,10 @@ import { parse } from "../../../parser";
 import { ParseLevel } from "../../../parser-types";
 import { ProjSymbol, TwineSymbolKind } from "../../../project-index";
 import { ETokenModifier, ETokenType } from "../../../semantic-tokens";
-import { tweeConfigFileToMacrosAndEnums } from "../../../passage-text-parsers/sugarcube/macros";
+import {
+    MacroInfo,
+    tweeConfigFileToMacrosAndEnums,
+} from "../../../passage-text-parsers/sugarcube/macros";
 import {
     MacroLocationInfo,
     OSugarCubeSymbolKind,
@@ -2575,6 +2578,33 @@ describe("SugarCube Parser", () => {
                 expect(macroToken.tokenModifiers).to.eql(
                     isDeprecated ? [ETokenModifier.deprecated] : [],
                 );
+            });
+        }
+
+        for (const [version, modifiers] of [
+            ["2.37.3", [ETokenModifier.deprecated]],
+            ["2.36.1", []],
+        ] as const) {
+            it(`should ${modifiers.length ? "" : "not "}indicate deprecation in the semantic tokens of both <<silently>> tags at ${version}`, () => {
+                const header = ":: Passage\n";
+                const passage = "<<silently>>x<</silently>>\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.storyFormat = {
+                    format: "SugarCube",
+                    formatVersion: version,
+                };
+                const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+
+                expect(callbacks.tokens.map((t) => t.tokenModifiers)).to.eql([
+                    modifiers,
+                    modifiers,
+                ]);
             });
         }
 
@@ -6423,6 +6453,7 @@ describe("SugarCube Parser", () => {
             passage: string,
             formatVersion?: string,
             header = ":: Passage\n",
+            macros?: Record<string, MacroInfo>,
         ) => {
             const callbacks = new MockCallbacks();
             const state = buildParsingState({
@@ -6438,7 +6469,12 @@ describe("SugarCube Parser", () => {
                     isScript: true,
                 });
             }
-            const parser = uut.getSugarCubeParser(undefined);
+            const parser = uut.getSugarCubeParser(
+                undefined,
+                macros === undefined
+                    ? undefined
+                    : { allMacros: () => macros, allMacroEnums: () => ({}) },
+            );
             parser?.parsePassageText(passage, header.length, state);
             return callbacks.errors;
         };
@@ -6650,6 +6686,7 @@ describe("SugarCube Parser", () => {
 
                 expect(callbacks.errors.length).to.equal(1);
                 expect(result.severity).to.eql(DiagnosticSeverity.Warning);
+                expect(result.code).to.equal("ignored-in-this-version");
                 expect(result.message).to.include(
                     "Twine.vtt isn't supported in SugarCube version 2.23.0",
                 );
@@ -7453,6 +7490,7 @@ describe("SugarCube Parser", () => {
 
                 expect(callbacks.errors.length).to.equal(1);
                 expect(result.severity).to.eql(DiagnosticSeverity.Error);
+                expect(result.code).to.equal("not-available-yet");
                 expect(result.message).to.include(
                     "`testy` isn't available until SugarCube version 2.1.1 but your StoryFormat version is 2.1",
                 );

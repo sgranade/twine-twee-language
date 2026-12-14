@@ -42,6 +42,7 @@ Four big changes:
 - SugarCube: New quick fixes:
     - Unquoted variable names in receivers.
     - `Config.saves.slots` when deprecated.
+    - Deprecated macros that have drop-in replacements.
     - Deprecated `$args` in widgets when used as of SugarCube 2.36.0.
 - SugarCube: A bunch of new warnings:
     - If a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
@@ -50,6 +51,7 @@ Four big changes:
     - Special story variables `_args` and `_contents` used outside of `<<widget>>` macros.
     - Use of API functions or object methods that don't yet exist in your version of SugarCube.
     - Macros inside link setters (such as `[[passage][<<set $var to 1>>]]`), since they're not evaluated.
+    - Deprecated macros, which previously were only marked as deprecated but raised no warning.
 - Chapbook: Story variables and properties in script passages and `[JavaScript]` modifier blocks are now properly indexed, including those set in calls to `engine.state.set()`.
 - Chapbook: Warns if an insert, var section, or `[Javascript]` block uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since Chapbook doesn't expose those variables.
 

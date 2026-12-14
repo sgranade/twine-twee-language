@@ -67,6 +67,21 @@ export type TwineScriptKind = "expression" | "setter";
 // (`MacroInfo.arguments = true`).
 
 /**
+ * A macro to use in place of a deprecated one.
+ */
+export interface MacroReplacement {
+    /**
+     * Name of the replacement macro.
+     */
+    name: string;
+    /**
+     * Whether the replacement behaves the same as the deprecated macro, so
+     * renaming the deprecated macro's tags to it is a fix.
+     */
+    dropIn?: boolean;
+}
+
+/**
  * Information about a specific macro.
  */
 export interface MacroInfo {
@@ -116,6 +131,11 @@ export interface MacroInfo {
      * it's deprecated in every version (hi, T3LT custom macros!).
      */
     deprecated?: string | true;
+    /**
+     * Macros to use in place of this one once it's deprecated, which a
+     * deprecation diagnostic names. The first drop-in becomes its fix.
+     */
+    replacements?: MacroReplacement[];
     /**
      * SugarCube version when this function was removed.
      */

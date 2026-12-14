@@ -1037,6 +1037,52 @@ function parseAudioIds(
 }
 
 /**
+ * Log a diagnostic if a macro is deprecated in the story format version.
+ *
+ * @param name Name of the macro.
+ * @param macroInfo Information about the macro.
+ * @param at Index of the macro's name in the document.
+ * @param state Parsing state.
+ */
+function logMacroDeprecation(
+    name: string,
+    macroInfo: MacroInfo,
+    at: number,
+    state: ParsingState,
+): void {
+    if (!MacroInfo.isDeprecated(macroInfo, state.storyFormat?.formatVersion))
+        return;
+    const asOf =
+        macroInfo.deprecated === true
+            ? ""
+            : ` as of SugarCube version ${macroInfo.deprecated}`;
+    const replacements = macroInfo.replacements ?? [];
+    const advice =
+        replacements.length > 0
+            ? `; use ${replacements.map((r) => `\`<<${r.name}>>\``).join(" or ")} instead`
+            : "";
+    const end = at + name.length;
+    const dropIn = replacements.find((r) => r.dropIn === true);
+    logDiagnostic(
+        DiagnosticCodes.Deprecated,
+        at,
+        end,
+        state,
+        `\`<<${name}>>\` is deprecated${asOf}${advice}`,
+        dropIn === undefined
+            ? undefined
+            : {
+                  preferredFix: {
+                      title: `Replace \`<<${name}>>\` with \`<<${dropIn.name}>>\``,
+                      start: at,
+                      end,
+                      newText: dropIn.name,
+                  },
+              },
+    );
+}
+
+/**
  * Capture a reference to and semantic tokens for a macro.
  *
  * @param makeMacroRef Whether to make a macro reference.
@@ -1228,6 +1274,16 @@ function parseAndRemoveMacros(
                 m.index + textIndex,
                 state,
                 `<<end${macroName}>> is deprecated; use <</${macroName}>> instead`,
+            );
+        } else if (macroInfo !== undefined) {
+            // The resolved name can include an "end" prefix so it's the
+            // tail of the name as written
+            const nameAsWritten = (macroEnd ?? "") + macroName;
+            logMacroDeprecation(
+                name,
+                macroInfo,
+                textIndex + macroIndex + nameAsWritten.length - name.length,
+                state,
             );
         }
 
