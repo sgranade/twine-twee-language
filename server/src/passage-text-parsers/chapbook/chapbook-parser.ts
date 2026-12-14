@@ -854,7 +854,7 @@ function parseEngineExtension(
         }
         if (isVersionBefore(storyFormatVersion, version)) {
             logDiagnosticFor(
-                DiagnosticCodes.ChapbookStoryFormatVersionMismatch,
+                DiagnosticCodes.IgnoredInThisVersion,
                 version,
                 contentsIndex + 1,
                 state,
@@ -1075,7 +1075,7 @@ function validateFunctionVersion(
     ) {
         diagnostics.push(
             createDiagnosticFor(
-                DiagnosticCodes.ChapbookFunctionNotAvailable,
+                DiagnosticCodes.NotAvailableYet,
                 text,
                 at,
                 doc,
@@ -1088,7 +1088,7 @@ function validateFunctionVersion(
     ) {
         diagnostics.push(
             createDiagnosticFor(
-                DiagnosticCodes.ChapbookFunctionNotAvailable,
+                DiagnosticCodes.Removed,
                 text,
                 at,
                 doc,

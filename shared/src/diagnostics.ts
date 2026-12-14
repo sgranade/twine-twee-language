@@ -3,12 +3,14 @@
  */
 export const DiagnosticCodes = {
     Deprecated: "deprecated",
+    IgnoredInThisVersion: "ignored-in-this-version",
     IncorrectJavaScript: "incorrect-javascript",
     IncorrectPassageMetadataFormat: "incorrect-passage-metadata-format",
     IncorrectPassageTagFormat: "incorrect-passage-tag-format",
     MissingCloseParen: "missing-close-paren",
     MissingPassage: "missing-passage",
     MultiplePassageDefinitions: "multiple-passage-definitions",
+    NotAvailableYet: "not-available-yet",
     PassageHeaderTextAfterMetadata: "passage-header-text-after-metadata",
     PassageHeaderTextAfterTags: "passage-header-text-after-tags",
     PassageNameWithClosingCharacter: "passage-name-with-closing-character",
@@ -22,7 +24,6 @@ export const DiagnosticCodes = {
     // Chapbook
     ChapbookBadArgument: "bad-argument",
     ChapbookFunctionMissingFirstArgument: "function-missing-first-argument",
-    ChapbookFunctionNotAvailable: "function-not-available",
     ChapbookFunctionWillIgnoreFirstArgument:
         "function-will-ignore-first-argument",
     ChapbookIgnoredText: "ignored-text",
@@ -45,13 +46,11 @@ export const DiagnosticCodes = {
     ChapbookRevealLinkIgnorePassageProperty:
         "reveal-link-ignore-passage-property",
     ChapbookRevealLinkMissingProperty: "reveal-link-missing-property",
-    ChapbookStoryFormatVersionMismatch: "story-format-version-mismatch",
     ChapbookUnknownEngineTemplateFunction: "unknown-engine-template-function",
     ChapbookUnknownInsert: "unknown-insert",
     ChapbookUnknownModifier: "unknown-modifier",
     ChapbookVariableShadowedByBrowser: "chapbook-variable-shadowed-by-browser",
     // SugarCube
-    SugarCubeApiNotAvailable: "api-not-available",
     SugarCubeEitherDataPassageOrHref: "either-data-passage-or-href",
     SugarCubeElseIfAfterElse: "elseif-after-else",
     SugarCubeExpectedArguments: "expected-arguments",
@@ -65,7 +64,6 @@ export const DiagnosticCodes = {
     SugarCubeMacroArgumentWarning: "macro-argument-warning",
     SugarCubeMacroFileError: "macro-file-error",
     SugarCubeMacroHasNoClosingMacro: "macro-has-no-closing-macro",
-    SugarCubeMacroNotAvailable: "macro-not-available",
     SugarCubeMissingCloseMacro: "missing-close-macro",
     SugarCubeMissingOpenMacro: "missing-open-macro",
     SugarCubeMissingParentMacro: "missing-parent-macro",
@@ -77,8 +75,6 @@ export const DiagnosticCodes = {
     SugarCubeNoWidgetWithBuiltInMacroName: "no-widget-with-built-in-macro-name",
     SugarCubeNotExported: "not-exported",
     SugarCubeTooManyChildMacros: "too-many-child-macros",
-    SugarCubeUnsupporedMediaPassageTags: "unsupported-media-passage-tags",
-    SugarCubeUnsupporedSpecialPassage: "unsupported-special-passage",
     SugarCubeUnexpectedWidgetVariable: "unexpected-widget-variable",
     SugarCubeUnknownMacro: "unknown-macro",
     SugarCubeUnquotedReceiver: "unquoted-receiver",

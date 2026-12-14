@@ -462,7 +462,7 @@ describe("SugarCube Script Symbols", () => {
                 }).diagnostics,
             ).to.eql([
                 [
-                    "api-not-available",
+                    "not-available-yet",
                     "addValue",
                     "`Setting.addValue` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
                 ],
@@ -482,7 +482,7 @@ describe("SugarCube Script Symbols", () => {
                     extract(text, { formatVersion: before }).diagnostics,
                 ).to.eql([
                     [
-                        "api-not-available",
+                        "not-available-yet",
                         method,
                         `\`Setting.${method}\` isn't available until SugarCube version ${since} but your StoryFormat version is ${before}`,
                     ],
@@ -565,7 +565,7 @@ describe("SugarCube Script Symbols", () => {
                 }).diagnostics,
             ).to.eql([
                 [
-                    "api-not-available",
+                    "not-available-yet",
                     "save",
                     "`Save.browser.slot.save` isn't available until SugarCube version 2.37.0 but your StoryFormat version is 2.36.1",
                 ],
@@ -604,7 +604,7 @@ describe("SugarCube Script Symbols", () => {
                     extract(text, { formatVersion: before }).diagnostics,
                 ).to.eql([
                     [
-                        "api-not-available",
+                        "not-available-yet",
                         method,
                         `\`${path}\` isn't available until SugarCube version ${since} but your StoryFormat version is ${before}`,
                     ],
@@ -744,7 +744,7 @@ describe("SugarCube Script Symbols", () => {
                         extract(`${call};`, { formatVersion }).diagnostics,
                     ).to.eql([
                         [
-                            "api-not-available",
+                            "not-available-yet",
                             method,
                             `\`${path}\` isn't available until SugarCube version ${since} but your StoryFormat version is ${formatVersion}`,
                         ],
@@ -789,7 +789,7 @@ describe("SugarCube Script Symbols", () => {
             });
         }
 
-        it("should report SugarCube.Template.add at 2.28.0 as not-exported only, but Template.add as api-not-available", () => {
+        it("should report SugarCube.Template.add at 2.28.0 as not-exported only, but Template.add as not-available-yet", () => {
             expect(
                 extract(
                     'SugarCube.Template.add("t", f); Template.add("t", f);',
@@ -799,7 +799,7 @@ describe("SugarCube Script Symbols", () => {
                 ).diagnostics.map((d) => [d[0], d[1]]),
             ).to.eql([
                 ["not-exported", "Template"],
-                ["api-not-available", "add"],
+                ["not-available-yet", "add"],
             ]);
         });
 
@@ -871,7 +871,7 @@ describe("SugarCube Script Symbols", () => {
                     extract(text, { formatVersion: before }).diagnostics,
                 ).to.eql([
                     [
-                        "api-not-available",
+                        "not-available-yet",
                         name,
                         `\`${name}\` isn't available until SugarCube version ${since} but your StoryFormat version is ${before}`,
                     ],

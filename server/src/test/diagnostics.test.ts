@@ -1,6 +1,5 @@
 import "mocha";
 import { expect } from "chai";
-
 import {
     DiagnosticSeverity,
     DiagnosticTag,
@@ -8,6 +7,7 @@ import {
     Range,
 } from "vscode-languageserver";
 
+import { DiagnosticCode } from "@tt3/shared";
 import { Label } from "../types";
 
 import { buildDocument } from "./builders";
@@ -79,30 +79,50 @@ describe("Diagnostics", () => {
     });
 
     describe("Creating", () => {
-        it("should make deprecated a Warning tagged deprecated", () => {
-            const doc = buildDocument({ content: "UI.jumpto()" });
+        const cases: [
+            DiagnosticCode,
+            string,
+            DiagnosticSeverity,
+            DiagnosticTag[] | undefined,
+        ][] = [
+            [
+                "deprecated",
+                "a Warning tagged deprecated",
+                DiagnosticSeverity.Warning,
+                [DiagnosticTag.Deprecated],
+            ],
+            [
+                "removed",
+                "an untagged Error",
+                DiagnosticSeverity.Error,
+                undefined,
+            ],
+            [
+                "not-available-yet",
+                "an untagged Error",
+                DiagnosticSeverity.Error,
+                undefined,
+            ],
+            [
+                "ignored-in-this-version",
+                "an untagged Warning",
+                DiagnosticSeverity.Warning,
+                undefined,
+            ],
+        ];
+        for (const [code, description, severity, tags] of cases) {
+            it(`should make ${code} ${description}`, () => {
+                const doc = buildDocument({ content: "UI.jumpto()" });
 
-            const result = uut.createDiagnostic("deprecated", 3, 9, doc);
+                const result = uut.createDiagnostic(code, 3, 9, doc);
 
-            expect(result.severity).to.eql(DiagnosticSeverity.Warning);
-            expect(result.tags).to.eql([DiagnosticTag.Deprecated]);
-        });
-
-        it("should make removed an untagged Error", () => {
-            const doc = buildDocument({ content: "Config.saves.slots" });
-
-            const result = uut.createDiagnostic("removed", 13, 18, doc);
-
-            expect(result.severity).to.eql(DiagnosticSeverity.Error);
-            expect(result).not.to.have.property("tags");
-        });
-
-        it("should leave tags off diagnostics whose code has none", () => {
-            const doc = buildDocument({ content: "UI.jumpto()" });
-
-            const result = uut.createDiagnostic("api-not-available", 3, 9, doc);
-
-            expect(result).not.to.have.property("tags");
-        });
+                expect(result.severity).to.eql(severity);
+                if (tags) {
+                    expect(result.tags).to.eql(tags);
+                } else {
+                    expect(result).not.to.have.property("tags");
+                }
+            });
+        }
     });
 });

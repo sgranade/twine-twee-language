@@ -488,7 +488,7 @@ function findUnavailableApiCalls(
         if (!call) return;
         const { since } = call;
         diagnostics.push({
-            code: DiagnosticCodes.SugarCubeApiNotAvailable,
+            code: DiagnosticCodes.NotAvailableYet,
             message: `\`${call.path}\` isn't available until SugarCube version ${since} but your StoryFormat version is ${formatVersion}`,
             text: call.name.name,
             at: call.name.start,

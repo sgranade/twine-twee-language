@@ -1002,7 +1002,7 @@ describe(".js File Story Variable References", () => {
                 index
                     .getParseErrors(script.uri)
                     .map((d) => [d.code, script.getText(d.range)]),
-            ).to.eql([["api-not-available", "addValue"]]);
+            ).to.eql([["not-available-yet", "addValue"]]);
         });
 
         it("should report a deprecated method call in a .js file", () => {
@@ -1367,7 +1367,7 @@ describe(".js File Story Variable References", () => {
                 it("should report an engine.extend version newer than the project's format version", () => {
                     expect(
                         parseErrors("engine.extend('3.0.0', () => {});\n"),
-                    ).to.eql([["story-format-version-mismatch", "3.0.0"]]);
+                    ).to.eql([["ignored-in-this-version", "3.0.0"]]);
                 });
 
                 it("should report a non-numeric engine.extend version", () => {

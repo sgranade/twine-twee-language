@@ -4604,6 +4604,7 @@ describe("Chapbook Parser", () => {
 
                     expect(callbacks.errors.length).to.equal(1);
                     expect(result.severity).to.eql(DiagnosticSeverity.Error);
+                    expect(result.code).to.equal("not-available-yet");
                     expect(result.message).to.include(
                         "`modMe` isn't available until Chapbook version 2.1.1 but your StoryFormat version is 2.1",
                     );
@@ -4666,6 +4667,7 @@ describe("Chapbook Parser", () => {
 
                     expect(callbacks.errors.length).to.equal(1);
                     expect(result.severity).to.eql(DiagnosticSeverity.Error);
+                    expect(result.code).to.equal("removed");
                     expect(result.message).to.include(
                         "`modMe` was removed in Chapbook version 2.1 and your StoryFormat version is 2.1",
                     );
@@ -4776,6 +4778,7 @@ describe("Chapbook Parser", () => {
 
                     expect(callbacks.errors.length).to.equal(1);
                     expect(result.severity).to.eql(DiagnosticSeverity.Error);
+                    expect(result.code).to.equal("not-available-yet");
                     expect(result.message).to.include(
                         "`fn insert` isn't available until Chapbook version 2.1.1 but your StoryFormat version is 2.1",
                     );
@@ -4839,6 +4842,7 @@ describe("Chapbook Parser", () => {
 
                     expect(callbacks.errors.length).to.equal(1);
                     expect(result.severity).to.eql(DiagnosticSeverity.Error);
+                    expect(result.code).to.equal("removed");
                     expect(result.message).to.include(
                         "`fn insert` was removed in Chapbook version 2.1 and your StoryFormat version is 2.1",
                     );
@@ -5132,6 +5136,7 @@ describe("Chapbook Parser", () => {
 
                     expect(callbacks.errors.length).to.equal(1);
                     expect(result.severity).to.eql(DiagnosticSeverity.Warning);
+                    expect(result.code).to.equal("ignored-in-this-version");
                     expect(result.message).to.include(
                         "The current story format version is 2.0.1, so this extension will be ignored",
                     );
@@ -5179,6 +5184,7 @@ describe("Chapbook Parser", () => {
 
                     expect(callbacks.errors.length).to.equal(1);
                     expect(result.severity).to.eql(DiagnosticSeverity.Warning);
+                    expect(result.code).to.equal("ignored-in-this-version");
                     expect(result.message).to.include(
                         "The current story format version is 2.0, so this extension will be ignored",
                     );
