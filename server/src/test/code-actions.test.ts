@@ -46,7 +46,7 @@ describe("Code Actions", () => {
             const result = actionsInTwee(":: passage\nSome text\n");
 
             expect(result.map((a) => a.title)).to.eql([
-                "Disable missing-passage for this passage",
+                "Disable `missing-passage` for this passage",
             ]);
         });
 
@@ -156,19 +156,19 @@ describe("Code Actions", () => {
                 [
                     "Fix one",
                     "Fix two",
-                    "Disable missing-passage for this passage",
+                    "Disable `missing-passage` for this passage",
                 ],
                 "Fix one",
             ],
             [
                 { otherFixes: ["Fix two"] },
-                ["Fix two", "Disable missing-passage for this passage"],
-                "Disable missing-passage for this passage",
+                ["Fix two", "Disable `missing-passage` for this passage"],
+                "Disable `missing-passage` for this passage",
             ],
             [
                 {},
-                ["Disable missing-passage for this passage"],
-                "Disable missing-passage for this passage",
+                ["Disable `missing-passage` for this passage"],
+                "Disable `missing-passage` for this passage",
             ],
         ];
         for (const [fixes, titles, preferred] of fixCases) {
@@ -268,7 +268,7 @@ describe("Code Actions", () => {
             expect(result.map((r) => r.titles)).to.eql([
                 [
                     "Replace `Save.slots.save` with `Save.browser.slot.save`",
-                    "Disable deprecated for this passage",
+                    "Disable `deprecated` for this passage",
                 ],
             ]);
         });
@@ -306,7 +306,7 @@ describe("Code Actions", () => {
                 {
                     titles: [
                         "Replace `Config.saves.slots` with `Config.saves.maxSlotSaves`",
-                        "Disable removed for this passage",
+                        "Disable `removed` for this passage",
                     ],
                     preferred: [
                         "Replace `Config.saves.slots` with `Config.saves.maxSlotSaves`",
@@ -320,7 +320,7 @@ describe("Code Actions", () => {
             const result = fixesInTwee("<<run Save.slots.load(0)>>");
 
             expect(result.map((r) => r.titles)).to.eql([
-                ["Disable deprecated for this passage"],
+                ["Disable `deprecated` for this passage"],
             ]);
         });
 
@@ -328,7 +328,7 @@ describe("Code Actions", () => {
             const result = fixesInTwee("<<run Save.slots.load(0)>>");
 
             expect(result.map((r) => r.preferred)).to.eql([
-                ["Disable deprecated for this passage"],
+                ["Disable `deprecated` for this passage"],
             ]);
         });
 

@@ -74,7 +74,7 @@ function generateCodeActions(
         }
 
         const action = CodeAction.create(
-            `Disable ${d.code} for this passage`,
+            `Disable \`${d.code}\` for this passage`,
             {
                 changes: { [uri]: [TextEdit.insert(insertPos, editText)] },
             },
