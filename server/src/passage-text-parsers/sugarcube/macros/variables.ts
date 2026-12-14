@@ -30,16 +30,14 @@ export const unsetMacro: MacroInfo = {
     parseArgs: (args, argsIndex, state, sugarcubeState) => {
         // SugarCube splits the list on commas, semicolons and whitespace
         for (const m of (args ?? "").matchAll(/[^\s,;]+/g)) {
-            createVariableAndPropertyReferences(
-                tokenizeTwineScript(
-                    m[0],
-                    argsIndex + m.index,
-                    state.textDocument,
-                    sugarcubeState,
-                ),
-                state,
+            const tokens = tokenizeTwineScript(
+                m[0],
+                argsIndex + m.index,
+                state.textDocument,
                 sugarcubeState,
             );
+            for (const v of tokens.variables) v.removed = true;
+            createVariableAndPropertyReferences(tokens, state, sugarcubeState);
         }
         return true;
     },

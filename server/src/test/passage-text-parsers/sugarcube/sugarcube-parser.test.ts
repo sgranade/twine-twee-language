@@ -6418,6 +6418,31 @@ describe("SugarCube Parser", () => {
     });
 
     describe("errors", () => {
+        // Errors from parsing a passage after a header line
+        const errorsInPassage = (
+            passage: string,
+            formatVersion?: string,
+            header = ":: Passage\n",
+        ) => {
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                content: header + passage,
+                callbacks: callbacks,
+            });
+            if (formatVersion !== undefined) {
+                state.storyFormat = { format: "SugarCube", formatVersion };
+            }
+            if (header.includes("[script]")) {
+                state.currentPassage = buildPassage({
+                    label: "Passage",
+                    isScript: true,
+                });
+            }
+            const parser = uut.getSugarCubeParser(undefined);
+            parser?.parsePassageText(passage, header.length, state);
+            return callbacks.errors;
+        };
+
         describe("special passages", () => {
             it("should warn on a StoryDisplayTitle passage before version 2.31.0", () => {
                 const header = ":: StoryDisplayTitle\n";
@@ -6841,6 +6866,149 @@ describe("SugarCube Parser", () => {
             });
         });
 
+        describe("deprecated $args in widgets", () => {
+            const errorsFor = (passage: string, formatVersion?: string) =>
+                errorsInPassage(
+                    passage,
+                    formatVersion,
+                    ":: Passage [widget]\n",
+                );
+
+            it("should warn on $args in a <<widget>> body at SugarCube 2.36.0", () => {
+                const errors = errorsFor(
+                    '<<widget "w">><<print $args[0]>><</widget>>\n',
+                    "2.36.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].code).to.equal("deprecated");
+                expect(errors[0].severity).to.eql(DiagnosticSeverity.Warning);
+                expect(errors[0].tags).to.eql([DiagnosticTag.Deprecated]);
+                expect(errors[0].message).to.equal(
+                    "`$args` is deprecated as of SugarCube version 2.36.0; use `_args` instead",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 22, 1, 27));
+            });
+
+            for (const [passage, formatVersion, codes] of [
+                ['<<widget "w">>$args<</widget>>', "2.36.0", ["deprecated"]],
+                [
+                    '<<widget "w">>$args.raw<</widget>>',
+                    "2.37.3",
+                    ["deprecated"],
+                ],
+                [
+                    '<<widget "w">><<set $args[0] to 1>><</widget>>',
+                    "2.37.3",
+                    ["deprecated"],
+                ],
+                [
+                    '<<widget "w">><<run State.variables.args[0]>><</widget>>',
+                    "2.37.3",
+                    ["deprecated"],
+                ],
+                [
+                    '<<widget "w">><<run variables().args>><</widget>>',
+                    "2.37.3",
+                    ["deprecated"],
+                ],
+                [
+                    '<<widget "w">><<run State.getVar("$args")>><</widget>>',
+                    "2.37.3",
+                    ["deprecated"],
+                ],
+                [
+                    '<<widget "w">><<print $args>>',
+                    "2.37.3",
+                    ["deprecated", "missing-close-macro"],
+                ],
+                ['<<widget "w">><<print $args>><</widget>>', "2.35.0", []],
+                ['<<widget "w">><<print $args>><</widget>>', undefined, []],
+                [
+                    '<<widget "w">><<print _args>>_contents<</widget>>',
+                    "2.37.3",
+                    [],
+                ],
+                ["<<print $args>>", "2.37.3", ["unexpected-widget-variable"]],
+            ] as const) {
+                it(`should report ${JSON.stringify(codes)} for ${passage} at version ${formatVersion}`, () => {
+                    const errors = errorsFor(`${passage}\n`, formatVersion);
+
+                    expect(errors.map((e) => e.code).sort()).to.eql(
+                        [...codes].sort(),
+                    );
+                });
+            }
+
+            it("should not report State.variables.args in a script passage as deprecated", () => {
+                const errors = errorsInPassage(
+                    "const a = State.variables.args[0];\n",
+                    "2.37.3",
+                    ":: Passage [script]\n",
+                );
+
+                expect(errors.map((e) => e.code)).to.not.include("deprecated");
+            });
+
+            const withFix =
+                "`$args` is deprecated as of SugarCube version 2.36.0; use `_args` instead";
+            const withoutFix =
+                "`$args` is deprecated as of SugarCube version 2.36.0";
+            for (const [description, passage, expected] of [
+                [
+                    "a widget that sets an $args element",
+                    '<<widget "w">><<print $args[0]>><<set $args[0] to 5>><</widget>>',
+                    [withFix, withFix],
+                ],
+                [
+                    "a widget that assigns $args a new value",
+                    '<<widget "w">><<print $args[0]>><<set $args to [5]>><</widget>>',
+                    [withoutFix, withoutFix],
+                ],
+                [
+                    "a widget that assigns State.variables.args a new value",
+                    '<<widget "w">><<print $args[0]>><<run State.variables.args = [5]>><</widget>>',
+                    [withoutFix, withoutFix],
+                ],
+                [
+                    "a widget that unsets $args",
+                    '<<widget "w">><<print $args[0]>><<unset $args>><</widget>>',
+                    [withoutFix, withoutFix],
+                ],
+                [
+                    "a widget that deletes State.variables.args",
+                    '<<widget "w">><<print $args[0]>><<run delete State.variables.args>><</widget>>',
+                    [withoutFix, withoutFix],
+                ],
+                [
+                    "a widget that deletes $args",
+                    '<<widget "w">><<print $args[0]>><<run delete $args>><</widget>>',
+                    [withoutFix, withoutFix],
+                ],
+                [
+                    "a widget next to one that assigns $args a new value",
+                    '<<widget "w">><<set $args to [5]>><</widget>><<widget "x">>$args<</widget>>',
+                    [withoutFix, withFix],
+                ],
+                [
+                    "an aliased state root",
+                    '<<widget "w">><<script>>const v = State.variables; v.args[0];<</script>><</widget>>',
+                    [withoutFix],
+                ],
+            ] as const) {
+                it(`should ${expected.some((m) => m === withFix) ? "" : "not "}offer a fix in ${description}`, () => {
+                    const errors = errorsFor(`${passage}\n`, "2.37.3");
+
+                    expect(
+                        errors.map((e) => [
+                            e.message,
+                            diagnosticFixes(e).preferredFix !== undefined,
+                        ]),
+                    ).to.eql(expected.map((m) => [m, m === withFix]));
+                });
+            }
+        });
+
         describe("Setting methods newer than the format version in JavaScript", () => {
             it("should error on a too-new Setting call in a script passage", () => {
                 const header = ":: Passage [script]\n";
@@ -6915,21 +7083,7 @@ describe("SugarCube Parser", () => {
         });
 
         describe("deprecated API calls in TwineScript", () => {
-            // Errors from parsing a passage, after a `:: Passage` header line
-            const errorsFor = (passage: string, formatVersion?: string) => {
-                const header = ":: Passage\n";
-                const callbacks = new MockCallbacks();
-                const state = buildParsingState({
-                    content: header + passage,
-                    callbacks: callbacks,
-                });
-                if (formatVersion !== undefined) {
-                    state.storyFormat = { format: "SugarCube", formatVersion };
-                }
-                const parser = uut.getSugarCubeParser(undefined);
-                parser?.parsePassageText(passage, header.length, state);
-                return callbacks.errors;
-            };
+            const errorsFor = errorsInPassage;
 
             it("should warn on a deprecated method call in a <<run>> macro, tagged deprecated", () => {
                 const errors = errorsFor(
@@ -7010,21 +7164,7 @@ describe("SugarCube Parser", () => {
         });
 
         describe("Setting methods newer than the format version in TwineScript", () => {
-            // Errors from parsing a passage, after a `:: Passage` header line
-            const errorsFor = (passage: string, formatVersion?: string) => {
-                const header = ":: Passage\n";
-                const callbacks = new MockCallbacks();
-                const state = buildParsingState({
-                    content: header + passage,
-                    callbacks: callbacks,
-                });
-                if (formatVersion !== undefined) {
-                    state.storyFormat = { format: "SugarCube", formatVersion };
-                }
-                const parser = uut.getSugarCubeParser(undefined);
-                parser?.parsePassageText(passage, header.length, state);
-                return callbacks.errors;
-            };
+            const errorsFor = errorsInPassage;
 
             it("should error on a built-in used through SugarCube that it doesn't export in a <<run>> macro", () => {
                 const errors = errorsFor(

@@ -316,6 +316,36 @@ describe("Code Actions", () => {
             ]);
         });
 
+        it("should prefer replacing $args with _args in a widget body", () => {
+            const result = fixesInTwee(
+                '<<widget "w">><<print $args[0]>><</widget>>',
+            );
+
+            expect(result).to.eql([
+                {
+                    titles: [
+                        "Replace `$args` with `_args`",
+                        "Disable `deprecated` for this passage",
+                    ],
+                    preferred: ["Replace `$args` with `_args`"],
+                    fixed: `${storyData}:: Start\n<<widget "w">><<print _args[0]>><</widget>>\n`,
+                },
+            ]);
+        });
+
+        it("should replace state-root forms of $args with their _args forms in a widget body", () => {
+            const result = fixesInTwee(
+                '<<widget "w">><<run State.variables.args[0]; variables().args; State.getVar("$args"); State.variables?.args>><</widget>>',
+            );
+
+            expect(result.map((r) => r.fixed)).to.eql([
+                `${storyData}:: Start\n<<widget "w">><<run State.temporary.args[0]; variables().args; State.getVar("$args"); State.variables?.args>><</widget>>\n`,
+                `${storyData}:: Start\n<<widget "w">><<run State.variables.args[0]; temporary().args; State.getVar("$args"); State.variables?.args>><</widget>>\n`,
+                `${storyData}:: Start\n<<widget "w">><<run State.variables.args[0]; variables().args; State.getVar("_args"); State.variables?.args>><</widget>>\n`,
+                `${storyData}:: Start\n<<widget "w">><<run State.variables.args[0]; variables().args; State.getVar("$args"); State.temporary?.args>><</widget>>\n`,
+            ]);
+        });
+
         it("should offer only the disable action for a deprecated API with no drop-in", () => {
             const result = fixesInTwee("<<run Save.slots.load(0)>>");
 

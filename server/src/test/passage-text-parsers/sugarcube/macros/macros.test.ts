@@ -116,6 +116,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["widget"];
@@ -152,6 +153,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["widget"];
@@ -192,6 +194,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["widget"];
@@ -225,6 +228,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["if"];
@@ -265,6 +269,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["for"];
@@ -308,6 +313,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["for"];
@@ -364,6 +370,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["for"];
@@ -421,6 +428,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["for"];
@@ -478,6 +486,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["for"];
@@ -514,6 +523,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["for"];
@@ -545,6 +555,7 @@ describe("SugarCube Macros", () => {
                     passageTokens: {},
                     unclosedMacros: [],
                     widgetMacroRanges: [],
+                    widgetArgsReferences: [],
                     api,
                 };
                 const macro = uut.allMacros()["for"];

@@ -12,11 +12,15 @@ import { positionInRange } from "../../utilities";
 import { ParsingState } from "../types";
 import { builtinVars, builtInVarsAndProperties } from "./sugarcube-api";
 import { audioRoleSymbols } from "./sugarcube-audio";
-import { findWidgetSpecialVariable } from "./sugarcube-special-names";
+import {
+    findWidgetSpecialVariable,
+    isDeprecated,
+} from "./sugarcube-special-names";
 import {
     OSugarCubeSymbolKind,
     scriptLocalKinds,
     SugarCubeParsingState,
+    WidgetArgsReference,
 } from "./types";
 
 function isInScriptMacro(sugarcubeState: SugarCubeParsingState): boolean {
@@ -93,15 +97,35 @@ export function createVariableAndPropertyReferences(
         // an open widget macro in the state) or as naked variables (which
         // are parsed later and thus require checking the stored ranges of
         // widget macros)
-        if (findWidgetSpecialVariable(v.contents) !== undefined) {
-            if (
-                !sugarcubeState.unclosedMacros.find(
+        const widgetVariable = findWidgetSpecialVariable(v.contents);
+        if (widgetVariable !== undefined) {
+            const isInWidget =
+                sugarcubeState.unclosedMacros.some(
                     (p) => p.name === "widget",
-                ) &&
-                !sugarcubeState.widgetMacroRanges.find((r) =>
+                ) ||
+                sugarcubeState.widgetMacroRanges.some((r) =>
                     positionInRange(v.location.range.start, r),
-                )
-            ) {
+                );
+            if (isInWidget) {
+                // `$args` is the one deprecated widget variable, and the
+                // report names it and its `_args` replacement
+                if (
+                    widgetVariable.name === "$args" &&
+                    isDeprecated(widgetVariable, sugarcubeState.formatVersion)
+                ) {
+                    sugarcubeState.widgetArgsReferences.push({
+                        range: v.location.range,
+                        replacesValue:
+                            isSet ||
+                            (v.assigned ?? false) ||
+                            (v.removed ?? false),
+                        fix: v.temporaryForm && {
+                            title: "Replace `$args` with `_args`",
+                            ...v.temporaryForm,
+                        },
+                    });
+                }
+            } else {
                 logRawDiagnostic(
                     createDiagnosticFromRange(
                         DiagnosticCodes.SugarCubeUnexpectedWidgetVariable,
@@ -174,6 +198,48 @@ export function createVariableAndPropertyReferences(
             state,
             diagnostic.message,
             { preferredFix: diagnostic.preferredFix },
+        );
+    }
+}
+
+/**
+ * Report the references to the deprecated `$args` found inside <<widget>> bodies.
+ *
+ * Call once the whole passage is parsed.
+ *
+ * @param state Parsing state.
+ * @param sugarcubeState SugarCube parsing state.
+ */
+export function reportDeprecatedWidgetArgs(
+    state: ParsingState,
+    sugarcubeState: SugarCubeParsingState,
+): void {
+    const since = findWidgetSpecialVariable("$args")?.deprecated;
+    // The widget containing a reference: an index into the widget ranges, or
+    // -1 if none contains it
+    const widgetOf = (reference: WidgetArgsReference) =>
+        sugarcubeState.widgetMacroRanges.findIndex((r) =>
+            positionInRange(reference.range.start, r),
+        );
+    // Widgets that assign `$args` a new value or remove it. A fix there could
+    // change what the widget's other `$args` references see.
+    const replacingWidgets = new Set(
+        sugarcubeState.widgetArgsReferences
+            .filter((r) => r.replacesValue)
+            .map(widgetOf),
+    );
+    for (const reference of sugarcubeState.widgetArgsReferences) {
+        const fix = replacingWidgets.has(widgetOf(reference))
+            ? undefined
+            : reference.fix;
+        logDiagnostic(
+            DiagnosticCodes.Deprecated,
+            state.textDocument.offsetAt(reference.range.start),
+            state.textDocument.offsetAt(reference.range.end),
+            state,
+            `\`$args\` is deprecated as of SugarCube version ${since}` +
+                (fix ? "; use `_args` instead" : ""),
+            { preferredFix: fix },
         );
     }
 }

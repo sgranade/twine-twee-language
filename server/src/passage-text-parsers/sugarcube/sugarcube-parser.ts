@@ -63,7 +63,10 @@ import {
     SugarCubeParsingState,
     SugarCubeSymbolKind,
 } from "./types";
-import { createVariableAndPropertyReferences } from "./sugarcube-utils";
+import {
+    createVariableAndPropertyReferences,
+    reportDeprecatedWidgetArgs,
+} from "./sugarcube-utils";
 import {
     ArgumentToken,
     LinkMarkupData,
@@ -1854,6 +1857,7 @@ export function parsePassageText(
         formatVersion: state.storyFormat?.formatVersion,
         unclosedMacros: [],
         widgetMacroRanges: [],
+        widgetArgsReferences: [],
         api: api,
     };
 
@@ -1903,6 +1907,8 @@ export function parsePassageText(
         parseNakedVariables(passageText, textIndex, state, sugarcubeState);
 
         parseTemplates(passageText, textIndex, state);
+
+        reportDeprecatedWidgetArgs(state, sugarcubeState);
     }
 
     // Submit semantic tokens in document order

@@ -476,6 +476,12 @@ export function tokenizeTwineScript(
     // Unbound bare names that the author wrote, rather than desugaring
     // (like the `State` in `State.variables`)
     const writtenUnboundNames = new Set<JSVariableLabel>();
+    const variables = new Set<JSVariableLabel | JSPropertyLabel>(
+        jsTokens.variables,
+    );
+    const isVariable = (
+        l: JSVariableLabel | JSPropertyLabel,
+    ): l is JSVariableLabel => variables.has(l);
     for (const v of [...jsTokens.variables, ...jsTokens.properties]) {
         const desugaredOffset = desugaredDocument.offsetAt(
             v.location.range.start,
@@ -503,12 +509,30 @@ export function tokenizeTwineScript(
             continue;
         }
 
+        // A state-root variable's temporary form is located in the desugared text
+        if (isVariable(v) && v.temporaryForm) {
+            const { start, end } = v.temporaryForm;
+            v.temporaryForm.start =
+                offset +
+                getSugaredPositionAndNewText(start, positionMapping)
+                    .sugaredPosition;
+            v.temporaryForm.end =
+                offset +
+                getSugaredPositionAndNewText(end, positionMapping)
+                    .sugaredPosition;
+        }
+
         // Variable sigils need to replace the first part of the existing string
         if (sugaredText === "$" || sugaredText === "_") {
             // Save the unsugared variable name and its replacement in seenVars
             const unsugaredVar = v.contents;
             v.contents = sugaredText + v.contents.slice(1);
             seenUnsugaredVars[unsugaredVar] = v.contents;
+            // A `$` name's temporary form swaps its sigil
+            if (sugaredText === "$" && isVariable(v)) {
+                const at = offset + sugaredPosition;
+                v.temporaryForm = { start: at, end: at + 1, newText: "_" };
+            }
         } else if (sugaredText !== undefined) {
             v.contents = sugaredText;
         }
