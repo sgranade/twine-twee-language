@@ -166,6 +166,9 @@ describe("Code Actions", () => {
                     const edits = replace?.edit?.changes?.[doc.uri];
                     return {
                         titles: actions.map((a) => a.title),
+                        preferred: actions
+                            .filter((a) => a.isPreferred)
+                            .map((a) => a.title),
                         fixed: edits
                             ? TextDocument.applyEdits(doc, edits)
                             : undefined,
@@ -192,6 +195,14 @@ describe("Code Actions", () => {
                     "Replace with `Save.browser.slot.save`",
                     "Disable deprecated-api for this passage",
                 ],
+            ]);
+        });
+
+        it("should prefer the replacement over the disable action", () => {
+            const result = fixesInTwee("<<run Save.slots.save(0)>>");
+
+            expect(result.map((r) => r.preferred)).to.eql([
+                ["Replace with `Save.browser.slot.save`"],
             ]);
         });
 
