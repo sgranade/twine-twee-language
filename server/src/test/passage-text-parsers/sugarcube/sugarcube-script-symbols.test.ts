@@ -1171,17 +1171,38 @@ describe("SugarCube Deprecated Config Settings", () => {
         ]);
     });
 
-    it("should report a read and a compound assignment of Config.saves.slots at 2.37.0 as removed", () => {
+    it("should report reads and compound assignments of Config.saves.slots at 2.37.0 as removed", () => {
         const removed = [
             "deprecated-api-removed",
             "slots",
             "`Config.saves.slots` can't be read as of SugarCube version 2.37.0; use `Config.saves.maxSlotSaves` instead",
         ];
         expect(
-            extract("const n = Config.saves.slots; Config.saves.slots += 1;", {
-                formatVersion: "2.37.0",
-            }).diagnostics,
-        ).to.eql([removed, removed]);
+            extract(
+                "const n = Config.saves.slots; Config.saves.slots += 1; Config.saves.slots ??= 4; if (Config.saves.slots) {}",
+                { formatVersion: "2.37.0" },
+            ).diagnostics,
+        ).to.eql([removed, removed, removed, removed]);
+    });
+
+    it("should name what <<if>> checks for a read of Config.macros.ifAssignmentError, and the replacement for an assignment", () => {
+        expect(
+            extract(
+                "const n = Config.macros.ifAssignmentError; Config.macros.ifAssignmentError = true;",
+                { formatVersion: "2.37.0" },
+            ).diagnostics,
+        ).to.eql([
+            [
+                "deprecated-api-removed",
+                "ifAssignmentError",
+                "`Config.macros.ifAssignmentError` can't be read as of SugarCube version 2.37.0; to check whether `<<if>>` reports assignments, read `Config.debug || Config.enableOptionalDebugging`",
+            ],
+            [
+                "deprecated-api",
+                "ifAssignmentError",
+                "`Config.macros.ifAssignmentError` is deprecated as of SugarCube version 2.37.0; use `Config.enableOptionalDebugging` instead",
+            ],
+        ]);
     });
 
     it("should report deleting a throwing setting as deprecated, not removed", () => {
@@ -1266,6 +1287,8 @@ describe("SugarCube Deprecated API Quick Fixes", () => {
     });
 
     const saveTitle = "Replace `Save.slots.save` with `Save.browser.slot.save`";
+    const slotsTitle =
+        "Replace `Config.saves.slots` with `Config.saves.maxSlotSaves`";
     const reviverTitle =
         "Replace `JSON.reviveWrapper` with `Serial.createReviver`";
     // Text, its fixed text, and the fix's title
@@ -1288,7 +1311,27 @@ describe("SugarCube Deprecated API Quick Fixes", () => {
         [
             "Config.saves.slots = 4;",
             "Config.saves.maxSlotSaves = 4;",
-            "Replace `Config.saves.slots` with `Config.saves.maxSlotSaves`",
+            slotsTitle,
+        ],
+        [
+            "const n = Config.saves.slots;",
+            "const n = Config.saves.maxSlotSaves;",
+            slotsTitle,
+        ],
+        [
+            "Config.saves.slots += 1;",
+            "Config.saves.maxSlotSaves += 1;",
+            slotsTitle,
+        ],
+        [
+            "Config.saves.slots ??= 4;",
+            "Config.saves.maxSlotSaves ??= 4;",
+            slotsTitle,
+        ],
+        [
+            "if (Config.saves.slots) {}",
+            "if (Config.saves.maxSlotSaves) {}",
+            slotsTitle,
         ],
         [
             "Config.macros.ifAssignmentError = true;",
@@ -1342,9 +1385,7 @@ describe("SugarCube Deprecated API Quick Fixes", () => {
         "Save.autosave.has();",
         "UI.jumpto();",
         "prerender.x = f;",
-        "const n = Config.saves.slots;",
-        "Config.saves.slots += 1;",
-        "Config.saves.slots ??= 4;",
+        "const n = Config.macros.ifAssignmentError;",
         "delete Config.saves.slots;",
         'Save["slots"].save(1);',
         'Save.slots["save"](1);',

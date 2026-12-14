@@ -41,6 +41,7 @@ Four big changes:
     - Widget special variables (`$args` (before 2.36.0), and `_args` and `_contents` (after 2.36.0)).
 - SugarCube: New quick fixes:
     - Unquoted variable names in receivers.
+    - `Config.saves.slots` when deprecated.
 - SugarCube: A bunch of new warnings:
     - If a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
     - Use of deprecated API methods, property reads, task objects (like `prerender`), and `Config` settings.

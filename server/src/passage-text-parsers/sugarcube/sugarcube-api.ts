@@ -44,6 +44,18 @@ export interface ApiDeprecation {
      * one.
      */
     dropIn?: string;
+    /**
+     * True if `dropIn` can also replace a read of this setting because the
+     * two read the same value. A setting's drop-in otherwise replaces only
+     * an assignment.
+     */
+    dropInOnRead?: boolean;
+    /**
+     * What to do instead of reading this setting (Markdown for a
+     * diagnostic message0. Used in place of `replacement` for a read when
+     * the replacement reads a different value.
+     */
+    readAdvice?: string;
     /** True if reading it throws (e.g. `Config` settings). */
     throwsOnRead?: boolean;
 }
@@ -201,6 +213,7 @@ const catalog: Readonly<Record<string, ApiNode>> = {
             ifAssignmentError: config({
                 deprecated: dropIn("2.37.0", "Config.enableOptionalDebugging", {
                     throwsOnRead: true,
+                    readAdvice: `to check whether ${inlineCode("<<if>>")} reports assignments, read ${inlineCode("Config.debug || Config.enableOptionalDebugging")}`,
                 }),
             }),
             maxLoopIterations: config(),
@@ -250,6 +263,7 @@ const catalog: Readonly<Record<string, ApiNode>> = {
             slots: config({
                 deprecated: dropIn("2.37.0", "Config.saves.maxSlotSaves", {
                     throwsOnRead: true,
+                    dropInOnRead: true,
                 }),
             }),
             tryDiskOnMobile: config({

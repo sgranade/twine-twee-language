@@ -498,6 +498,13 @@ function findUnavailableApiCalls(
 }
 
 /**
+ * How code uses a `Config` setting: reads it (including a compound
+ * assignment or update, which reads before it writes), only assigns it, or
+ * deletes it.
+ */
+type ConfigUse = "read" | "assign" | "delete";
+
+/**
  * Find uses of deprecated SugarCube APIs.
  *
  * @param ast Parsed code.
@@ -534,16 +541,24 @@ function findDeprecatedApiUses(
      */
 
     // Report a use of `path` if it's an API of the given kind that the format
-    // version has deprecated.  A read of a setting that throws on read is
+    // version has deprecated. `configUse` is how a setting is used, & is only
+    // given for settings. A read of a setting that throws on read is
     // reported as removed. If the API has a drop-in replacement and `fixStart`
     // is given, the diagnostic gets a preferred fix that replaces the text
     // from `fixStart` through `name` with it, titled w/the API's path rather
-    // than the replaced text, which can include e.g. `window.`.
+    // than the replaced text, which can include e.g. `window.`. A
+    // setting's drop-in replaces only an assignment, or a read too if the
+    // two read the same value. A `delete` gets no fix b/c deleting the new
+    // setting fails just as deleting the old one does, so swapping them
+    // repairs nothing.
     const report = (
         path: string,
         kind: SugarCubeApiKind,
         name: StaticName,
-        { read = false, fixStart }: { read?: boolean; fixStart?: number } = {},
+        {
+            configUse,
+            fixStart,
+        }: { configUse?: ConfigUse; fixStart?: number } = {},
     ): void => {
         const deprecated = deprecatedApis.get(path);
         if (
@@ -551,9 +566,13 @@ function findDeprecatedApiUses(
             !isVersionAtLeast(formatVersion, deprecated.since)
         )
             return;
-        const replacement = deprecated.replacement
-            ? `; use ${deprecated.replacement} instead`
-            : "";
+        const read = configUse === "read";
+        const replacement =
+            read && deprecated.readAdvice
+                ? `; ${deprecated.readAdvice}`
+                : deprecated.replacement
+                  ? `; use ${deprecated.replacement} instead`
+                  : "";
         const removed = read && deprecated.throwsOnRead === true;
         const status = removed ? "can't be read" : "is deprecated";
         diagnostics.push({
@@ -563,7 +582,10 @@ function findDeprecatedApiUses(
             message: `\`${path}\` ${status} as of SugarCube version ${deprecated.since}${replacement}`,
             text: name.name,
             at: name.start,
-            ...(deprecated.dropIn !== undefined && fixStart !== undefined
+            ...(deprecated.dropIn !== undefined &&
+            fixStart !== undefined &&
+            configUse !== "delete" &&
+            (!read || deprecated.dropInOnRead === true)
                 ? {
                       preferredFix: {
                           title: `Replace \`${path}\` with \`${deprecated.dropIn}\``,
@@ -626,21 +648,19 @@ function findDeprecatedApiUses(
             : undefined;
     };
 
-    // Is a member expression read? Only the target of a plain assignment
-    // or a `delete` isn't: a compound assignment or update reads before it
-    // writes.
-    const isRead = (
+    // How code uses the setting named by a member expression
+    const configUseOf = (
         node: acorn.MemberExpression,
         ancestors: acorn.Node[],
-    ): boolean => {
+    ): ConfigUse => {
         const parent = parentOf(ancestors);
         if (parent?.type === "UnaryExpression" && parent.operator === "delete")
-            return false;
-        if (!isWriteTarget(node, ancestors, true)) return true;
-        return (
-            parent?.type === "UpdateExpression" ||
+            return "delete";
+        if (!isWriteTarget(node, ancestors, true)) return "read";
+        return parent?.type === "UpdateExpression" ||
             (parent?.type === "AssignmentExpression" && parent.operator !== "=")
-        );
+            ? "read"
+            : "assign";
     };
 
     acornWalk.fullAncestor(ast, (rawNode, _, ancestors) => {
@@ -658,15 +678,9 @@ function findDeprecatedApiUses(
             report(use.path, "property", use.name, {
                 fixStart: use.fixStart,
             });
-            // A setting's replacement is drop-in only for an assignment
-            const read = isRead(node, ancestors);
-            const parent = parentOf(ancestors);
-            const deleted =
-                parent?.type === "UnaryExpression" &&
-                parent.operator === "delete";
             report(use.path, "config", use.name, {
-                read,
-                fixStart: read || deleted ? undefined : use.fixStart,
+                configUse: configUseOf(node, ancestors),
+                fixStart: use.fixStart,
             });
         } else if (node.type === "Identifier") {
             if (isUnbound(node)) report(node.name, "task-object", node);
