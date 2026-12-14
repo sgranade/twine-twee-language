@@ -1,7 +1,7 @@
 import { Range } from "vscode-languageserver";
 
 import { DiagnosticCodes } from "@tt3/shared";
-import { createDiagnosticFromRange } from "../../diagnostics";
+import { createDiagnostic, createDiagnosticFromRange } from "../../diagnostics";
 import { EmbeddedDocument } from "../../embedded-languages";
 import {
     markTokenAssignmentsOpaque,
@@ -420,10 +420,11 @@ function hiddenMacroMessage(markup: ClaimedMarkup): string {
  * Only the path the receiver writes is marked written and opaque. Anything
  * else inside it, like an index variable in `$a[_i]`, stays a read.
  *
- * @param receiver Quoted receiver text (w/o the quotes).
+ * @param receiver Receiver text (w/o the quotes).
  * @param at Index of the receiver in the larger document (zero-based).
  * @param state Parsing state.
  * @param sugarcubeState SugarCube-specific parsing state.
+ * @param captureSemanticTokens Whether to capture the receiver's semantic tokens.
  * @returns Tokenized receiver, or undefined if it can't be an assignment target.
  */
 function tokenizeReceiverTarget(
@@ -431,6 +432,7 @@ function tokenizeReceiverTarget(
     at: number,
     state: ParsingState,
     sugarcubeState: SugarCubeParsingState,
+    captureSemanticTokens = true,
 ): TokenizedJS | undefined {
     // Let the parser find the written path by assigning to the receiver.
     // The stand-in value adds no references, and its semantic tokens
@@ -447,13 +449,47 @@ function tokenizeReceiverTarget(
                 { isSetterContext: true, isProgram: false },
             ),
         (t, tokens) =>
-            tokens.error === undefined && t.at < end ? t : undefined,
+            captureSemanticTokens && tokens.error === undefined && t.at < end
+                ? t
+                : undefined,
     );
     if (tokens.error !== undefined) return undefined;
 
     // Receivers are opaque so we don't have to model each macro's value
     markTokenAssignmentsOpaque(tokens);
     return tokens;
+}
+
+/**
+ * Quote an unquoted receiver argument so it names the variable.
+ *
+ * SugarCube's receiver macros take only names that start with a sigil
+ * and treat it as TwineScript.
+ *
+ * @param receiver Receiver argument's text.
+ * @param at Index where the receiver occurs in the document (zero-based).
+ * @param state Parsing state.
+ * @param sugarcubeState SugarCube-specific parsing state.
+ * @returns The text in double quotes, or single quotes if it contains a
+ * double quote, or undefined if quoting doesn't make a name or the text
+ * contains both kinds of quote.
+ */
+function quoteReceiver(
+    receiver: string,
+    at: number,
+    state: ParsingState,
+    sugarcubeState: SugarCubeParsingState,
+): string | undefined {
+    if (receiver[0] !== "$" && receiver[0] !== "_") return undefined;
+    if (
+        tokenizeReceiverTarget(receiver, at, state, sugarcubeState, false) ===
+        undefined
+    ) {
+        return undefined;
+    }
+    if (!receiver.includes('"')) return `"${receiver}"`;
+    if (!receiver.includes("'")) return `'${receiver}'`;
+    return undefined;
 }
 
 /**
@@ -632,14 +668,31 @@ function parseMacroArgs(
                         receiver = receiver.slice(1, -1);
                         receiverAt++;
                     } else {
-                        logDiagnosticFor(
-                            DiagnosticCodes.SugarCubeUnquotedReceiver,
+                        const quoted = quoteReceiver(
                             sc2Token.text,
                             sc2Token.at,
                             state,
-                            `Receivers take a variable's name as a quoted string, like "${sc2Token.text}". ` +
-                                `If you mean for ${sc2Token.text}'s value to be the variable's name, ` +
-                                `surround it with back-ticks: \`${sc2Token.text}\``,
+                            sugarcubeState,
+                        );
+                        const end = sc2Token.at + sc2Token.text.length;
+                        logRawDiagnostic(
+                            createDiagnostic(
+                                DiagnosticCodes.SugarCubeUnquotedReceiver,
+                                sc2Token.at,
+                                end,
+                                state.textDocument,
+                                `Receivers take a variable's name as a quoted string${quoted === undefined ? "" : `, like ${quoted}`}. ` +
+                                    `If you mean for ${sc2Token.text}'s value to be the variable's name, ` +
+                                    `surround it with back-ticks: \`${sc2Token.text}\``,
+                                quoted === undefined
+                                    ? undefined
+                                    : {
+                                          start: sc2Token.at,
+                                          end,
+                                          newText: quoted,
+                                      },
+                            ),
+                            state,
                         );
                     }
                     // The expression's value names the receiver at runtime,

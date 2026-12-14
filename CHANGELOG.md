@@ -29,13 +29,7 @@ Four big changes:
 - Now auto-completes object properties from expressions like `var['prop'] = { prop1: 2 }`.
 - Go to definition now works on properties of story variables like `{player.hp}` or `$player.hp`.
 - When building a story, duplicated passages are replaced by the final defined version of those passages and a warning raised.
-- SugarCube: Story variables and properties in script passages and `<<script>>` macros are now properly indexed, including `State.variables.var` and `state.temporary.temp` variables.
-- SugarCube: Warns if a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
-- SugarCube: Warns on use of deprecated API methods, property reads, task objects (like `prerender`), and `Config` settings.
-- SugarCube: Warns on a macro that'll be output as plain text instead of actually run because it's inside markup, like `<a title="<<print $x>>">` or `[[<<print $x>>|P]]` or an `<svg>` element.
-- SugarCube: Special story variables `_args` and `_contents` now produce warnings if used outside of `<<widget>>` macros.
-- SugarCube: Reports if you use API functions or object methods that don't yet exist in your version of SugarCube.
-- SugarCube: Macros inside link setters (such as `[[passage][<<set $var to 1>>]]`) now generate a warning about them not being evaluated.
+- SugarCube: Story variables and properties in script passages and `<<script>>` macros are now indexed, including `State.variables.var` and `state.temporary.temp` variables.
 - SugarCube: A bunch of new additions to completions:
     - API methods and objects.
     - The `setup` and `settings` objects.
@@ -45,6 +39,15 @@ Four big changes:
     - Audio tracks, groups, and playlist IDs.
     - Templates.
     - Widget special variables (`$args` (before 2.36.0), and `_args` and `_contents` (after 2.36.0)).
+- SugarCube: New quick fixes:
+    - Unquoted variable names in receivers.
+- SugarCube: A bunch of new warnings:
+    - If a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
+    - Use of deprecated API methods, property reads, task objects (like `prerender`), and `Config` settings.
+    - SugarCube: A macro that'll be output as plain text instead of actually run because it's inside markup, like `<a title="<<print $x>>">` or `[[<<print $x>>|P]]` or an `<svg>` element.
+    - Special story variables `_args` and `_contents` used outside of `<<widget>>` macros.
+    - Use of API functions or object methods that don't yet exist in your version of SugarCube.
+    - Macros inside link setters (such as `[[passage][<<set $var to 1>>]]`), since they're not evaluated.
 - Chapbook: Story variables and properties in script passages and `[JavaScript]` modifier blocks are now properly indexed, including those set in calls to `engine.state.set()`.
 - Chapbook: Warns if an insert, var section, or `[Javascript]` block uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since Chapbook doesn't expose those variables.
 
@@ -66,7 +69,6 @@ Four big changes:
 - Changing only the capitalization of a story format's name (e.g. `Sugarcube` to `SugarCube`) no longer re-downloads or reindexes.
 - Extraneous text after an expression now raises an error.
 - Checks for deprecated and not-yet-available functions/macros/inserts now works properly.
-- Chapbook: Passage names and tags with special characters like `$` now complete properly.
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.
 - SugarCube: No longer incorrectly indexes apparent story variables in non-data HTML attributes.
@@ -88,6 +90,7 @@ Four big changes:
     - They no longer miss variables like `$_variable` or `_$variable` or properties after an API object's name like `Save.browser`.
     - Member-less API objects now show up in completions, as do properties on the `SugarCube` object.
     - Only offers closing macros after `<</`.
+- Chapbook: Passage names and tags with special characters like `$` now complete properly.
 
 ## [1.1.5] - 2026 04 12
 
