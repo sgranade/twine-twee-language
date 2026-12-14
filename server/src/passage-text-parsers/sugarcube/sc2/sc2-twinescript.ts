@@ -572,9 +572,11 @@ export function tokenizeTwineScript(
         const start = sugared(diagnostic.start);
         diagnostic.end = start + diagnostic.end - diagnostic.start;
         diagnostic.start = start;
-        if (diagnostic.fix) {
-            diagnostic.fix.start = sugared(diagnostic.fix.start);
-            diagnostic.fix.end = sugared(diagnostic.fix.end);
+        if (diagnostic.preferredFix) {
+            diagnostic.preferredFix.start = sugared(
+                diagnostic.preferredFix.start,
+            );
+            diagnostic.preferredFix.end = sugared(diagnostic.preferredFix.end);
         }
     }
 

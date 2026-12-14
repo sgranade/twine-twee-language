@@ -38,10 +38,10 @@ function extract(
         ]),
         // Text each diagnostic's fix produces, or undefined if it has none
         fixed: (result.diagnostics ?? []).map((d) =>
-            d.fix
-                ? text.slice(0, d.fix.start) +
-                  d.fix.newText +
-                  text.slice(d.fix.end)
+            d.preferredFix
+                ? text.slice(0, d.preferredFix.start) +
+                  d.preferredFix.newText +
+                  text.slice(d.preferredFix.end)
                 : undefined,
         ),
         vars: result.variables.map((v) => [

@@ -7,7 +7,7 @@ import {
     Range,
 } from "vscode-languageserver";
 
-import { diagnosticFix } from "../../../diagnostics";
+import { diagnosticFixes } from "../../../diagnostics";
 import { doValidation } from "../../../embedded-languages";
 import { parse } from "../../../parser";
 import { ParseLevel } from "../../../parser-types";
@@ -7885,33 +7885,39 @@ describe("SugarCube Parser", () => {
                     expect(result.range).to.eql(Range.create(1, 22, 1, 28));
                 });
 
-                // Receiver text, then the fix's replacement (undefined for a
-                // warning with no fix or null for no warning)
-                const receiverQuoteFixCases: [
+                // Receiver text, then the quote fix's and the back-tick fix's
+                // replacements (or undefined for no such fix, or null for no
+                // warning)
+                const receiverFixCases: [
                     string,
                     string | undefined | null,
+                    string | undefined | null,
                 ][] = [
-                    ["$testy", '"$testy"'],
-                    ["$a.b", '"$a.b"'],
-                    ["$a[0]", '"$a[0]"'],
-                    ["$a[$i]", '"$a[$i]"'],
-                    ["_t", '"_t"'],
-                    ["$$v", '"$$v"'],
-                    ['$a["b"]', `'$a["b"]'`],
-                    [`$a["b"]['c']`, undefined],
-                    ["setup.x", undefined],
-                    ["$x+1", undefined],
-                    ["$f()", undefined],
-                    ["`$testy`", null],
-                    ['"$testy"', null],
+                    ["$testy", '"$testy"', "`$testy`"],
+                    ["$a.b", '"$a.b"', "`$a.b`"],
+                    ["$a[0]", '"$a[0]"', "`$a[0]`"],
+                    ["$a[$i]", '"$a[$i]"', "`$a[$i]`"],
+                    ["_t", '"_t"', "`_t`"],
+                    ["$$v", '"$$v"', "`$$v`"],
+                    ['$a["b"]', `'$a["b"]'`, '`$a["b"]`'],
+                    [`$a["b"]['c']`, undefined, `\`$a["b"]['c']\``],
+                    ["setup.x", undefined, "`setup.x`"],
+                    ["settings.x", undefined, "`settings.x`"],
+                    ["setup[0]", undefined, "`setup[0]`"],
+                    ["$x+1", undefined, "`$x+1`"],
+                    ["$f()", undefined, "`$f()`"],
+                    ["$a[`k`]", '"$a[`k`]"', undefined],
+                    ["setupx", undefined, undefined],
+                    ["foo", undefined, undefined],
+                    ["5", undefined, undefined],
+                    ["`$testy`", null, null],
+                    ['"$testy"', null, null],
                 ];
-                for (const [receiver, fixed] of receiverQuoteFixCases) {
+                for (const [receiver, quoted, backTicked] of receiverFixCases) {
                     const outcome =
-                        fixed === null
+                        quoted === null
                             ? "not warn"
-                            : fixed === undefined
-                              ? "offer no quote fix"
-                              : `quote ${receiver} as ${fixed}`;
+                            : `offer the fixes ${quoted ?? "(no quote)"} and ${backTicked ?? "(no back-ticks)"}`;
                     it(`should ${outcome} for the receiver ${receiver}`, () => {
                         const header = ":: Passage\n";
                         const passage = `Let's go: <<a bare ${receiver}>>\n`;
@@ -7938,7 +7944,7 @@ describe("SugarCube Parser", () => {
                             (e) => e.code === "unquoted-receiver",
                         );
 
-                        if (fixed === null) {
+                        if (quoted === null) {
                             expect(result).to.be.undefined;
                             return;
                         }
@@ -7948,27 +7954,41 @@ describe("SugarCube Parser", () => {
                             1,
                             19 + receiver.length,
                         );
-                        expect(callbacks.errors.length).to.equal(1);
+                        // Receivers SugarCube can't evaluate also get an
+                        // invalid-argument error, so count only this warning
+                        expect(
+                            callbacks.errors.filter(
+                                (e) => e.code === "unquoted-receiver",
+                            ).length,
+                        ).to.equal(1);
                         expect(result?.severity).to.equal(
                             DiagnosticSeverity.Warning,
                         );
                         expect(result?.range).to.eql(range);
-                        // Suggest quoting only when the quoted text names a variable
-                        const suggestion =
-                            fixed === undefined ? "" : `, like ${fixed}`;
+                        // Suggest only the fixes offered
+                        const quoteSuggestion =
+                            quoted === undefined ? "" : `, like ${quoted}`;
+                        const backTickSuggestion =
+                            backTicked === undefined
+                                ? ""
+                                : `. If you mean for ${receiver}'s value to be the variable's name, ` +
+                                  `surround it with back-ticks: ${backTicked}`;
                         expect(result?.message).to.equal(
-                            `Receivers take a variable's name as a quoted string${suggestion}. ` +
-                                `If you mean for ${receiver}'s value to be the variable's name, ` +
-                                `surround it with back-ticks: \`${receiver}\``,
+                            `Receivers take a variable's name as a quoted string${quoteSuggestion}${backTickSuggestion}`,
                         );
-                        expect(
+                        const fixes =
                             result === undefined
                                 ? undefined
-                                : diagnosticFix(result),
-                        ).to.eql(
-                            fixed === undefined
+                                : diagnosticFixes(result);
+                        expect(fixes?.preferredFix).to.eql(
+                            quoted === undefined
                                 ? undefined
-                                : { range, newText: fixed },
+                                : { range, newText: quoted },
+                        );
+                        expect(fixes?.otherFixes).to.eql(
+                            backTicked === undefined
+                                ? undefined
+                                : [{ range, newText: backTicked }],
                         );
                     });
                 }

@@ -536,8 +536,8 @@ function findDeprecatedApiUses(
     // Report a use of `path` if it's an API of the given kind that the format
     // version has deprecated.  A read of a setting that throws on read is
     // reported as removed. If the API has a drop-in replacement and `fixStart`
-    // is given, the diagnostic gets a fix that replaces the text from
-    // `fixStart` through `name` with it.
+    // is given, the diagnostic gets a preferred fix that replaces the text
+    // from `fixStart` through `name` with it.
     const report = (
         path: string,
         kind: SugarCubeApiKind,
@@ -564,7 +564,7 @@ function findDeprecatedApiUses(
             at: name.start,
             ...(deprecated.dropIn !== undefined && fixStart !== undefined
                 ? {
-                      fix: {
+                      preferredFix: {
                           start: fixStart,
                           end: name.start + name.name.length,
                           newText: deprecated.dropIn,

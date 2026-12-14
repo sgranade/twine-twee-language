@@ -164,7 +164,7 @@ export interface TokenizedJSDiagnostic {
     message: string;
     start: number;
     end: number;
-    fix?: DiagnosticFix;
+    preferredFix?: DiagnosticFix;
 }
 
 /**
@@ -221,7 +221,7 @@ export interface ScriptDiagnosticOccurrence {
     message: string;
     text: string;
     at: number;
-    fix?: DiagnosticFix;
+    preferredFix?: DiagnosticFix;
 }
 
 /**
@@ -2128,12 +2128,12 @@ export function tokenizeJavaScript(
                 message: d.message,
                 start: offset + d.at,
                 end: offset + d.at + d.text.length,
-                ...(d.fix
+                ...(d.preferredFix
                     ? {
-                          fix: {
-                              start: offset + d.fix.start,
-                              end: offset + d.fix.end,
-                              newText: d.fix.newText,
+                          preferredFix: {
+                              start: offset + d.preferredFix.start,
+                              end: offset + d.preferredFix.end,
+                              newText: d.preferredFix.newText,
                           },
                       }
                     : {}),

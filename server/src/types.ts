@@ -28,7 +28,16 @@ export interface DiagnosticFix {
 }
 
 /**
- * Token: an identifier and its zero-based index into the containing document.
+ * The fixes a diagnostic offers: at most one preferred fix, which an
+ * editor's auto-fix applies, and any others.
+ */
+export interface DiagnosticFixes<Fix = DiagnosticFix> {
+    preferredFix?: Fix;
+    otherFixes?: Fix[];
+}
+
+/**
+ * An identifier and its zero-based index into the containing document.
  */
 export interface Token {
     /**

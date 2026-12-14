@@ -7,6 +7,7 @@ import { DiagnosticCodes } from "@tt3/shared";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
 import { ParseLevel } from "../parser-types";
 import { Index } from "../project-index";
+import { createDiagnostic } from "../diagnostics";
 import { buildDocument } from "./builders";
 
 import * as uut from "../code-actions";
@@ -141,6 +142,80 @@ describe("Code Actions", () => {
         });
     });
 
+    describe("Diagnostic Fixes", () => {
+        // A diagnostic's fixes, as new text for its first four characters on
+        // the passage's second line, then the action titles in order and the
+        // preferred one
+        const fixCases: [
+            { preferredFix?: string; otherFixes?: string[] },
+            string[],
+            string,
+        ][] = [
+            [
+                { preferredFix: '"$x"', otherFixes: ["`$x`"] },
+                [
+                    'Replace with `"$x"`',
+                    "Replace with ``$x``",
+                    "Disable missing-passage for this passage",
+                ],
+                'Replace with `"$x"`',
+            ],
+            [
+                { otherFixes: ["`$x`"] },
+                [
+                    "Replace with ``$x``",
+                    "Disable missing-passage for this passage",
+                ],
+                "Disable missing-passage for this passage",
+            ],
+            [
+                {},
+                ["Disable missing-passage for this passage"],
+                "Disable missing-passage for this passage",
+            ],
+        ];
+        for (const [fixes, titles, preferred] of fixCases) {
+            it(`should order and prefer actions for fixes ${JSON.stringify(fixes)}`, () => {
+                const index = new Index();
+                const tw = buildDocument({
+                    content: ":: Start\n$x is here\n",
+                });
+                updateProjectIndex(tw, ParseLevel.Full, index);
+                const asFix = (newText: string) => ({
+                    start: 9,
+                    end: 13,
+                    newText,
+                });
+                const diagnostic = createDiagnostic(
+                    DiagnosticCodes.MissingPassage,
+                    9,
+                    13,
+                    tw,
+                    undefined,
+                    {
+                        preferredFix:
+                            fixes.preferredFix === undefined
+                                ? undefined
+                                : asFix(fixes.preferredFix),
+                        otherFixes: fixes.otherFixes?.map(asFix),
+                    },
+                );
+
+                const result = uut.getCodeActionsAt(
+                    tw.uri,
+                    Position.create(1, 2),
+                    [diagnostic],
+                    index,
+                );
+
+                expect(result.map((a) => a.title)).to.eql(titles);
+                expect(
+                    result.filter((a) => a.isPreferred).map((a) => a.title),
+                ).to.eql([preferred]);
+            });
+        }
+    });
+
     describe("Deprecated API Fixes", () => {
         const storyData =
             ':: StoryData\n{"ifid": "x", "format": "SugarCube", "format-version": "2.37.0"}\n\n';
@@ -232,6 +307,14 @@ describe("Code Actions", () => {
             ]);
         });
 
+        it("should prefer the disable action for a deprecated API with no drop-in", () => {
+            const result = fixesInTwee("<<run Save.slots.load(0)>>");
+
+            expect(result.map((r) => r.preferred)).to.eql([
+                ["Disable deprecated-api for this passage"],
+            ]);
+        });
+
         it("should replace the deprecated path in a story script file", () => {
             const index = new Index();
             const tw = buildDocument({
@@ -253,6 +336,7 @@ describe("Code Actions", () => {
             expect(fixesFor(script, index)).to.eql([
                 {
                     titles: ["Replace with `Save.browser.slot.save`"],
+                    preferred: ["Replace with `Save.browser.slot.save`"],
                     fixed: "Save.browser.slot.save(1);",
                 },
             ]);

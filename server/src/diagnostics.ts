@@ -16,15 +16,17 @@ import {
     TwineDiagnosticSource,
 } from "@tt3/shared";
 import type { ProjectIndex, References } from "./project-index";
-import { Label, DiagnosticFix, TwineDiagnostic } from "./types";
+import {
+    Label,
+    DiagnosticFix,
+    DiagnosticFixes,
+    TwineDiagnostic,
+} from "./types";
 
 /**
  * What a diagnostic carries in its `data` field.
  */
-export interface DiagnosticData {
-    /** Edit that fixes the diagnostic. */
-    fix: TextEdit;
-}
+export type DiagnosticData = DiagnosticFixes<TextEdit>;
 
 /**
  * Metadata for diagnostic.
@@ -391,7 +393,7 @@ export function disabledDiagnosticsFromPassageTagLabels(
  * @param end End location in the text of the diagnostic message.
  * @param textDocument Document to which the diagnostic applies.
  * @param message Diagnostic message to override the default message associated with the code.
- * @param fix Quick fix for the diagnostic, if it has one.
+ * @param fixesFor Quick fixes for the diagnostic, if any.
  */
 export function createDiagnostic(
     code: DiagnosticCode,
@@ -399,7 +401,7 @@ export function createDiagnostic(
     end: number,
     textDocument: TextDocument,
     message?: string,
-    fix?: DiagnosticFix,
+    fixes?: DiagnosticFixes,
 ): TwineDiagnostic {
     const diagnostic = createDiagnosticFromRange(
         code,
@@ -409,18 +411,20 @@ export function createDiagnostic(
         },
         message,
     );
-    if (fix) {
-        const data: DiagnosticData = {
-            fix: TextEdit.replace(
-                Range.create(
-                    textDocument.positionAt(fix.start),
-                    textDocument.positionAt(fix.end),
-                ),
-                fix.newText,
+    const toEdit = (fix: DiagnosticFix) =>
+        TextEdit.replace(
+            Range.create(
+                textDocument.positionAt(fix.start),
+                textDocument.positionAt(fix.end),
             ),
-        };
-        diagnostic.data = data;
+            fix.newText,
+        );
+    const data: DiagnosticData = {};
+    if (fixes?.preferredFix) data.preferredFix = toEdit(fixes.preferredFix);
+    if (fixes?.otherFixes?.length) {
+        data.otherFixes = fixes.otherFixes.map(toEdit);
     }
+    if (data.preferredFix || data.otherFixes) diagnostic.data = data;
     return diagnostic;
 }
 
@@ -450,14 +454,20 @@ export function createDiagnosticFromRange(
 }
 
 /**
- * Get the edit that fixes a diagnostic.
+ * Get the edits that fix a diagnostic.
  *
  * @param diagnostic Diagnostic.
- * @returns The edit, or undefined if there's none.
+ * @returns The diagnostic's valid edits
  */
-export function diagnosticFix(diagnostic: Diagnostic): TextEdit | undefined {
-    const fix = (diagnostic.data as Partial<DiagnosticData> | undefined)?.fix;
-    return TextEdit.is(fix) ? fix : undefined;
+export function diagnosticFixes(diagnostic: Diagnostic): DiagnosticData {
+    const data = diagnostic.data as Partial<DiagnosticData> | undefined;
+    const fixes: DiagnosticData = {};
+    if (TextEdit.is(data?.preferredFix)) fixes.preferredFix = data.preferredFix;
+    const otherFixes = Array.isArray(data?.otherFixes)
+        ? data.otherFixes.filter((f) => TextEdit.is(f))
+        : [];
+    if (otherFixes.length) fixes.otherFixes = otherFixes;
+    return fixes;
 }
 
 /**

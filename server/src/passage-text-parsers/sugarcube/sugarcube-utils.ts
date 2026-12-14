@@ -173,7 +173,7 @@ export function createVariableAndPropertyReferences(
             diagnostic.end,
             state,
             diagnostic.message,
-            diagnostic.fix,
+            { preferredFix: diagnostic.preferredFix },
         );
     }
 }

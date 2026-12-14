@@ -1,7 +1,7 @@
 import { Range } from "vscode-languageserver";
 
 import { DiagnosticCodes } from "@tt3/shared";
-import { createDiagnostic, createDiagnosticFromRange } from "../../diagnostics";
+import { createDiagnosticFromRange } from "../../diagnostics";
 import { EmbeddedDocument } from "../../embedded-languages";
 import {
     markTokenAssignmentsOpaque,
@@ -11,6 +11,7 @@ import {
 import { tokenize } from "../../js-tokenize";
 import {
     createSymbolFor,
+    logDiagnostic,
     logDiagnosticFor,
     logRawDiagnostic,
     logSemanticTokenFor,
@@ -493,6 +494,32 @@ function quoteReceiver(
 }
 
 /**
+ * A bareword macro argument that SugarCube evaluates rather than treating
+ * as a literal (c.f. `parseArgs` in `src/markup/parserlib.js`).
+ */
+const evaluatedBarewordRegex = new RegExp(
+    `^(?:${SC2Patterns.twineScriptVariable}|(?:settings|setup)[.[])`,
+);
+
+/**
+ * Surround an unquoted receiver argument with back-ticks so that its value
+ * names the variable.
+ *
+ * @param receiver Receiver argument's text.
+ * @returns The text in back-ticks, or undefined if back-ticking changes
+ * what SugarCube does with it.
+ */
+function backTickReceiver(receiver: string): string | undefined {
+    if (receiver.includes("`")) return undefined;
+    // SugarCube evaluates a bareword argument only if it starts with a
+    // variable or with `setup` or `settings` property access. Other barewords
+    // are literals, so back-ticking them would change their value. A back-tick
+    // inside the text would end the back-ticked expression.
+    if (!evaluatedBarewordRegex.test(receiver)) return undefined;
+    return `\`${receiver}\``;
+}
+
+/**
  * Parse the arguments to a macro.
  *
  * @param macroName The name of the macro being parsed.
@@ -674,25 +701,37 @@ function parseMacroArgs(
                             state,
                             sugarcubeState,
                         );
+                        const backTicked = backTickReceiver(sc2Token.text);
                         const end = sc2Token.at + sc2Token.text.length;
-                        logRawDiagnostic(
-                            createDiagnostic(
-                                DiagnosticCodes.SugarCubeUnquotedReceiver,
-                                sc2Token.at,
-                                end,
-                                state.textDocument,
-                                `Receivers take a variable's name as a quoted string${quoted === undefined ? "" : `, like ${quoted}`}. ` +
-                                    `If you mean for ${sc2Token.text}'s value to be the variable's name, ` +
-                                    `surround it with back-ticks: \`${sc2Token.text}\``,
-                                quoted === undefined
-                                    ? undefined
-                                    : {
-                                          start: sc2Token.at,
-                                          end,
-                                          newText: quoted,
-                                      },
-                            ),
+                        const asFix = (newText: string) => ({
+                            start: sc2Token.at,
+                            end,
+                            newText,
+                        });
+                        // Suggest only the fixes we offer
+                        logDiagnostic(
+                            DiagnosticCodes.SugarCubeUnquotedReceiver,
+                            sc2Token.at,
+                            end,
                             state,
+                            `Receivers take a variable's name as a quoted string` +
+                                (quoted === undefined
+                                    ? ""
+                                    : `, like ${quoted}`) +
+                                (backTicked === undefined
+                                    ? ""
+                                    : `. If you mean for ${sc2Token.text}'s value to be the variable's name, ` +
+                                      `surround it with back-ticks: ${backTicked}`),
+                            {
+                                preferredFix:
+                                    quoted === undefined
+                                        ? undefined
+                                        : asFix(quoted),
+                                otherFixes:
+                                    backTicked === undefined
+                                        ? undefined
+                                        : [asFix(backTicked)],
+                            },
                         );
                     }
                     // The expression's value names the receiver at runtime,
