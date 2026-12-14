@@ -2581,11 +2581,24 @@ describe("SugarCube Parser", () => {
             });
         }
 
-        for (const [version, modifiers] of [
-            ["2.37.3", [ETokenModifier.deprecated]],
-            ["2.36.1", []],
+        for (const [version, tokens] of [
+            [
+                "2.37.3",
+                [
+                    [2, 8, [ETokenModifier.deprecated]],
+                    [15, 1, []],
+                    [16, 8, [ETokenModifier.deprecated]],
+                ],
+            ],
+            [
+                "2.36.1",
+                [
+                    [2, 8, []],
+                    [15, 9, []],
+                ],
+            ],
         ] as const) {
-            it(`should ${modifiers.length ? "" : "not "}indicate deprecation in the semantic tokens of both <<silently>> tags at ${version}`, () => {
+            it(`should strike through only the macro name on each <<silently>> tag at ${version}`, () => {
                 const header = ":: Passage\n";
                 const passage = "<<silently>>x<</silently>>\n";
                 const callbacks = new MockCallbacks();
@@ -2601,10 +2614,21 @@ describe("SugarCube Parser", () => {
 
                 parser?.parsePassageText(passage, header.length, state);
 
-                expect(callbacks.tokens.map((t) => t.tokenModifiers)).to.eql([
-                    modifiers,
-                    modifiers,
-                ]);
+                expect(
+                    callbacks.tokens.map((t) => [
+                        t.char,
+                        t.length,
+                        t.tokenType,
+                        t.tokenModifiers,
+                    ]),
+                ).to.eql(
+                    tokens.map(([char, length, modifiers]) => [
+                        char,
+                        length,
+                        ETokenType.function,
+                        modifiers,
+                    ]),
+                );
             });
         }
 
@@ -7679,7 +7703,235 @@ describe("SugarCube Parser", () => {
                 expect(result.message).to.include(
                     "<<endtesty>> is deprecated; use <</testy>> instead",
                 );
-                expect(result.range).to.eql(Range.create(1, 19, 1, 31));
+                expect(result.range).to.eql(Range.create(1, 21, 1, 29));
+            });
+
+            it("should warn on each tag of <<silently>> at SugarCube 2.37.0, naming <<silent>>, tagged deprecated", () => {
+                const errors = errorsInPassage(
+                    "<<silently>>x<</silently>>\n",
+                    "2.37.0",
+                );
+
+                expect(errors.map((e) => e.code)).to.eql([
+                    "deprecated",
+                    "deprecated",
+                ]);
+                expect(errors.map((e) => e.tags)).to.eql([
+                    [DiagnosticTag.Deprecated],
+                    [DiagnosticTag.Deprecated],
+                ]);
+                expect(errors.map((e) => e.message)).to.eql([
+                    "`<<silently>>` is deprecated as of SugarCube version 2.37.0; use `<<silent>>` instead",
+                    "`<<silently>>` is deprecated as of SugarCube version 2.37.0; use `<<silent>>` instead",
+                ]);
+                expect(errors.map((e) => e.range)).to.eql([
+                    Range.create(1, 2, 1, 10),
+                    Range.create(1, 16, 1, 24),
+                ]);
+            });
+
+            it("should offer a preferred fix on each tag of <<silently>> that renames it to <<silent>>", () => {
+                const errors = errorsInPassage(
+                    "<<silently>>x<</silently>>\n",
+                    "2.37.3",
+                );
+
+                expect(errors.map((e) => diagnosticFixes(e))).to.eql([
+                    {
+                        preferredFix: {
+                            title: "Replace `<<silently>>` with `<<silent>>`",
+                            edit: {
+                                range: Range.create(1, 2, 1, 10),
+                                newText: "silent",
+                            },
+                        },
+                    },
+                    {
+                        preferredFix: {
+                            title: "Replace `<<silently>>` with `<<silent>>`",
+                            edit: {
+                                range: Range.create(1, 16, 1, 24),
+                                newText: "silent",
+                            },
+                        },
+                    },
+                ]);
+            });
+
+            const silently =
+                "`<<silently>>` is deprecated as of SugarCube version 2.37.0; use `<<silent>>` instead";
+            const closer =
+                "<<endsilently>> is deprecated; use <</silently>> instead";
+            for (const [passage, formatVersion, messages, fixCount] of [
+                ["<<silently>>x<</silently>>", "2.36.1", [], 0],
+                ["<<silently>>x<</silently>>", undefined, [], 0],
+                [
+                    "<<silently>>x<<endsilently>>",
+                    "2.37.3",
+                    [silently, closer],
+                    1,
+                ],
+                [
+                    '<<actions "A">>',
+                    "2.37.3",
+                    [
+                        "`<<actions>>` is deprecated as of SugarCube version 2.37.0",
+                    ],
+                    0,
+                ],
+                [
+                    '<<choice "A">>',
+                    "2.37.3",
+                    [
+                        "`<<choice>>` is deprecated as of SugarCube version 2.37.0",
+                    ],
+                    0,
+                ],
+            ] as const) {
+                it(`should report ${messages.length} deprecation(s) with ${fixCount} fix(es) for ${passage} at version ${formatVersion}`, () => {
+                    const errors = errorsInPassage(
+                        `${passage}\n`,
+                        formatVersion,
+                    );
+
+                    expect(errors.map((e) => e.message)).to.eql(messages);
+                    expect(
+                        errors.filter(
+                            (e) =>
+                                diagnosticFixes(e).preferredFix !== undefined,
+                        ).length,
+                    ).to.equal(fixCount);
+                });
+            }
+
+            for (const [description, definition, version, messages] of [
+                [
+                    "no suggestions",
+                    "deprecated: true",
+                    "2.37.3",
+                    ["`<<testy>>` is deprecated"],
+                ],
+                [
+                    "no suggestions and no format version",
+                    "deprecated: true",
+                    undefined,
+                    ["`<<testy>>` is deprecated"],
+                ],
+                [
+                    "suggestions",
+                    'deprecated: true\n            deprecatedSuggestions: ["newA", "newB"]',
+                    "2.37.3",
+                    [
+                        "`<<testy>>` is deprecated; use `<<newA>>` or `<<newB>>` instead",
+                    ],
+                ],
+                [
+                    "suggestions that aren't all strings",
+                    'deprecated: true\n            deprecatedSuggestions: ["newA", 3, null]',
+                    "2.37.3",
+                    ["`<<testy>>` is deprecated; use `<<newA>>` instead"],
+                ],
+                [
+                    "suggestions but not deprecated",
+                    'deprecated: false\n            deprecatedSuggestions: ["newA"]',
+                    "2.37.3",
+                    [],
+                ],
+                [
+                    "suggestions but no deprecated field",
+                    'deprecatedSuggestions: ["newA"]',
+                    "2.37.3",
+                    [],
+                ],
+            ] as const) {
+                it(`should report deprecation of a custom T3LT macro with ${description}, offering no fix`, () => {
+                    const yaml = `sugarcube-2:\n    macros:\n        testy:\n            ${definition}\n`;
+                    const [macro] =
+                        tweeConfigFileToMacrosAndEnums(yaml, true)
+                            .macrosAndEnums?.macros ?? [];
+
+                    const errors = errorsInPassage(
+                        "A macro: <<testy>>.\n",
+                        version,
+                        undefined,
+                        { testy: macro },
+                    );
+
+                    expect(errors.map((e) => e.message)).to.eql(messages);
+                    expect(errors.map((e) => diagnosticFixes(e))).to.eql(
+                        messages.map(() => ({})),
+                    );
+                });
+            }
+
+            it("should put the closer warning on <<endsilently>>'s name, where its strikethrough is", () => {
+                const header = ":: Passage\n";
+                const passage = "<<silently>>x<<endsilently>>\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.storyFormat = {
+                    format: "SugarCube",
+                    formatVersion: "2.37.3",
+                };
+                const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+
+                expect(
+                    callbacks.tokens.map((t) => [
+                        t.char,
+                        t.length,
+                        t.tokenModifiers,
+                    ]),
+                ).to.eql([
+                    [2, 8, [ETokenModifier.deprecated]],
+                    [15, 11, [ETokenModifier.deprecated]],
+                ]);
+                expect(callbacks.errors.map((e) => e.range)).to.eql([
+                    Range.create(1, 2, 1, 10),
+                    Range.create(1, 15, 1, 26),
+                ]);
+            });
+
+            it("should span the whole name of a deprecated macro whose name starts with end", () => {
+                const macro = buildMacroInfo({ name: "endtesty" });
+                macro.deprecated = true;
+
+                const errors = errorsInPassage(
+                    "<<endtesty>>\n",
+                    "2.37.3",
+                    undefined,
+                    { endtesty: macro },
+                );
+
+                expect(errors.map((e) => e.range)).to.eql([
+                    Range.create(1, 2, 1, 10),
+                ]);
+            });
+
+            it("should not warn on a deprecated macro when the deprecated code is disabled", () => {
+                const header = ":: Passage\n";
+                const passage = "<<silently>>x<</silently>>\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.storyFormat = {
+                    format: "SugarCube",
+                    formatVersion: "2.37.3",
+                };
+                state.currentPassageDisabledDiagnostics = new Set([
+                    "deprecated",
+                ]);
+                const parser = uut.getSugarCubeParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+
+                expect(callbacks.errors).to.be.empty;
             });
 
             it("should error on a container macro that's missing its opening macro", () => {

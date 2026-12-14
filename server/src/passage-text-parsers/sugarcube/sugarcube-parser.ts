@@ -1119,11 +1119,36 @@ function captureMacroRefAndTokens(
     const deprecated =
         macroInfo !== undefined &&
         MacroInfo.isDeprecated(macroInfo, state.storyFormat?.formatVersion);
+    if (!deprecated) {
+        capturePreSemanticTokenFor(
+            macroNameWithEnd,
+            macroIndex,
+            ETokenType.function,
+            [],
+            sugarcubeState,
+        );
+        return;
+    }
+    // Strike through only the name as coverd by the deprecation diagnostic,
+    // so a closing tag's "/" gets its own token
+    let nameIndex = macroIndex;
+    let name = macroNameWithEnd;
+    if (name.startsWith("/")) {
+        capturePreSemanticTokenFor(
+            "/",
+            macroIndex,
+            ETokenType.function,
+            [],
+            sugarcubeState,
+        );
+        nameIndex++;
+        name = name.slice(1);
+    }
     capturePreSemanticTokenFor(
-        macroNameWithEnd,
-        macroIndex,
+        name,
+        nameIndex,
         ETokenType.function,
-        deprecated ? [ETokenModifier.deprecated] : [],
+        [ETokenModifier.deprecated],
         sugarcubeState,
     );
 }
@@ -1266,12 +1291,14 @@ function parseAndRemoveMacros(
         // <</script>>, then don't actually capture the macro
         if (walked.inScriptBody) continue;
 
+        // The macro's name as written w/any "/" or "end" prefix
+        const nameAsWritten = (macroEnd ?? "") + macroName;
         // Mention that e.g. "<<endif>>" alternate ending macros are deprecated
         if (walked.endVariant) {
             logDiagnosticFor(
                 DiagnosticCodes.Deprecated,
-                m[0],
-                m.index + textIndex,
+                nameAsWritten,
+                textIndex + macroIndex,
                 state,
                 `<<end${macroName}>> is deprecated; use <</${macroName}>> instead`,
             );
@@ -1290,7 +1317,7 @@ function parseAndRemoveMacros(
         captureMacroRefAndTokens(
             isOpenMacro,
             name,
-            (macroEnd ?? "") + macroName,
+            nameAsWritten,
             textIndex + macroIndex,
             macroInfo,
             state,
