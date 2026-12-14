@@ -1368,6 +1368,105 @@ function parseInsertContents(
 }
 
 /**
+ * A section of an insert's contents. It runs from just past the `{`, `:` or
+ * `,` that starts it to the `:` or `,` that ends it or the end of the
+ * contents, spaces included.
+ */
+export interface InsertSection {
+    start: number;
+    end: number;
+}
+
+/**
+ * An insert's contents divided into sections.
+ */
+export interface InsertSections {
+    name: InsertSection;
+    /**
+     * The first argument, after a `:` that follows the name.
+     */
+    firstArgument?: InsertSection;
+    /**
+     * Properties, each after a `,`. A property with no `:` after its name
+     * has no value, and ends the contents.
+     */
+    properties: { name: InsertSection; value?: InsertSection }[];
+}
+
+/**
+ * Divide an insert's contents into its name, first argument and properties.
+ *
+ * Functional inserts follow the form:
+ * `{function name: arg, property1: value1, property2: value2}`. A value
+ * that starts with a string, or with parentheses, braces or brackets, runs
+ * past any comma inside them.
+ *
+ * @param contents Insert's contents, without the `{}`.
+ * @param contentsIndex Document offset of the contents.
+ * @returns The contents' sections.
+ */
+export function divideInsert(
+    contents: string,
+    contentsIndex: number,
+): InsertSections {
+    // Find where the function's name ends
+    const functionNameStopChar = /[,:]/g;
+    const functionNameEnd = functionNameStopChar.test(contents)
+        ? functionNameStopChar.lastIndex - 1
+        : contents.length;
+    const sections: InsertSections = {
+        name: { start: contentsIndex, end: contentsIndex + functionNameEnd },
+        properties: [],
+    };
+
+    // A value's section runs from `at` to the comma that ends it
+    const valueSectionAt = (at: number): InsertSection => {
+        const [value, valueIndex] = skipSpaces(contents.slice(at), at);
+        const [, rest, end] = extractInsertArgument(value, valueIndex);
+        // With no comma after it, the value runs to the end of the contents,
+        // past the spaces that skipping them trimmed
+        return {
+            start: contentsIndex + at,
+            end: contentsIndex + (rest === "" ? contents.length : end),
+        };
+    };
+
+    let at = functionNameEnd;
+    // If there's a colon after the function name, handle the argument
+    if (contents[at] === ":") {
+        sections.firstArgument = valueSectionAt(at + 1);
+        at = sections.firstArgument.end - contentsIndex;
+    }
+
+    // If there's a comma after the function section, divide the properties
+    while (contents[at] === ",") {
+        const nameStart = at + 1; // Skip the comma
+        // The property's name goes up to the next colon
+        const colonIndex = contents.indexOf(":", nameStart);
+        if (colonIndex === -1) {
+            sections.properties.push({
+                name: {
+                    start: contentsIndex + nameStart,
+                    end: contentsIndex + contents.length,
+                },
+            });
+            break;
+        }
+        const value = valueSectionAt(colonIndex + 1);
+        sections.properties.push({
+            name: {
+                start: contentsIndex + nameStart,
+                end: contentsIndex + colonIndex,
+            },
+            value,
+        });
+        at = value.end - contentsIndex;
+    }
+
+    return sections;
+}
+
+/**
  * Turn the raw text of an insert into tokens.
  *
  * Tokenizing can turn up errors. To capture and report them, pass a parsing state
@@ -1385,102 +1484,50 @@ export function tokenizeInsert(
     insertIndex: number,
     state?: ParsingState,
 ): InsertTokens {
-    // Functional inserts follow the form: {function name: arg, property1: value1, property2: value2}
     // Get rid of the {} in the insert
-    insert = insert.slice(1, -1);
-    insertIndex++;
-
-    // Find where the function's name ends
-    const functionNameStopChar = /[,:]/g;
-    const functionNameEnd = functionNameStopChar.test(insert)
-        ? functionNameStopChar.lastIndex - 1
-        : insert.length;
-    let functionName = insert.slice(0, functionNameEnd);
-    let functionIndex = 0;
-    [functionName, functionIndex] = skipSpaces(functionName, functionIndex);
+    const sections = divideInsert(insert.slice(1, -1), insertIndex + 1);
+    const tokenOf = ({ start, end }: InsertSection): Token => {
+        const [text, at] = skipSpaces(
+            insert.slice(start - insertIndex, end - insertIndex),
+            start,
+        );
+        return Token.create(text, at);
+    };
 
     // Tokenized insert information
     // Note that the token's given locations are relative to the entire document
     // instead of being relative to the insert's index.
     const insertTokens: InsertTokens = {
-        name: Token.create(functionName, insertIndex + functionIndex),
-        firstArgument: undefined,
+        name: tokenOf(sections.name),
+        firstArgument:
+            sections.firstArgument !== undefined
+                ? tokenOf(sections.firstArgument)
+                : undefined,
         props: {},
     };
 
-    let remainingContents = insert.slice(functionNameEnd);
-    let remainingContentsIndex = functionNameEnd;
+    for (const property of sections.properties) {
+        if (property.value === undefined) break;
+        const nameToken = tokenOf(property.name);
 
-    // If there's a colon after the function name, handle the argument
-    if (remainingContents[0] === ":") {
-        let argumentIndex = remainingContentsIndex + 1; // Skip the ":"
-        let argument = remainingContents.slice(1);
-        [argument, argumentIndex] = skipSpaces(argument, argumentIndex);
-
-        [argument, remainingContents, remainingContentsIndex] =
-            extractInsertArgument(argument, argumentIndex);
-
-        // Save the tokens and parse the argument as a JS expression
-        insertTokens.firstArgument = Token.create(
-            argument,
-            insertIndex + argumentIndex,
-        );
-    }
-
-    // If there's a comma after the function section, tokenize the properties
-    if (remainingContents[0] === ",") {
-        while (remainingContents.trim()) {
-            if (remainingContents[0] === ",") {
-                // Skip the comma
-                remainingContents = remainingContents.slice(1);
-                remainingContentsIndex++;
-            }
-            // Get the property name, which goes up to the next colon
-            const colonIndex = remainingContents.indexOf(":");
-            if (colonIndex === -1) break;
-            let currentProperty = remainingContents.slice(0, colonIndex);
-            let currentPropertyIndex = remainingContentsIndex;
-            [currentProperty, currentPropertyIndex] = skipSpaces(
-                currentProperty,
-                currentPropertyIndex,
-            );
-            remainingContentsIndex += colonIndex + 1; // To skip the ":"
-            remainingContents = remainingContents.slice(colonIndex + 1);
-
-            // Properties can't have spaces bee tee dubs
-            const spaceIndex = currentProperty.lastIndexOf(" ");
-            if (spaceIndex !== -1 && state !== undefined) {
+        // Properties can't have spaces bee tee dubs
+        if (nameToken.text.includes(" ")) {
+            if (state !== undefined) {
                 logDiagnosticFor(
                     DiagnosticCodes.ChapbookNoSpacesInInsertProperty,
-                    currentProperty,
-                    insertIndex + currentPropertyIndex,
+                    nameToken.text,
+                    nameToken.at,
                     state,
                 );
             }
-
-            // The property's value extends to the next comma (indicating another property)
-            // or the end of the insert
-            let currentValueIndex = remainingContentsIndex;
-            let currentValue = remainingContents;
-            [currentValue, currentValueIndex] = skipSpaces(
-                currentValue,
-                currentValueIndex,
-            );
-
-            [currentValue, remainingContents, remainingContentsIndex] =
-                extractInsertArgument(currentValue, currentValueIndex);
-
-            // If the property is well formed, capture it to pass to individual inserts
-            if (spaceIndex === -1) {
-                insertTokens.props[currentProperty] = [
-                    Token.create(
-                        currentProperty,
-                        insertIndex + currentPropertyIndex,
-                    ),
-                    Token.create(currentValue, insertIndex + currentValueIndex),
-                ];
-            }
+            continue;
         }
+
+        // Capture the well-formed property to pass to individual inserts
+        insertTokens.props[nameToken.text] = [
+            nameToken,
+            tokenOf(property.value),
+        ];
     }
 
     return insertTokens;
@@ -1804,6 +1851,38 @@ export function tokenizeModifier(
 }
 
 /**
+ * Split the text inside a modifier's brackets into its modifiers.
+ *
+ * Modifiers are separated by a `;` that isn't inside a double-quoted string.
+ * (Single quotes don't count, as "con't" is a modifier.)
+ *
+ * @param rawModifiers Text inside the modifier's brackets.
+ * @returns Each modifier's start and end in the text. A modifier ends at its
+ * `;` or the end of the text.
+ */
+export function splitModifiers(
+    rawModifiers: string,
+): { start: number; end: number }[] {
+    const modifiers: { start: number; end: number }[] = [];
+    let start = 0;
+    for (let i = 0; i < rawModifiers.length; ++i) {
+        if (rawModifiers[i] === '"') {
+            // Skip to the matching quote mark
+            for (i = i + 1; i < rawModifiers.length; i++) {
+                if (rawModifiers[i] === '"' && rawModifiers[i - 1] !== "\\") {
+                    break;
+                }
+            }
+        } else if (rawModifiers[i] === ";") {
+            modifiers.push({ start, end: i });
+            start = i + 1;
+        }
+    }
+    modifiers.push({ start, end: rawModifiers.length });
+    return modifiers;
+}
+
+/**
  * Parse the contents of a Chapbook modifier.
  *
  * @param modifierText Full modifier text without the brackets ([]).
@@ -2054,43 +2133,15 @@ function parseTextSection(
             );
         }
 
-        // Modifiers are separated by ; not inside a double quote
-        // (Single quote isn't allowed, as "con't" is a modifier)
         const rawModifiers = m[2];
         // The + 1 is to account for the modifier's opening brace ([)
         const rawModifiersIndex = m.index + m[1].length + 1;
-        let modifier = "";
-        let i = 0;
-        for (; i < rawModifiers.length; ++i) {
-            if (rawModifiers[i] === '"') {
-                // Scan forward to the matching quote mark
-                modifier += '"';
-                for (i = i + 1; i < rawModifiers.length; i++) {
-                    modifier += rawModifiers[i];
-
-                    if (
-                        rawModifiers[i] === '"' &&
-                        rawModifiers[i - 1] !== "\\"
-                    ) {
-                        break;
-                    }
-                }
-            } else if (rawModifiers[i] === ";") {
-                parseModifier(
-                    modifier,
-                    sectionIndex + rawModifiersIndex + i - modifier.length,
-                    state,
-                    chapbookState,
-                );
-                modifier = "";
-            } else {
-                modifier += rawModifiers[i];
-            }
-        }
-        if (modifier !== "") {
+        for (const { start, end } of splitModifiers(rawModifiers)) {
+            const modifier = rawModifiers.slice(start, end);
+            if (modifier === "") continue;
             parseModifier(
                 modifier,
-                sectionIndex + rawModifiersIndex + i - modifier.length,
+                sectionIndex + rawModifiersIndex + start,
                 state,
                 chapbookState,
             );

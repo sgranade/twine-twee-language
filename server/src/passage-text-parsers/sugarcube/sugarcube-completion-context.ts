@@ -34,8 +34,7 @@ import {
 import { MacroLocationInfo } from "./types";
 
 /**
- * The run of identifier characters and periods (`[\w.$]*`) that ends at the
- * completion position.
+ * The variable or property path that ends at the completion position.
  */
 export interface Path {
     text: string;
