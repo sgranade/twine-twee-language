@@ -38,6 +38,7 @@ Four big changes:
     - Keywords in macro arguments and TwineScript.
     - Audio tracks, groups, and playlist IDs.
     - Templates.
+    - Members of the custom macro's `this` object and passage objects from `Story.get()` or `Story.find()`.
     - Widget special variables (`$args` (before 2.36.0), and `_args` and `_contents` (after 2.36.0)).
 - SugarCube: New quick fixes:
     - Unquoted variable names in receivers.
@@ -46,7 +47,7 @@ Four big changes:
     - Deprecated `$args` in widgets when used as of SugarCube 2.36.0.
 - SugarCube: A bunch of new warnings:
     - If a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
-    - Use of deprecated API methods, property reads, task objects (like `prerender`), and `Config` settings, and variables (like `$args` in widgets as of SugarCube 2.36.0).
+    - Use of deprecated API methods, property reads, task objects (like `prerender`), `Config` settings, variables (like `$args` in widgets as of SugarCube 2.36.0), custom macro's `this` properties (like `this.contextHas()`) , and passage objects from e.g. `Story.get()`.
     - SugarCube: A macro that'll be output as plain text instead of actually run because it's inside markup, like `<a title="<<print $x>>">` or `[[<<print $x>>|P]]` or an `<svg>` element.
     - Special story variables `_args` and `_contents` used outside of `<<widget>>` macros.
     - Use of API functions or object methods that don't yet exist in your version of SugarCube.

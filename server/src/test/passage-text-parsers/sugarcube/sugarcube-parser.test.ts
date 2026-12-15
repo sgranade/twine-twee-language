@@ -7185,7 +7185,20 @@ describe("SugarCube Parser", () => {
                 expect(errors[0].range).to.eql(Range.create(1, 14, 1, 19));
             });
 
-            it("should warn on an assignment to a deprecated Config setting in a <<set>> macro, on the setting name", () => {
+            it("should warn on a deprecated Passage object getter in a <<print>> macro", () => {
+                const errors = errorsFor(
+                    '<<print Story.get("A").title>>\n',
+                    "2.37.0",
+                );
+
+                expect(errors.length).to.equal(1);
+                expect(errors[0].message).to.equal(
+                    "`<Passage>.title` is deprecated as of SugarCube version 2.37.0; use `<Passage>.name` instead",
+                );
+                expect(errors[0].range).to.eql(Range.create(1, 23, 1, 28));
+            });
+
+            it("should warn on an assignment to a deprecated Config setting in a <<set>> macro on the setting name", () => {
                 const errors = errorsFor(
                     "<<set Config.saves.slots to 4>>\n",
                     "2.37.0",

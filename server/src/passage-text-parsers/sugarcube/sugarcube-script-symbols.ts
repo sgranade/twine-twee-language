@@ -4,6 +4,7 @@ import * as eslintScope from "eslint-scope";
 
 import { DiagnosticCodes } from "@tt3/shared";
 import {
+    analyzeScopes,
     assignmentShape,
     extractSymbols,
     assignedValue,
@@ -12,6 +13,7 @@ import {
     memberChainProperties,
     objectLiteralProperties,
     parentOf,
+    parseJS,
     roleOccurrences,
     ScriptDiagnosticOccurrence,
     ScriptOccurrenceRole,
@@ -37,7 +39,10 @@ import {
     apiIntroducedIn,
     apiObjectIntroducedIn,
     deprecatedApis,
+    deprecatedRootMembers,
     nonExportedBuiltIns,
+    rootMemberApis,
+    RootType,
     StoryDataObject,
     storyDataObjects,
     SugarCubeApiKind,
@@ -108,13 +113,15 @@ type RootTracer = ReturnType<typeof createRootTracer>;
  * Create scope-aware helpers that recognize SugarCube's roots in script code
  * and the story paths reached through them: state roots, which reach story
  * variables, `setup`, which reaches setup properties, and `settings`, which
- * reaches settings.
+ * reaches settings. They also recognize MacroContexts and Passage objects.
  *
+ * @param ast Parsed code.
  * @param text Text the AST was parsed from.
  * @param scopeManager Scope analysis of the AST.
  * @returns Root helpers.
  */
 function createRootTracer(
+    ast: acorn.Node,
     text: string,
     scopeManager: eslintScope.ScopeManager,
 ) {
@@ -154,10 +161,11 @@ function createRootTracer(
             : undefined;
     };
 
-    // The API path a member expression names (`Save.browser.slot.save`), if
-    // it's a static member path rooted at a SugarCube global.
-    const sugarCubeApiChain = (
+    // The names in a static member path whose root is named by `rootName`,
+    // root first, w/whether each member is read optionally
+    const memberChain = (
         node: acorn.MemberExpression,
+        rootName: (node: acorn.Node) => string | undefined,
     ):
         | { names: string[]; optional: boolean[]; bareRoot: boolean }
         | undefined => {
@@ -170,7 +178,7 @@ function createRootTracer(
             if (!name) return undefined;
             names.unshift(name.name);
             optional.unshift(member.optional);
-            const root = sugarCubeGlobalName(member.object);
+            const root = rootName(member.object);
             if (root) {
                 return {
                     names: [root, ...names],
@@ -182,6 +190,116 @@ function createRootTracer(
         }
         return undefined;
     };
+
+    // The API path named by a member expression (`Save.browser.slot.save`)
+    // as long as it's a static member path rooted at a SugarCube global.
+    const sugarCubeApiChain = (node: acorn.MemberExpression) =>
+        memberChain(node, sugarCubeGlobalName);
+
+    // Is a function the handler in a macro definition passed directly to
+    // `Macro.add` (`handler() {}` or `handler: function () {}`)? Its three
+    // nearest ancestors, outermost first, must be the call, the definition
+    // and the `handler` property. A computed key (`["handler"]() {}`) isn't
+    // traced.
+    const isMacroHandler = (
+        fn: acorn.Node,
+        [call, definition, property]: acorn.Node[],
+    ): boolean => {
+        if (
+            call?.type !== "CallExpression" ||
+            definition?.type !== "ObjectExpression" ||
+            property?.type !== "Property"
+        )
+            return false;
+        const { callee, arguments: args } = call as acorn.CallExpression;
+        const { key, value, kind, computed } = property as acorn.Property;
+        const keyName =
+            key.type === "Identifier"
+                ? key.name
+                : key.type === "Literal"
+                  ? key.value
+                  : undefined;
+        return (
+            value === fn &&
+            kind === "init" &&
+            !computed &&
+            keyName === "handler" &&
+            args[1] === definition &&
+            callee.type === "MemberExpression" &&
+            memberName(callee)?.name === "add" &&
+            isSugarCubeGlobal(callee.object, "Macro")
+        );
+    };
+
+    // `this` expressions that are a macro handler's MacroContext: those whose
+    // nearest non-arrow function is a macro handler.
+    let macroContexts: Set<acorn.Node> | undefined;
+    const isMacroContext = (node: acorn.Node): boolean => {
+        if (!macroContexts) {
+            const found = new Set<acorn.Node>();
+            acornWalk.ancestor(ast, {
+                ThisExpression(thisNode, _, ancestors) {
+                    for (let i = ancestors.length - 2; i >= 0; i--) {
+                        const ancestor = ancestors[i];
+                        if (ancestor.type === "ArrowFunctionExpression")
+                            continue;
+                        if (
+                            ancestor.type === "FunctionExpression" &&
+                            i >= 3 &&
+                            isMacroHandler(ancestor, ancestors.slice(i - 3, i))
+                        )
+                            found.add(thisNode);
+                        // Any other function, a class field's value, and a
+                        // static block bind their own `this`. A class
+                        // field's computed key doesn't.
+                        if (
+                            ancestor.type === "FunctionExpression" ||
+                            ancestor.type === "FunctionDeclaration" ||
+                            ancestor.type === "StaticBlock" ||
+                            (ancestor.type === "PropertyDefinition" &&
+                                (ancestor as acorn.PropertyDefinition).value ===
+                                    ancestors[i + 1])
+                        )
+                            return;
+                    }
+                },
+            });
+            macroContexts = found;
+        }
+        return macroContexts.has(node);
+    };
+
+    // `Story` methods that return a Passage object
+    const passageGetters: ReadonlySet<string> = new Set(["get", "find"]);
+
+    // Type of the MacroContext or Passage object an expression is, if it's
+    // one: a macro handler's `this`, a `Story.get()` or `Story.find()` call, or
+    // a never-reassigned alias of either
+    const rootTypeOf = (node: acorn.Node): RootType | undefined => {
+        switch (node.type) {
+            case "ThisExpression":
+                return isMacroContext(node) ? "<MacroContext>" : undefined;
+            case "CallExpression": {
+                const callee = (node as acorn.CallExpression).callee;
+                return callee.type === "MemberExpression" &&
+                    passageGetters.has(memberName(callee)?.name ?? "") &&
+                    isSugarCubeGlobal(callee.object, "Story")
+                    ? "<Passage>"
+                    : undefined;
+            }
+            case "ChainExpression":
+                return rootTypeOf((node as acorn.ChainExpression).expression);
+            case "Identifier":
+                return aliasRoot(node as acorn.Identifier, rootTypeOf);
+        }
+        return undefined;
+    };
+
+    // The root-typed path a member expression names
+    // (`<MacroContext>.args.full`) as long as it's a static member path
+    // rooted at a MacroContext or Passage object
+    const rootMemberChain = (node: acorn.MemberExpression) =>
+        memberChain(node, rootTypeOf);
 
     const isStateObject = (node: acorn.Node): boolean =>
         isSugarCubeGlobal(node, "State");
@@ -392,6 +510,8 @@ function createRootTracer(
         isSugarCubeObject,
         isWindowGlobal,
         sugarCubeApiChain,
+        rootTypeOf,
+        rootMemberChain,
         rootSigil,
         statePathOf: pathThrough(stateRootPath),
         storyDataPathOf: pathThrough(storyDataObjectOf),
@@ -407,9 +527,50 @@ function createRootTracer(
 }
 
 /**
- * Find plain calls to SugarCube API object methods and global functions that
- * a format version doesn't have yet, such as `Save.browser.slot.save(…)`
- * before 2.37.0.
+ * Get the root-typed path of the object a member access in script code reads
+ * from, if the object is a MacroContext or Passage object or one of their
+ * members: `<MacroContext>` for `this.` in a macro handler, or
+ * `<MacroContext>.args` for `this.args.`.
+ *
+ * @param text Script code.
+ * @param dot Offset in the code of the member access's `.`.
+ * @returns The object's root-typed path, or undefined if it isn't one.
+ */
+export function rootTypedPathBefore(
+    text: string,
+    dot: number,
+): string | undefined {
+    const [ast] = parseJS(text, true);
+    if (ast === undefined) return undefined;
+    const { rootTypeOf, rootMemberChain } = createRootTracer(
+        ast,
+        text,
+        analyzeScopes(ast),
+    );
+    let path: string | undefined;
+    acornWalk.full(ast, (node) => {
+        if (path !== undefined || node.type !== "MemberExpression") return;
+        const { object, computed } = node as acorn.MemberExpression;
+        // The access's object ends at the dot, or at the `?` of a `?.`
+        if (
+            computed ||
+            object.end > dot ||
+            !/^\s*\??$/.test(text.slice(object.end, dot))
+        )
+            return;
+        path =
+            rootTypeOf(object) ??
+            (object.type === "MemberExpression"
+                ? rootMemberChain(object)?.names.join(".")
+                : undefined);
+    });
+    return path;
+}
+
+/**
+ * Find plain calls to SugarCube API object methods, MacroContext and Passage
+ * objec tmethods, and global functions that a format version doesn't have
+ * yet, such as `Save.browser.slot.save(…)` before 2.37.0.
  *
  * @param ast Parsed code.
  * @param tracer Root helpers for the code.
@@ -419,7 +580,7 @@ function createRootTracer(
  */
 function findUnavailableApiCalls(
     ast: acorn.Node,
-    { sugarCubeApiChain, memberName, isUnbound }: RootTracer,
+    { sugarCubeApiChain, rootMemberChain, memberName, isUnbound }: RootTracer,
     formatVersion: string | undefined,
 ): ScriptDiagnosticOccurrence[] {
     const diagnostics: ScriptDiagnosticOccurrence[] = [];
@@ -447,12 +608,24 @@ function findUnavailableApiCalls(
         if (callee.type !== "MemberExpression") return undefined;
         // A method's callee must be a static member path rooted at a
         // SugarCube global (`Save`, `SugarCube.Save` or
-        // `window.SugarCube.Save`). Bare member reads aren't reported, and
-        // neither is a call guarded by an optional chain (`Save.browser?.slot.save()`).
-        // Bare member reads aren't reported.
-
+        // `window.SugarCube.Save`) or at a MacroContext or Passage object.
+        // Bare member reads aren't reported, and neither is a call guarded
+        // by an optional chain (`Save.browser?.slot.save()`).
         const name = memberName(callee);
-        const chain = name && sugarCubeApiChain(callee);
+        if (!name) return undefined;
+        const rootNames = rootMemberChain(callee)?.names;
+        if (rootNames) {
+            // The root always exists and none of its members' members is
+            // newer than it, so only an optional call guards a missing method
+            const path = rootNames.join(".");
+            const member = rootMemberApis.get(path);
+            return member?.kind === "method" &&
+                isTooNew(member.since) &&
+                !node.optional
+                ? { path, name, since: member.since }
+                : undefined;
+        }
+        const chain = sugarCubeApiChain(callee);
         if (!chain) return undefined;
         const { names, optional, bareRoot } = chain;
         const path = names.join(".");
@@ -517,7 +690,13 @@ type ConfigUse = "read" | "assign" | "delete";
  */
 function findDeprecatedApiUses(
     ast: acorn.Node,
-    { sugarCubeApiChain, memberName, isWindowGlobal, isUnbound }: RootTracer,
+    {
+        sugarCubeApiChain,
+        rootMemberChain,
+        memberName,
+        isWindowGlobal,
+        isUnbound,
+    }: RootTracer,
     formatVersion: string | undefined,
 ): ScriptDiagnosticOccurrence[] {
     const diagnostics: ScriptDiagnosticOccurrence[] = [];
@@ -533,6 +712,10 @@ function findDeprecatedApiUses(
      *   `JSON.reviveWrapper`, at `JSON` or `window.JSON`.
      * - A property's use is any reference to a static member path rooted at a
      *   SugarCube global, including a feature-detection read.
+     * - A MacroContext or Passage object's method or property is matched the
+     *   same way, rooted at the object (a macro handler's `this`, a
+     *   `Story.get()` call, or an alias). Its drop-in fix replaces only the
+     *   member's name, leaving the root as written.
      * - A `Config` setting's use is an assignment or a read, matched as for a
      *   property. A read of a setting that throws on read, including the read
      *   half of a compound assignment (`+=`, `++`), is a
@@ -560,9 +743,15 @@ function findDeprecatedApiUses(
         {
             configUse,
             fixStart,
-        }: { configUse?: ConfigUse; fixStart?: number } = {},
+            keepsRoot,
+        }: {
+            configUse?: ConfigUse;
+            fixStart?: number;
+            keepsRoot?: boolean;
+        } = {},
     ): void => {
-        const deprecated = deprecatedApis.get(path);
+        const deprecated =
+            deprecatedApis.get(path) ?? deprecatedRootMembers.get(path);
         if (
             deprecated?.kind !== kind ||
             !isVersionAtLeast(formatVersion, deprecated.since)
@@ -593,7 +782,11 @@ function findDeprecatedApiUses(
                           title: `Replace \`${path}\` with \`${deprecated.dropIn}\``,
                           start: fixStart,
                           end: name.start + name.name.length,
-                          newText: deprecated.dropIn,
+                          newText: keepsRoot
+                              ? deprecated.dropIn.slice(
+                                    deprecated.dropIn.indexOf(".") + 1,
+                                )
+                              : deprecated.dropIn,
                       },
                   }
                 : {}),
@@ -629,7 +822,12 @@ function findDeprecatedApiUses(
     const memberPath = (
         node: acorn.MemberExpression,
     ):
-        | { path: string; name: StaticName; fixStart: number | undefined }
+        | {
+              path: string;
+              name: StaticName;
+              fixStart: number | undefined;
+              keepsRoot?: boolean;
+          }
         | undefined => {
         const name = memberName(node);
         if (!name) return undefined;
@@ -641,11 +839,21 @@ function findDeprecatedApiUses(
             };
         }
         const names = sugarCubeApiChain(node)?.names;
-        return names
+        if (names) {
+            return {
+                path: names.join("."),
+                name,
+                fixStart: fixStartOf(node, names.length, false),
+            };
+        }
+        // A fix leaves a MacroContext or Passage object's root as written
+        const rootNames = rootMemberChain(node)?.names;
+        return rootNames
             ? {
-                  path: names.join("."),
+                  path: rootNames.join("."),
                   name,
-                  fixStart: fixStartOf(node, names.length, false),
+                  fixStart: fixStartOf(node, rootNames.length - 1, false),
+                  keepsRoot: true,
               }
             : undefined;
     };
@@ -672,12 +880,14 @@ function findDeprecatedApiUses(
             if (use)
                 report(use.path, "method", use.name, {
                     fixStart: use.fixStart,
+                    keepsRoot: use.keepsRoot,
                 });
         } else if (node.type === "MemberExpression") {
             const use = memberPath(node);
             if (!use) return;
             report(use.path, "property", use.name, {
                 fixStart: use.fixStart,
+                keepsRoot: use.keepsRoot,
             });
             report(use.path, "config", use.name, {
                 configUse: configUseOf(node, ancestors),
@@ -803,7 +1013,7 @@ export function createSugarCubeScriptExtractor({
          * `<<script>>` body (`scriptLocal: "uses"`) records its unbound bare
          * names.
          */
-        const tracer = createRootTracer(text, scopeManager);
+        const tracer = createRootTracer(ast, text, scopeManager);
         const pathOf: StaticPathOf = (node) =>
             tracer.statePathOf(node) ?? tracer.storyDataPathOf(node);
         const stateRooted = extractStateRootSymbols(ast, tracer, pathOf);
@@ -1011,7 +1221,7 @@ export function createTwineScriptExtractor({
         // and a sigiled name left desugared (`Xa`). Its unbound bare names
         // are recorded for the script-local declaration check, also located
         // in the desugared text.
-        const tracer = createRootTracer(text, scopeManager);
+        const tracer = createRootTracer(ast, text, scopeManager);
         const defaultPathOf = storyPathOf(isGlobalName);
         const pathOf: StaticPathOf = (node) =>
             tracer.statePathOf(node) ??

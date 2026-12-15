@@ -602,12 +602,18 @@ const catalog: Readonly<Record<string, ApiNode>> = {
 };
 
 /**
+ * Type of a non-global object whose members are contained in the root
+ * catalog.
+ */
+export type RootType = "<MacroContext>" | "<Passage>";
+
+/**
  * Members of objects that aren't globals, keyed by root type: a
  * MacroContext and a Passage object (see GLOSSARY.md). Their flattened
  * paths are spelled as in SugarCube's docs (`<MacroContext>.contextSome`).
  * The roots themselves aren't APIs.
  */
-const rootCatalog: Readonly<Record<string, ApiNode>> = {
+const rootCatalog: Readonly<Record<RootType, ApiNode>> = {
     "<MacroContext>": object({
         args: {
             ...property(),
@@ -810,17 +816,23 @@ export interface DeprecatedApi extends ApiDeprecation {
     kind: SugarCubeApiKind;
 }
 
+// The deprecated APIs among some of them, keyed by path
+const deprecationsOf = (
+    someApis: readonly SugarCubeApi[],
+): ReadonlyMap<string, DeprecatedApi> =>
+    new Map(
+        someApis.flatMap((api): [string, DeprecatedApi][] =>
+            api.deprecated
+                ? [[api.path, { kind: api.kind, ...api.deprecated }]]
+                : [],
+        ),
+    );
+
 /**
  * Deprecated SugarCube APIs by full path (`Save.slots.save`, or the bare name
  * for a task object).
  */
-export const deprecatedApis: ReadonlyMap<string, DeprecatedApi> = new Map(
-    apis.flatMap((api): [string, DeprecatedApi][] =>
-        api.deprecated
-            ? [[api.path, { kind: api.kind, ...api.deprecated }]]
-            : [],
-    ),
-);
+export const deprecatedApis = deprecationsOf(apis);
 
 /**
  * SugarCube's built-in variables, properties, methods, and functions
@@ -848,20 +860,27 @@ export interface RootMemberApi {
     deprecated?: ApiDeprecation;
 }
 
+// Members of MacroContexts and Passage objects w/o the roots themselves
+const rootMembers = flatten(rootCatalog).filter((api) => !api.topLevel);
+
 /**
  * Members of MacroContexts and Passage objects keyed by root-typed path
  * (`<MacroContext>.args.full`, `<Passage>.title`). None of them is in the
  * global-path lookups above.
  */
 export const rootMemberApis: ReadonlyMap<string, RootMemberApi> = new Map(
-    flatten(rootCatalog)
-        .filter((api) => !api.topLevel)
-        .map((api) => [
-            api.path,
-            {
-                kind: api.kind,
-                since: api.since,
-                ...(api.deprecated ? { deprecated: api.deprecated } : {}),
-            },
-        ]),
+    rootMembers.map((api) => [
+        api.path,
+        {
+            kind: api.kind,
+            since: api.since,
+            ...(api.deprecated ? { deprecated: api.deprecated } : {}),
+        },
+    ]),
 );
+
+/**
+ * Deprecated members of MacroContexts and Passage objects, keyed by
+ * root-typed path (`<Passage>.title`).
+ */
+export const deprecatedRootMembers = deprecationsOf(rootMembers);

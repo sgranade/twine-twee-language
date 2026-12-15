@@ -150,6 +150,14 @@ describe("SugarCube Script Symbols", () => {
         expect(extract("State.variables['a b'];").vars).to.eql([]);
     });
 
+    it("shouldn't index anything reached through a MacroContext or Passage object", () => {
+        const result = extract(
+            'Macro.add("x", { handler() { const self = this; this.args.a = 1; self.b = 2; } }); const p = Story.get("A"); p.c = 3; Story.find(f).d.e;',
+        );
+
+        expect([result.vars, result.props]).to.eql([[], []]);
+    });
+
     it("should capture properties of a state variable", () => {
         const result = extract("State.variables.a.b.c = 1;");
 

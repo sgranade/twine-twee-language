@@ -34,6 +34,7 @@ import {
     apiKinds,
     completableApis,
     deprecatedApis,
+    rootMemberApis,
     storyDataObjects,
     SugarCubeApiKind,
     sugarCubeExports,
@@ -47,7 +48,11 @@ import {
     Path,
 } from "./sugarcube-completion-context";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
-import { isSigil, sigilForRootName } from "./sugarcube-script-symbols";
+import {
+    isSigil,
+    rootTypedPathBefore,
+    sigilForRootName,
+} from "./sugarcube-script-symbols";
 import {
     completableNames,
     widgetSpecialVariables,
@@ -453,6 +458,29 @@ const apiCompletionKinds: Record<
 };
 
 /**
+ * Is an API or member offered as a completion at a format version? It isn't
+ * if it's newer than the version or deprecated as of it. Without a version,
+ * everything is offered.
+ *
+ * @param formatVersion Project's SugarCube version, if known.
+ * @param since Version the API or member arrived in.
+ * @param deprecated Its deprecation, if it's deprecated.
+ * @returns True if it's offered.
+ */
+function isOfferedAt(
+    formatVersion: string | undefined,
+    since: string,
+    deprecated: { since: string } | undefined,
+): boolean {
+    return (
+        (formatVersion === undefined ||
+            isVersionAtLeast(formatVersion, since)) &&
+        (deprecated === undefined ||
+            !isVersionAtLeast(formatVersion, deprecated.since))
+    );
+}
+
+/**
  * Generate completions for SugarCube APIs, functions, and built-in objects.
  *
  * @param document Document in which to generate the completions.
@@ -490,20 +518,12 @@ function generateApiCompletions(
             apiPath.startsWith(pathText) &&
             !isCutBackHostObject &&
             isExportedOrUnprefixed(apiPath) &&
-            (formatVersion === undefined ||
-                isVersionAtLeast(formatVersion, since))
+            isOfferedAt(formatVersion, since, deprecatedApis.get(apiPath))
         ) {
-            // Make sure it's not deprecated
-            const deprecatedSince = deprecatedApis.get(apiPath)?.since;
-            if (
-                deprecatedSince === undefined ||
-                !isVersionAtLeast(formatVersion, deprecatedSince)
-            ) {
-                // Only complete to the next period after the starting text
-                const ndx = apiPath.indexOf(".", pathText.length);
-                if (ndx === -1) completions.push(apiPath);
-                else completions.push(apiPath.slice(0, ndx));
-            }
+            // Only complete to the next period after the starting text
+            const ndx = apiPath.indexOf(".", pathText.length);
+            if (ndx === -1) completions.push(apiPath);
+            else completions.push(apiPath.slice(0, ndx));
         }
     }
     // Add in the global that SugarCube exports its APIs on
@@ -528,6 +548,53 @@ function generateApiCompletions(
             };
         }),
     );
+}
+
+/**
+ * Generate completions for the members of a MacroContext or Passage object,
+ * or of one of their members, after a member access's `.` in JavaScript
+ * script code (`this.` in a macro handler, `Story.get("A").`).
+ *
+ * @param document Document in which to generate the completions.
+ * @param site The position's JavaScript script site.
+ * @param index Project index.
+ * @returns Completions, null if no member matches, or undefined if the
+ * path's object isn't a MacroContext or Passage object or one of their
+ * members.
+ */
+function generateRootMemberCompletions(
+    document: TextDocument,
+    site: SiteOf<"script">,
+    index: ProjectIndex,
+): GeneratedCompletions | null | undefined {
+    // As w/API completions, only members whose names start with what's typed
+    // after the dot are offered, and members newer than the project's format
+    // version or deprecated as of it are left out. Without a format version,
+    // every member is offered. A completion replaces the name after the dot.
+    const { path, code } = site;
+    const dotInPath = path.text.lastIndexOf(".");
+    if (dotInPath === -1) return undefined;
+    const dot = path.start + dotInPath;
+    const objectPath = rootTypedPathBefore(
+        document.getText().slice(code.start, code.end),
+        dot - code.start,
+    );
+    if (objectPath === undefined) return undefined;
+
+    const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
+    // Complete the member names that start with what's typed after the dot
+    const prefix = `${objectPath}.${path.text.slice(dotInPath + 1)}`;
+    const candidates: CompletionCandidate[] = [];
+    for (const [memberPath, { kind, since, deprecated }] of rootMemberApis) {
+        const name = memberPath.slice(objectPath.length + 1);
+        if (
+            memberPath.startsWith(prefix) &&
+            !name.includes(".") &&
+            isOfferedAt(formatVersion, since, deprecated)
+        )
+            candidates.push({ label: name, kind: apiCompletionKinds[kind] });
+    }
+    return rangedCompletions(document, dot + 1, path.identifierEnd, candidates);
 }
 
 /**
@@ -1086,9 +1153,16 @@ function generateScriptCompletions(
     widget: Widget,
     index: ProjectIndex,
 ): GeneratedCompletions | null {
-    // Plain JavaScript has no sigiled variables
-    if (site.language === "javascript" && isSigil(site.path.text[0]))
-        return null;
+    if (site.language === "javascript") {
+        // Plain JavaScript has no sigiled variables
+        if (isSigil(site.path.text[0])) return null;
+        const rootMembers = generateRootMemberCompletions(
+            document,
+            site,
+            index,
+        );
+        if (rootMembers !== undefined) return rootMembers;
+    }
     return generatePathCompletions(
         document,
         site.path,

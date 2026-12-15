@@ -256,6 +256,23 @@ function textAfterCompleting(
 // A project with only the story data
 const emptyProject = { project: "empty" } as const;
 
+// A MacroContext's members as of SugarCube 2.37.0 w/o the deprecated
+// `contextHas`, `contextSelect`, `contextSelectAll` and `createShadowWrapper`
+const macroContextMembers = [
+    "args",
+    "name",
+    "output",
+    "parent",
+    "parser",
+    "payload",
+    "self",
+    "error",
+    "contextFilter",
+    "contextFind",
+    "contextSome",
+    "shadowHandler",
+];
+
 // What an audio selector offers in the test project
 const audioSelectorLabels = [
     "bgm",
@@ -543,6 +560,76 @@ describe("SugarCube Completions", () => {
             // is an expression
             ['<<= "a" + Sa|', ["Save"]],
             ["<<= `${Sa|", ["Save"]],
+            // A macro handler's MacroContext in script code
+            [
+                ':: S [script]\nMacro.add("m", { handler() { this.| } });',
+                macroContextMembers,
+                "2.37.0",
+            ],
+            [
+                "<<script>>Macro.add('m', { handler: function () { this.| } });<</script>>",
+                [
+                    "args",
+                    "name",
+                    "output",
+                    "parent",
+                    "parser",
+                    "payload",
+                    "self",
+                    "error",
+                    "contextHas",
+                    "contextSelect",
+                    "contextSelectAll",
+                    "createShadowWrapper",
+                ],
+                "2.36.0",
+            ],
+            [
+                ':: S [script]\nMacro.add("m", { handler() { [1].forEach(() => this.|); } });',
+                macroContextMembers,
+                "2.37.0",
+            ],
+            [
+                ':: S [script]\nMacro.add("m", { handler() { function f() { this.| } } });',
+                [],
+            ],
+            [":: S [script]\nthis.|", []],
+            [
+                ':: S [script]\nMacro.add("m", { handler() { this.args.| } });',
+                ["full", "raw"],
+            ],
+            [
+                ':: S [script]\nMacro.add("m", { handler() { const self = this; self.con| } });',
+                ["contextFilter", "contextFind", "contextSome"],
+            ],
+            // While the rest of the script is broken
+            [
+                ':: S [script]\nMacro.add("m", { handler() { this.| } });\nconst = ;',
+                macroContextMembers,
+                "2.37.0",
+            ],
+            // A Passage object
+            [
+                ':: S [script]\nconst p = Story.get("A"); p.|',
+                ["id", "name", "tags", "text", "processText"],
+                "2.37.0",
+            ],
+            [
+                ":: S [script]\nStory.find(p => p.tags.length).|",
+                [
+                    "domId",
+                    "title",
+                    "tags",
+                    "text",
+                    "description",
+                    "processText",
+                ],
+                "2.36.0",
+            ],
+            [':: S [script]\nStory.get("A")?.ta|', ["tags"]],
+            // Not at TwineScript sites
+            ['<<script TwineScript>>Story.get("A").|', []],
+            ['<<= Story.get("A").|', []],
         ],
     } as const)) {
         describe(group, () => {
@@ -652,6 +739,22 @@ describe("SugarCube Completions", () => {
                 "Method",
                 ":: S [script]\nJSON.reviveWrapper",
                 "2.36.0",
+            ],
+            // A MacroContext or Passage object's member replaces only the
+            // name after the dot
+            [
+                ':: S [script]\nMacro.add("m", { handler() { this.con|t } });',
+                "contextSome",
+                "Method",
+                ':: S [script]\nMacro.add("m", { handler() { this.contextSome } });',
+                "2.37.0",
+            ],
+            [
+                ':: S [script]\nStory.get("A").ta|',
+                "tags",
+                "Property",
+                ':: S [script]\nStory.get("A").tags',
+                "2.37.0",
             ],
         ],
         API: [

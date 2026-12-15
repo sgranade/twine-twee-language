@@ -995,7 +995,7 @@ function findOuterClassVariable(
  * @param ast AST to analyze.
  * @returns The scope manager.
  */
-function analyzeScopes(ast: acorn.Node): eslintScope.ScopeManager {
+export function analyzeScopes(ast: acorn.Node): eslintScope.ScopeManager {
     const program = toProgram(ast);
     return eslintScope.analyze(program, {
         ecmaVersion: ScopeEcmaVersion,
@@ -2007,7 +2007,7 @@ export function valueTextProperties(
  * @returns Top-most node in the AST, or undefined if the parsing failed, and
  * the strict parse's error if the loose parse was used.
  */
-function parseJS(
+export function parseJS(
     text: string,
     isProgram: boolean,
     offset = 0,
