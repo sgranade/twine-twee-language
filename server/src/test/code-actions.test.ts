@@ -127,7 +127,7 @@ describe("Code Actions", () => {
                 Range.create(0, 0, 0, 5),
                 "error",
                 undefined,
-                DiagnosticCodes.SugarCubeApiNotAvailable,
+                DiagnosticCodes.NotAvailableYet,
                 "Twine",
             );
 
