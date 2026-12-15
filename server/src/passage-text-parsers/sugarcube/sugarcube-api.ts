@@ -3,10 +3,7 @@
  * & story data objects SugarCube provides, with the version
  * each was introduced in and any deprecation.
  *
- * TODO: `MacroContext` (`this.name`, `this.args`) and `Passage`
- * (`id`, `name`, `tags`, `text`) members aren't in here b/c the parser
- * doesn't yet emit properties rooted in `this` or a call result like
- * `passage()`.
+ * This includes `this`-rooted `MacroContext` and `Passage` members.
  */
 
 import { jQueryGlobals } from "../host-globals";
@@ -605,6 +602,55 @@ const catalog: Readonly<Record<string, ApiNode>> = {
 };
 
 /**
+ * Members of objects that aren't globals, keyed by root type: a
+ * MacroContext and a Passage object (see GLOSSARY.md). Their flattened
+ * paths are spelled as in SugarCube's docs (`<MacroContext>.contextSome`).
+ * The roots themselves aren't APIs.
+ */
+const rootCatalog: Readonly<Record<string, ApiNode>> = {
+    "<MacroContext>": object({
+        args: {
+            ...property(),
+            members: { full: property(), raw: property() },
+        },
+        name: property(),
+        output: property(),
+        parent: property(),
+        parser: property(),
+        payload: property(),
+        self: property(),
+        contextFilter: method({ since: "2.37.0" }),
+        contextFind: method({ since: "2.37.0" }),
+        contextSome: method({ since: "2.37.0" }),
+        error: method(),
+        shadowHandler: method({ since: "2.37.0" }),
+        contextHas: method({
+            deprecated: dropIn("2.37.0", "<MacroContext>.contextSome"),
+        }),
+        contextSelect: method({
+            deprecated: dropIn("2.37.0", "<MacroContext>.contextFind"),
+        }),
+        contextSelectAll: method({
+            deprecated: dropIn("2.37.0", "<MacroContext>.contextFilter"),
+        }),
+        createShadowWrapper: method({
+            since: "2.14.0",
+            deprecated: dropIn("2.37.0", "<MacroContext>.shadowHandler"),
+        }),
+    }),
+    "<Passage>": object({
+        id: property({ since: "2.37.0" }),
+        name: property({ since: "2.37.0" }),
+        tags: property(),
+        text: property(),
+        processText: method(),
+        domId: property({ deprecated: dropIn("2.37.0", "<Passage>.id") }),
+        title: property({ deprecated: dropIn("2.37.0", "<Passage>.name") }),
+        description: method({ deprecated: { since: "2.37.0" } }),
+    }),
+};
+
+/**
  * A SugarCube API with its full path (`Save.browser.slot.save`).
  */
 interface SugarCubeApi {
@@ -791,3 +837,31 @@ export const builtinVars: ReadonlySet<string> = new Set([
     ...topLevelApis.map((api) => api.path),
     ...jQueryGlobals,
 ]);
+
+/**
+ * A member of a MacroContext or Passage object.
+ */
+export interface RootMemberApi {
+    kind: SugarCubeApiKind;
+    /** SugarCube version it was introduced in. */
+    since: string;
+    deprecated?: ApiDeprecation;
+}
+
+/**
+ * Members of MacroContexts and Passage objects keyed by root-typed path
+ * (`<MacroContext>.args.full`, `<Passage>.title`). None of them is in the
+ * global-path lookups above.
+ */
+export const rootMemberApis: ReadonlyMap<string, RootMemberApi> = new Map(
+    flatten(rootCatalog)
+        .filter((api) => !api.topLevel)
+        .map((api) => [
+            api.path,
+            {
+                kind: api.kind,
+                since: api.since,
+                ...(api.deprecated ? { deprecated: api.deprecated } : {}),
+            },
+        ]),
+);
