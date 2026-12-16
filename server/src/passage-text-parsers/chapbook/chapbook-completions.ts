@@ -12,11 +12,10 @@ import {
     buildCompletionList,
     generateIndexedPathCompletions,
     joinCompletions,
-    rangeOf,
 } from "../../completion-list";
 import { EmbeddedDocument } from "../../embedded-languages";
 import { ProjectIndex } from "../../project-index";
-import { escapeStringText } from "../../utilities";
+import { escapeStringText, rangeOf } from "../../utilities";
 import {
     ArgumentText,
     CompletionSite,
@@ -135,7 +134,7 @@ function generateModifierCompletions(
                     },
                 ],
                 insertTextFormat: InsertTextFormat.Snippet,
-                editRange: rangeOf(document, site.nameStart, site.end),
+                editRange: rangeOf(site.nameStart, site.end, document),
             };
         }
         return null;
@@ -159,7 +158,7 @@ function generateModifierCompletions(
             };
         }),
         insertTextFormat: InsertTextFormat.Snippet,
-        editRange: rangeOf(document, site.start, site.end),
+        editRange: rangeOf(site.start, site.end, document),
     };
 }
 
@@ -266,7 +265,7 @@ function generatePassageCompletions(
             };
         }),
         insertTextFormat: InsertTextFormat.PlainText,
-        editRange: rangeOf(document, argument.start, argument.end),
+        editRange: rangeOf(argument.start, argument.end, document),
     };
 }
 
@@ -339,7 +338,7 @@ function generateInsertCompletions(
         const insertNames: GeneratedCompletions = {
             candidates: insertCompletions,
             insertTextFormat: InsertTextFormat.Snippet,
-            editRange: rangeOf(document, site.start, site.end),
+            editRange: rangeOf(site.start, site.end, document),
         };
 
         // A one-word insert (so far) could also be a variable (or property)
@@ -369,7 +368,7 @@ function generateInsertCompletions(
         return {
             candidates: propCompletions,
             insertTextFormat: InsertTextFormat.Snippet,
-            editRange: rangeOf(document, site.start, site.end),
+            editRange: rangeOf(site.start, site.end, document),
         };
     }
 

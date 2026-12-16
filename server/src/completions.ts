@@ -15,7 +15,6 @@ import {
     GeneratedCompletions,
     buildCompletionList,
     passageNameCompletions,
-    rangeOf,
 } from "./completion-list";
 import {
     EmbeddedDocument,
@@ -27,7 +26,7 @@ import {
 import { twineLinkTargetAt } from "./parser";
 import { getStoryFormatParser } from "./passage-text-parsers";
 import { Passage, ProjectIndex } from "./project-index";
-import { containingRange, positionInRange } from "./utilities";
+import { containingRange, positionInRange, rangeOf } from "./utilities";
 import type { StoryFormatParser } from "./passage-text-parsers/types";
 
 /**
@@ -108,9 +107,10 @@ function generateStoryDataCompletions(
     const jsonDocument = parseJSON(embeddedDocument.document);
     const node = jsonDocument.getNodeFromOffset(offset);
     if (node?.parent?.type === "property") {
-        const nodeRange = Range.create(
-            embeddedDocument.document.positionAt(node.offset),
-            embeddedDocument.document.positionAt(node.offset + node.length),
+        const nodeRange = rangeOf(
+            node.offset,
+            node.offset + node.length,
+            embeddedDocument.document,
         );
 
         // A new IFID value
@@ -293,7 +293,7 @@ function generateTwineLinkCompletions(
 
     return {
         ...passageNameCompletions(
-            rangeOf(document, target.start, target.end),
+            rangeOf(target.start, target.end, document),
             index,
         ),
         insertTextFormat: InsertTextFormat.PlainText,
@@ -445,7 +445,7 @@ function generatePassageTagCompletions(
         candidates: [...tags].map((t) => {
             return { label: t, kind: CompletionItemKind.Text };
         }),
-        editRange: rangeOf(document, tagBeginOffset, tagEndOffset),
+        editRange: rangeOf(tagBeginOffset, tagEndOffset, document),
         insertTextFormat: InsertTextFormat.PlainText,
     };
 }

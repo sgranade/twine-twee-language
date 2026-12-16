@@ -13,6 +13,7 @@ import { getCSSLanguageService } from "vscode-css-languageservice";
 import { getLanguageService as getHtmlLanguageService } from "vscode-html-languageservice";
 
 import { headerMetadataSchema, storyDataSchema } from "./language";
+import { rangeOf } from "./utilities";
 
 /**
  * A document embedded inside another.
@@ -52,10 +53,7 @@ export namespace EmbeddedDocument {
                 parent.version,
                 content,
             ),
-            range: Range.create(
-                parent.positionAt(offset),
-                parent.positionAt(offset + content.length),
-            ),
+            range: rangeOf(offset, offset + content.length, parent),
             isPassage: isPassage || false,
             deferToStoryFormat: deferToStoryFormat || false,
         };

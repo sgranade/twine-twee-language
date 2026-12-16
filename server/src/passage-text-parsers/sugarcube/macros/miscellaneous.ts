@@ -1,7 +1,8 @@
 import { DiagnosticCodes } from "@tt3/shared";
 import { createDiagnosticFromRange } from "../../../diagnostics";
-import { createLocationFor, logRawDiagnostic } from "../../../parser";
+import { logRawDiagnostic } from "../../../parser";
 import { ETokenModifier, ETokenType } from "../../../semantic-tokens";
+import { createLocationFor } from "../../../utilities";
 import { capturePreSemanticTokenFor } from "../../types";
 import { OSugarCubeSymbolKind, SugarCubeSymbol } from "../types";
 import { MacroInfo } from "./types";

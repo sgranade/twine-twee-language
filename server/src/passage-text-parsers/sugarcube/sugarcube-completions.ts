@@ -15,12 +15,11 @@ import {
     buildCompletionList,
     generateIndexedPathCompletions,
     passageNameCompletions,
-    rangeOf,
 } from "../../completion-list";
 import { EmbeddedDocument } from "../../embedded-languages";
 import { LexedToken, tokenize } from "../../js-tokenize";
 import { ProjectIndex } from "../../project-index";
-import { escapeStringText, isVersionAtLeast } from "../../utilities";
+import { escapeStringText, isVersionAtLeast, rangeOf } from "../../utilities";
 import { MacroInfo, MacroParent } from "./macros";
 import {
     AudioArgument,
@@ -122,7 +121,7 @@ function rangedCompletions(
     candidates: CompletionCandidate[],
 ): GeneratedCompletions | null {
     if (candidates.length === 0) return null;
-    return { candidates, editRange: rangeOf(document, start, end) };
+    return { candidates, editRange: rangeOf(start, end, document) };
 }
 
 /**
@@ -265,7 +264,7 @@ function generateMacroCloseNameCompletions(
         .slice(site.nameStart, document.offsetAt(position));
     // Close the macro unless its `>>` is already there
     const close = site.close?.followsName ? "" : ">>";
-    const range = rangeOf(document, site.nameStart, site.nameEnd);
+    const range = rangeOf(site.nameStart, site.nameEnd, document);
     const names = site.closable
         .map((c) => c.name)
         .filter((name) => name.startsWith(partialName));
@@ -379,7 +378,7 @@ function generateMacroNameCompletions(
     // snippet.
     const snippetRange =
         close === undefined || close.followsName
-            ? rangeOf(document, nameStart, close?.end ?? nameEnd)
+            ? rangeOf(nameStart, close?.end ?? nameEnd, document)
             : undefined;
 
     const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
@@ -783,7 +782,7 @@ function generatePassageArgumentCompletions(
     index: ProjectIndex,
 ): GeneratedCompletions {
     return passageNameCompletions(
-        rangeOf(document, start, end),
+        rangeOf(start, end, document),
         index,
         quote === undefined
             ? passageNameArgument
@@ -811,7 +810,7 @@ function generatePassageReferenceCompletions(
 ): GeneratedCompletions {
     const quote = site.attributeQuote;
     return passageNameCompletions(
-        rangeOf(document, site.start, site.end),
+        rangeOf(site.start, site.end, document),
         index,
         (name) =>
             quote === undefined
@@ -966,7 +965,7 @@ function withKeywordsFirst(
     others: GeneratedCompletions | null,
 ): GeneratedCompletions | null {
     if (keywords.length === 0) return others;
-    const editRange = rangeOf(document, path.start, path.end);
+    const editRange = rangeOf(path.start, path.end, document);
     // The keywords replace their own range if the list's is different
     const sameRange =
         others === null ||

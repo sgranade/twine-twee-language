@@ -1,5 +1,3 @@
-import { Range } from "vscode-languageserver";
-
 import { DiagnosticCodes } from "@tt3/shared";
 import { createDiagnosticFromRange } from "../../diagnostics";
 import { EmbeddedDocument } from "../../embedded-languages";
@@ -20,6 +18,8 @@ import {
 import { ParseLevel } from "../../parser-types";
 import { ProjectIndex, ProjSymbol } from "../../project-index";
 import { ETokenModifier, ETokenType } from "../../semantic-tokens";
+import { rangeOf } from "../../utilities";
+
 import {
     capturePreSemanticTokenFor,
     ParsingState,
@@ -1392,13 +1392,10 @@ function parseAndRemoveMacros(
                         (knownMacros["widget"]?.name || "widget")
                     ) {
                         sugarcubeState.widgetMacroRanges.push(
-                            Range.create(
-                                state.textDocument.positionAt(
-                                    openingMacroAt + textIndex,
-                                ),
-                                state.textDocument.positionAt(
-                                    m.index + textIndex,
-                                ),
+                            rangeOf(
+                                openingMacroAt + textIndex,
+                                m.index + textIndex,
+                                state.textDocument,
                             ),
                         );
                     }
@@ -1572,11 +1569,10 @@ function parseAndRemoveMacros(
         // If it's a widget, capture the range as being from its opening to the passage's end
         if (openTag.name === (knownMacros["widget"]?.name || "widget")) {
             sugarcubeState.widgetMacroRanges.push(
-                Range.create(
-                    state.textDocument.positionAt(openTag.at + textIndex),
-                    state.textDocument.positionAt(
-                        passageText.length + textIndex,
-                    ),
+                rangeOf(
+                    openTag.at + textIndex,
+                    passageText.length + textIndex,
+                    state.textDocument,
                 ),
             );
         }

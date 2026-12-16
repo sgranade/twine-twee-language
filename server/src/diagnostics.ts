@@ -22,6 +22,7 @@ import {
     DiagnosticFixes,
     TwineDiagnostic,
 } from "./types";
+import { rangeOf } from "./utilities";
 
 /**
  * Fix data in a diagnostic.
@@ -391,10 +392,7 @@ export function createDiagnostic(
     const toEdit = (fix: DiagnosticFix): DiagnosticDataFix => ({
         title: fix.title,
         edit: TextEdit.replace(
-            Range.create(
-                textDocument.positionAt(fix.start),
-                textDocument.positionAt(fix.end),
-            ),
+            rangeOf(fix.start, fix.end, textDocument),
             fix.newText,
         ),
     });

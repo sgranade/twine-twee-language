@@ -6,6 +6,7 @@
 import { Range } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
+import { rangeOf } from "../../../utilities";
 import { ParsingState } from "../../types";
 import { EnumRecord, SugarCubeParsingState } from "../types";
 import {
@@ -243,10 +244,7 @@ export function argumentTokenToT3LTArg(
         parseSquareBracketedMarkup(text, 0),
 ): Arg | undefined {
     let arg = token.text;
-    const range = Range.create(
-        textDocument.positionAt(token.at),
-        textDocument.positionAt(token.at + token.text.length),
-    );
+    const range = rangeOf(token.at, token.at + token.text.length, textDocument);
     if (token.type === MacroParse.Item.Bareword) {
         // This imitates the parsing of Barewords in the original code
         // Though, we turn them into unique Argument types

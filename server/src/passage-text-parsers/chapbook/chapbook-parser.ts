@@ -17,7 +17,6 @@ import {
     valueTextShape,
 } from "../../js-parser";
 import {
-    createLocationFor,
     createSymbolFor,
     findAndParseHtml,
     findAndParseLinks,
@@ -37,11 +36,13 @@ import {
 import { ETokenType, ETokenModifier } from "../../semantic-tokens";
 import { Token, TwineDiagnostic } from "../../types";
 import {
+    createLocationFor,
     extractToMatchingDelimiter,
     hasOwnProperty,
     isNumericVersion,
     isVersionAtLeast,
     isVersionBefore,
+    rangeOf,
     skipSpaces,
 } from "../../utilities";
 import { browserGlobals } from "../host-globals";
@@ -2046,9 +2047,10 @@ function captureModifierRanges(
         return;
     }
 
-    const range = Range.create(
-        state.textDocument.positionAt(modifierStartIndex + sectionIndex),
-        state.textDocument.positionAt(modifierEndIndex + sectionIndex),
+    const range = rangeOf(
+        modifierStartIndex + sectionIndex,
+        modifierEndIndex + sectionIndex,
+        state.textDocument,
     );
     if (!nonFoldedModifiers.includes(chapbookState.modifierKind)) {
         state.callbacks.onFoldingRange(range);
@@ -2240,9 +2242,10 @@ function parseVarsSection(
         varsEndIndex -= section[varsEndIndex - 2] === "\r" ? 2 : 1
     );
     if (varsEndIndex > 0) {
-        const range = Range.create(
-            state.textDocument.positionAt(0 + sectionIndex),
-            state.textDocument.positionAt(varsEndIndex + sectionIndex),
+        const range = rangeOf(
+            0 + sectionIndex,
+            varsEndIndex + sectionIndex,
+            state.textDocument,
         );
         // Since this decorator encompasses the whole line, make the end character
         // super large. Otherwise, as the user types at the end of the line, the

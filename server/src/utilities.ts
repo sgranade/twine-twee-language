@@ -1,4 +1,4 @@
-import { Position, Range } from "vscode-languageserver";
+import { Location, Position, Range } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 /**
@@ -97,7 +97,7 @@ export function isVersionAtLeast(
     return comparison !== undefined && comparison >= 0;
 }
 
-/** TYPE NARROWING HELPERS **/
+//#region TYPE NARROWING HELPERS
 
 /**
  * Check if an object has a given property.
@@ -116,28 +116,19 @@ export function hasOwnProperty<T, K extends PropertyKey>(
     return Object.prototype.hasOwnProperty.call(obj, prop);
 }
 
-/** TEXT AND STRING MANIPULATION **/
-
-const lineEndRegex = /\r?\n|$/g;
+//#region TEXT AND STRING MANIPULATION
 
 /**
  * Scan a document's text to find the end of the current line.
  *
- * @param document Document text to scan.
- * @param startIndex Index at which to begin scan.
+ * @param text Document text to scan.
+ * @param at Index at which to begin scan.
  * @returns Index corresponding to one past the line's end, including any \r\n
  */
-export function nextLineIndex(document: string, startIndex: number): number {
-    let lineEnd: number;
-    lineEndRegex.lastIndex = startIndex;
-    const m = lineEndRegex.exec(document);
-    if (m) {
-        lineEnd = m.index + m[0].length;
-    } else {
-        lineEnd = document.length - 1;
-    }
+export function nextLineIndex(text: string, at: number): number {
+    const newline = text.indexOf("\n", at);
 
-    return lineEnd;
+    return newline === -1 ? text.length : newline + 1;
 }
 
 /**
@@ -277,7 +268,7 @@ export function extractToMatchingDelimiter(
     return s.slice(startIndex, matchEnd);
 }
 
-/** EMBEDDED DOCUMENTS **/
+//#region EMBEDDED DOCUMENTS
 
 /**
  * Convert a position in an embedded document to one in its containing document.
@@ -330,7 +321,7 @@ export function containingRange(
     );
 }
 
-/** POSITION AND RANGE UTILITIES **/
+//#region POSITION AND RANGE UTILITIES
 
 /**
  * Compare two positions.
@@ -370,4 +361,53 @@ export function rangeInRange(range: Range, containingRange: Range): boolean {
         positionInRange(range.start, containingRange) &&
         positionInRange(range.end, containingRange)
     );
+}
+
+//#region Locations and Ranges
+
+/**
+ * Create a range between two document offsets.
+ *
+ * @param start Offset where the range starts.
+ * @param end Offset where the range ends.
+ * @param document Document the offsets are in.
+ * @returns The range.
+ */
+export function rangeOf(
+    start: number,
+    end: number,
+    document: TextDocument,
+): Range {
+    return Range.create(document.positionAt(start), document.positionAt(end));
+}
+
+/**
+ * Create a location for text in a document.
+ *
+ * @param text Document text to create the location for.
+ * @param at Index where the text occurs in the document (zero-based).
+ * @param doc Text document.
+ * @returns The location containing the text.
+ */
+export function createLocationFor(
+    text: string,
+    at: number,
+    doc: TextDocument,
+): Location {
+    return Location.create(doc.uri, createRangeFor(text, at, doc));
+} /**
+ * Create a range for text in a document.
+ *
+ * @param text Document text to create the range for.
+ * @param at Index where the text occurs in the document (zero-based).
+ * @param doc Text document.
+ * @returns The range containing the text.
+ */
+
+export function createRangeFor(
+    text: string,
+    at: number,
+    doc: TextDocument,
+): Range {
+    return rangeOf(at, at + text.length, doc);
 }

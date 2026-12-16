@@ -1,14 +1,10 @@
-import {
-    DiagnosticRelatedInformation,
-    Location,
-    Range,
-} from "vscode-languageserver";
+import { DiagnosticRelatedInformation, Location } from "vscode-languageserver";
 
 import { DiagnosticCodes } from "@tt3/shared";
 import { createDiagnosticFor } from "../../../diagnostics";
 import { markTokensAsAssigned, TokenizedJS } from "../../../js-parser";
 import { logDiagnosticFor, logRawDiagnostic } from "../../../parser";
-import { skipSpaces } from "../../../utilities";
+import { rangeOf, skipSpaces } from "../../../utilities";
 import { createVariableAndPropertyReferences } from "../sugarcube-utils";
 import { forMacroIsRange, forMacroRangeFormat } from "../sc2/sc2-patterns";
 import { tokenizeTwineScript } from "../sc2/sc2-twinescript";
@@ -46,14 +42,11 @@ export const ifMacro: MacroInfo = {
                         DiagnosticRelatedInformation.create(
                             Location.create(
                                 state.textDocument.uri,
-                                Range.create(
-                                    state.textDocument.positionAt(
-                                        children[i].at,
-                                    ),
-                                    state.textDocument.positionAt(
-                                        children[i].at +
-                                            children[i].fullText.length,
-                                    ),
+                                rangeOf(
+                                    children[i].at,
+                                    children[i].at +
+                                        children[i].fullText.length,
+                                    state.textDocument,
                                 ),
                             ),
                             "The <<else>> before this <<elseif>>",

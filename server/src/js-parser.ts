@@ -10,7 +10,6 @@ import type { DiagnosticCode } from "@tt3/shared";
 import { improveAcornErrorMessage } from "./acorn-errors";
 import { ParserWithState } from "./acorn-errors/parser-state";
 import { ParseEcmaVersion, ScopeEcmaVersion } from "./ecma-version";
-import { createLocationFor } from "./parser";
 import {
     StoryFormatParsingState,
     capturePreSemanticTokenFor,
@@ -34,6 +33,7 @@ import {
 } from "./script-analysis";
 import { ETokenType, TokenModifier, TokenType } from "./semantic-tokens";
 import { Label, DiagnosticFix } from "./types";
+import { createLocationFor } from "./utilities";
 
 /**
  * Conversion from Javascript typeof string to semantic token type.

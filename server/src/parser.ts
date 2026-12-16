@@ -40,45 +40,13 @@ import {
 } from "./project-index";
 import { ETokenType, TokenModifier, TokenType } from "./semantic-tokens";
 import { DiagnosticFixes, Label, Token, TwineDiagnostic } from "./types";
-import { nextLineIndex, pairwise, skipSpaces } from "./utilities";
-
-//#region UtilityFunctions
-
-/**
- * Utility functions for creating common parsing constructs.
- */
-
-/**
- * Create a location for text in a document.
- *
- * @param text Document text to create the location for.
- * @param at Index where the text occurs in the document (zero-based).
- * @param doc Text document.
- * @returns The location containing the text.
- */
-export function createLocationFor(
-    text: string,
-    at: number,
-    doc: TextDocument,
-): Location {
-    return Location.create(doc.uri, createRangeFor(text, at, doc));
-}
-
-/**
- * Create a range for text in a document.
- *
- * @param text Document text to create the range for.
- * @param at Index where the text occurs in the document (zero-based).
- * @param doc Text document.
- * @returns The range containing the text.
- */
-export function createRangeFor(
-    text: string,
-    at: number,
-    doc: TextDocument,
-): Range {
-    return Range.create(doc.positionAt(at), doc.positionAt(at + text.length));
-}
+import {
+    createLocationFor,
+    nextLineIndex,
+    pairwise,
+    rangeOf,
+    skipSpaces,
+} from "./utilities";
 
 /**
  * Create a symbol for text in a document.
@@ -518,11 +486,10 @@ function parseHeaderMetadata(
             contents: rawMetadata,
             location: Location.create(
                 state.textDocument.uri,
-                Range.create(
-                    state.textDocument.positionAt(metadataIndex),
-                    state.textDocument.positionAt(
-                        metadataIndex + rawMetadata.length,
-                    ),
+                rangeOf(
+                    metadataIndex,
+                    metadataIndex + rawMetadata.length,
+                    state.textDocument,
                 ),
             ),
         },
@@ -606,11 +573,10 @@ function parsePassageHeader(
                         contents: unescapeHeaderText(rawTag.text),
                         location: Location.create(
                             state.textDocument.uri,
-                            Range.create(
-                                state.textDocument.positionAt(tagIndex),
-                                state.textDocument.positionAt(
-                                    tagIndex + rawTag.text.length,
-                                ),
+                            rangeOf(
+                                tagIndex,
+                                tagIndex + rawTag.text.length,
+                                state.textDocument,
                             ),
                         ),
                     };
@@ -692,10 +658,7 @@ function parsePassageHeader(
     const nameIndex = headerStartIndex + header.indexOf(name);
     const location = Location.create(
         state.textDocument.uri,
-        Range.create(
-            state.textDocument.positionAt(nameIndex),
-            state.textDocument.positionAt(nameIndex + name.length),
-        ),
+        rangeOf(nameIndex, nameIndex + name.length, state.textDocument),
     );
     return {
         name: {
@@ -724,11 +687,10 @@ function parseStoryTitlePassage(
     const trimmedPassageText = passageText.trimEnd();
     state.callbacks.onStoryTitle(
         trimmedPassageText,
-        Range.create(
-            state.textDocument.positionAt(textIndex),
-            state.textDocument.positionAt(
-                textIndex + trimmedPassageText.length,
-            ),
+        rangeOf(
+            textIndex,
+            textIndex + trimmedPassageText.length,
+            state.textDocument,
         ),
     );
 }
@@ -802,11 +764,10 @@ function parseStoryDataPassage(
     const trimmedPassageText = passageText.trimEnd();
     state.callbacks.onStoryData(
         storyData,
-        Range.create(
-            state.textDocument.positionAt(textIndex),
-            state.textDocument.positionAt(
-                textIndex + trimmedPassageText.length,
-            ),
+        rangeOf(
+            textIndex,
+            textIndex + trimmedPassageText.length,
+            state.textDocument,
         ),
     );
     state.callbacks.onEmbeddedDocument(subDocument);

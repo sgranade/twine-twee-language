@@ -8,7 +8,7 @@ import {
     TokenizedJS,
     tokenizeJavaScript,
 } from "../../../js-parser";
-import { createLocationFor } from "../../../parser";
+import { createLocationFor } from "../../../utilities";
 import {
     browserGlobals,
     collisionProneBrowserGlobals,

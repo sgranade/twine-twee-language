@@ -9,6 +9,7 @@ import {
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { ProjectIndex } from "./project-index";
+import { rangeOf } from "./utilities";
 
 /**
  * Groups of completions a list sorts ahead of each other in order.
@@ -119,22 +120,6 @@ export function buildCompletionList(
                 generated.insertTextFormat;
     }
     return completionList;
-}
-
-/**
- * Create a range between two document offsets.
- *
- * @param document Document the offsets are in.
- * @param start Offset where the range starts.
- * @param end Offset where the range ends.
- * @returns The range.
- */
-export function rangeOf(
-    document: TextDocument,
-    start: number,
-    end: number,
-): Range {
-    return Range.create(document.positionAt(start), document.positionAt(end));
 }
 
 /**
@@ -341,9 +326,9 @@ export function generateIndexedPathCompletions(
     return {
         candidates: names.map((name) => ({ label: labelOf(name), kind })),
         editRange: rangeOf(
-            document,
             cursor - labelOf(path.text).length,
             path.identifierEnd,
+            document,
         ),
     };
 }
