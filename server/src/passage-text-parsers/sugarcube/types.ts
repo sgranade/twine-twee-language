@@ -9,8 +9,10 @@ import type { MacroInfo } from "./macros/types";
  * Kind of a SugarCube symbol.
  */
 export const OSugarCubeSymbolKind = {
-    KnownMacro: TwineSymbolKind._end + 1,
-    UnknownMacro: TwineSymbolKind._end + 2,
+    KnownMacro: TwineSymbolKind._end + 1, // Built-in or T3LT-configured macro
+    // Widget definition, or any other non-built-in/T3LT macro (which may be
+    // a widget defined elsewhere; if there's no def, it's an unknown macro)
+    Widget: TwineSymbolKind._end + 2,
     Variable: TwineSymbolKind._end + 3,
     // Additional symbol for a variable being set (the
     // regular variable symbol will also be captured)

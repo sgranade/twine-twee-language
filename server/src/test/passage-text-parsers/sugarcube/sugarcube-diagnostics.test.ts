@@ -462,7 +462,7 @@ describe("SugarCube Diagnostics", () => {
                     locations: [
                         Location.create("fake-uri", Range.create(1, 2, 3, 4)),
                     ],
-                    kind: OSugarCubeSymbolKind.UnknownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             const parser = uut.getSugarCubeParser(undefined);
@@ -492,7 +492,7 @@ describe("SugarCube Diagnostics", () => {
                     locations: [
                         Location.create("fake-uri", Range.create(1, 2, 3, 4)),
                     ],
-                    kind: OSugarCubeSymbolKind.UnknownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             index.setDisabledDiagnosticRanges("fake-uri", {
@@ -519,7 +519,7 @@ describe("SugarCube Diagnostics", () => {
                     locations: [
                         Location.create("fake-uri", Range.create(1, 2, 3, 4)),
                     ],
-                    kind: OSugarCubeSymbolKind.UnknownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             index.setDefinitions("other-uri", [
@@ -529,7 +529,7 @@ describe("SugarCube Diagnostics", () => {
                         "other-uri",
                         Range.create(5, 6, 7, 8),
                     ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             const parser = uut.getSugarCubeParser(undefined);
@@ -552,7 +552,7 @@ describe("SugarCube Diagnostics", () => {
                         "fake-uri",
                         Range.create(1, 2, 3, 4),
                     ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             const parser = uut.getSugarCubeParser(undefined);
@@ -583,7 +583,7 @@ describe("SugarCube Diagnostics", () => {
                         "fake-uri",
                         Range.create(1, 2, 3, 4),
                     ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             index.setDisabledDiagnosticRanges("fake-uri", {
@@ -611,7 +611,7 @@ describe("SugarCube Diagnostics", () => {
                         "fake-uri",
                         Range.create(1, 2, 3, 4),
                     ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             index.setDefinitions("other-uri", [
@@ -621,7 +621,7 @@ describe("SugarCube Diagnostics", () => {
                         "other-uri",
                         Range.create(5, 6, 7, 8),
                     ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             const parser = uut.getSugarCubeParser(undefined);
@@ -661,7 +661,7 @@ describe("SugarCube Diagnostics", () => {
                         "fake-uri",
                         Range.create(1, 2, 3, 4),
                     ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             index.setDefinitions("other-uri", [
@@ -671,7 +671,7 @@ describe("SugarCube Diagnostics", () => {
                         "other-uri",
                         Range.create(5, 6, 7, 8),
                     ),
-                    kind: OSugarCubeSymbolKind.KnownMacro,
+                    kind: OSugarCubeSymbolKind.Widget,
                 },
             ]);
             index.setDisabledDiagnosticRanges("fake-uri", {

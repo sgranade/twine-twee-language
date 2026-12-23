@@ -126,7 +126,7 @@ function completionListAt(
         widgets.map((name) => ({
             contents: name,
             location,
-            kind: OSugarCubeSymbolKind.KnownMacro,
+            kind: OSugarCubeSymbolKind.Widget,
         })),
     );
     index.setReferences(

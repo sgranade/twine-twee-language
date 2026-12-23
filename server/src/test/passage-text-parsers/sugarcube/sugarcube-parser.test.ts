@@ -3457,7 +3457,7 @@ describe("SugarCube Parser", () => {
                             "fake-uri",
                             Range.create(1, 12, 1, 13),
                         ),
-                        kind: OSugarCubeSymbolKind.UnknownMacro,
+                        kind: OSugarCubeSymbolKind.Widget,
                     },
                 ]);
             });
@@ -4165,7 +4165,7 @@ describe("SugarCube Parser", () => {
                 return callbacks.references.filter(
                     (r) =>
                         r.kind !== OSugarCubeSymbolKind.KnownMacro &&
-                        r.kind !== OSugarCubeSymbolKind.UnknownMacro,
+                        r.kind !== OSugarCubeSymbolKind.Widget,
                 );
             };
 
@@ -4537,7 +4537,7 @@ describe("SugarCube Parser", () => {
                 references: callbacks.references.filter(
                     (r) =>
                         r.kind !== OSugarCubeSymbolKind.KnownMacro &&
-                        r.kind !== OSugarCubeSymbolKind.UnknownMacro,
+                        r.kind !== OSugarCubeSymbolKind.Widget,
                 ),
                 errors: callbacks.errors,
                 tokens: callbacks.tokens,

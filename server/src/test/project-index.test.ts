@@ -330,12 +330,12 @@ describe("Project Index", () => {
         it("should return undefined for a non-existent symbol", () => {
             const index = new uut.Index();
 
-            const result = index.getSymbolDefinitionByName(
+            const result = index.getSymbolDefinitionsByName(
                 "nopers",
                 uut.TwineSymbolKind.Passage,
             );
 
-            expect(result).to.be.undefined;
+            expect(result).to.be.empty;
         });
 
         it("should return the location of an indexed passage", () => {
@@ -352,14 +352,14 @@ describe("Project Index", () => {
             const index = new uut.Index();
             index.setPassages("fake-uri", passages);
 
-            const result = index.getSymbolDefinitionByName(
+            const result = index.getSymbolDefinitionsByName(
                 "Passage 2",
                 uut.TwineSymbolKind.Passage,
             );
 
-            expect(result).to.eql(
+            expect(result).to.eql([
                 Location.create("fake-uri", Range.create(1, 1, 2, 2)),
-            );
+            ]);
         });
 
         it("should return the location of an indexed symbol definition", () => {
@@ -384,11 +384,11 @@ describe("Project Index", () => {
             const index = new uut.Index();
             index.setDefinitions("fake-uri", definitions);
 
-            const result = index.getSymbolDefinitionByName("two", 25);
+            const result = index.getSymbolDefinitionsByName("two", 25);
 
-            expect(result).to.eql(
+            expect(result).to.eql([
                 Location.create("fake-uri", Range.create(5, 6, 7, 8)),
-            );
+            ]);
         });
     });
 
@@ -627,12 +627,12 @@ describe("Project Index", () => {
             index.setPassages("fake-uri", passages);
             index.setReferences("fake-uri", passageReferences);
 
-            const result = index.getDefinitionBySymbolAt(
+            const result = index.getDefinitionsBySymbolAt(
                 "fake-uri",
                 Position.create(2, 3),
             );
 
-            expect(result).to.be.undefined;
+            expect(result).to.be.empty;
         });
 
         it("should return the passage for a position located at a reference to it", () => {
@@ -676,16 +676,14 @@ describe("Project Index", () => {
             index.setPassages("fake-uri", passages);
             index.setReferences("fake-uri", passageReferences);
 
-            const result = index.getDefinitionBySymbolAt(
+            const result = index.getDefinitionsBySymbolAt(
                 "fake-uri",
                 Position.create(7, 8),
             );
 
-            expect(result).to.eql({
-                contents: "Passage 2",
-                location: Location.create("fake-uri", Range.create(3, 3, 4, 4)),
-                kind: uut.TwineSymbolKind.Passage,
-            });
+            expect(result).to.eql([
+                Location.create("fake-uri", Range.create(3, 3, 4, 4)),
+            ]);
         });
 
         it("should return the passage for a position located at the actual passage", () => {
@@ -729,16 +727,14 @@ describe("Project Index", () => {
             index.setPassages("fake-uri", passages);
             index.setReferences("fake-uri", passageReferences);
 
-            const result = index.getDefinitionBySymbolAt(
+            const result = index.getDefinitionsBySymbolAt(
                 "fake-uri",
                 Position.create(1, 8),
             );
 
-            expect(result).to.eql({
-                contents: "Passage 1",
-                location: Location.create("fake-uri", Range.create(1, 1, 2, 2)),
-                kind: uut.TwineSymbolKind.Passage,
-            });
+            expect(result).to.eql([
+                Location.create("fake-uri", Range.create(1, 1, 2, 2)),
+            ]);
         });
 
         it("should return the symbol for a position located at the actual symbol definition", () => {
@@ -763,16 +759,14 @@ describe("Project Index", () => {
             const index = new uut.Index();
             index.setDefinitions("fake-uri", definitions);
 
-            const result = index.getDefinitionBySymbolAt(
+            const result = index.getDefinitionsBySymbolAt(
                 "fake-uri",
                 Position.create(1, 8),
             );
 
-            expect(result).to.eql({
-                contents: "one",
-                location: Location.create("fake-uri", Range.create(1, 2, 3, 4)),
-                kind: 17,
-            });
+            expect(result).to.eql([
+                Location.create("fake-uri", Range.create(1, 2, 3, 4)),
+            ]);
         });
     });
 

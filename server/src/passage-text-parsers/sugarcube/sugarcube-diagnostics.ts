@@ -36,65 +36,65 @@ function generateMacroDiagnostics(
     const diagnostics: Diagnostic[] = [];
     const macros = allMacros();
     const builtInMacros = allBuiltInMacros();
-    const allMacroDefs = getSugarCubeDefinitions(
-        OSugarCubeSymbolKind.KnownMacro,
+    const allWidgetDefs = getSugarCubeDefinitions(
+        OSugarCubeSymbolKind.Widget,
         index,
     );
-    const definedMacroNames = allMacroDefs.map((d) => d.contents);
+    const widgetNames = allWidgetDefs.map((d) => d.contents);
 
-    // Check for bad macro (widget) definitions
-    const localMacroDefs = index.getDefinitions(
+    // Check for bad widget definitions
+    const localWidgetDefs = index.getDefinitions(
         document.uri,
-        OSugarCubeSymbolKind.KnownMacro,
+        OSugarCubeSymbolKind.Widget,
     );
-    if (localMacroDefs?.length) {
-        for (const macroDef of localMacroDefs) {
+    if (localWidgetDefs?.length) {
+        for (const widgetDef of localWidgetDefs) {
             // See if we're undefined and don't have the same name as a built-in macro
             if (
-                builtInMacros[macroDef.contents] !== undefined &&
+                builtInMacros[widgetDef.contents] !== undefined &&
                 !index.diagnosticIsDisabled(
                     document.uri,
                     DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName,
-                    macroDef.location.range,
+                    widgetDef.location.range,
                 )
             ) {
                 diagnostics.push(
                     createDiagnosticFromRange(
                         DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName,
-                        macroDef.location.range,
+                        widgetDef.location.range,
                     ),
                 );
             } else {
                 // See if we got defined twice
-                const ndx1 = definedMacroNames.indexOf(macroDef.contents);
-                const ndx2 = definedMacroNames.lastIndexOf(macroDef.contents);
+                const ndx1 = widgetNames.indexOf(widgetDef.contents);
+                const ndx2 = widgetNames.lastIndexOf(widgetDef.contents);
                 if (
                     ndx1 !== ndx2 &&
                     !index.diagnosticIsDisabled(
                         document.uri,
                         DiagnosticCodes.SugarCubeNoMultipleWidgetDefinitions,
-                        macroDef.location.range,
+                        widgetDef.location.range,
                     )
                 ) {
                     const diagnostic = createDiagnosticFromRange(
                         DiagnosticCodes.SugarCubeNoMultipleWidgetDefinitions,
-                        macroDef.location.range,
+                        widgetDef.location.range,
                     );
                     // Find the other location where it's been defined
-                    let loc = allMacroDefs[ndx1].location;
+                    let loc = allWidgetDefs[ndx1].location;
                     if (
-                        loc.uri === macroDef.location.uri &&
+                        loc.uri === widgetDef.location.uri &&
                         loc.range.start.line ===
-                            macroDef.location.range.start.line &&
+                            widgetDef.location.range.start.line &&
                         loc.range.start.character ===
-                            macroDef.location.range.start.character
+                            widgetDef.location.range.start.character
                     ) {
-                        loc = allMacroDefs[ndx2].location;
+                        loc = allWidgetDefs[ndx2].location;
                     }
                     diagnostic.relatedInformation = [
                         DiagnosticRelatedInformation.create(
                             loc,
-                            `Other definition of "${macroDef.contents}"`,
+                            `Other definition of "${widgetDef.contents}"`,
                         ),
                     ];
                     diagnostics.push(diagnostic);
@@ -103,14 +103,14 @@ function generateMacroDiagnostics(
         }
     }
 
-    // See if we have unknown macros
+    // Unknown macros are widget uses w/no widget definition
     for (const macroRef of index.getReferences(
         document.uri,
-        OSugarCubeSymbolKind.UnknownMacro,
+        OSugarCubeSymbolKind.Widget,
     ) ?? []) {
         if (
             macros[macroRef.contents] === undefined &&
-            definedMacroNames.indexOf(macroRef.contents) === -1
+            widgetNames.indexOf(macroRef.contents) === -1
         ) {
             diagnostics.push(
                 ...referencesToDiagnostics(

@@ -1109,7 +1109,7 @@ function captureMacroRefAndTokens(
                 macroIndex,
                 macroInfo !== undefined
                     ? OSugarCubeSymbolKind.KnownMacro
-                    : OSugarCubeSymbolKind.UnknownMacro,
+                    : OSugarCubeSymbolKind.Widget,
                 state.textDocument,
             ),
         );

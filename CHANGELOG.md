@@ -64,6 +64,7 @@ Four big changes:
 
 - The extension now offers to set up the workspace's directories when the extension starts instead of waiting until a `.twee` file is opened.
 - The "Run Twine game" button doesn't appear until after a game is built.
+- When a passage, template, audio ID, or widget name is defined more than once, Go to Definition offers every definition, Find All References lists them all, and Rename renames them all, instead of picking one based on file order.
 
 ### Fixed
 

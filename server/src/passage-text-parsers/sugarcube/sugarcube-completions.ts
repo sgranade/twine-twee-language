@@ -402,8 +402,8 @@ function generateMacroNameCompletions(
                     snippetRange,
                 ),
             ),
-        // Macro definitions, whose snippets leave out arguments
-        ...getSugarCubeDefinitions(OSugarCubeSymbolKind.KnownMacro, index)
+        // Widgets, whose snippets leave out arguments
+        ...getSugarCubeDefinitions(OSugarCubeSymbolKind.Widget, index)
             .filter((def) => def.contents.startsWith(partialMacroName))
             .map((def) =>
                 macroCandidate(

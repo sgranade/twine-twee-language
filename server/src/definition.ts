@@ -10,8 +10,9 @@ export function getDefinitionAt(
     index: ProjectIndex,
 ): Definition | undefined {
     // First: check the index
-    const definition = index.getDefinitionBySymbolAt(document.uri, position);
-    if (definition !== undefined) return definition.location;
+    const definitions = index.getDefinitionsBySymbolAt(document.uri, position);
+    if (definitions.length === 1) return definitions[0];
+    if (definitions.length > 1) return definitions;
 
     // Second: check the story format
     return getStoryFormatParser(
