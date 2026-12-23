@@ -1113,6 +1113,16 @@ function captureMacroRefAndTokens(
                 state.textDocument,
             ),
         );
+    } else if (macroInfo === undefined && macroNameWithEnd.startsWith("/")) {
+        // Record a widget's `<</name>>` so's renaming the widget can rewrite it
+        state.callbacks.onSymbolReference(
+            createSymbolFor(
+                macroName,
+                macroIndex + 1,
+                OSugarCubeSymbolKind.WidgetClose,
+                state.textDocument,
+            ),
+        );
     }
 
     // Capture semantic tokens for the macro itself

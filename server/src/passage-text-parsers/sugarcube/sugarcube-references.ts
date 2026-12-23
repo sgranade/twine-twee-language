@@ -10,8 +10,12 @@ const linkedTypes = {
     [OSugarCubeSymbolKind.PropertySet]: OSugarCubeSymbolKind.Property,
 };
 
-// Kinds recorded only for the script-local declaration check.
-const scriptLocalKindList: readonly number[] = Object.values(scriptLocalKinds);
+// Kinds that can't be navigated from or renamed: ones recorded only for the
+// script-local declaration check, and widget closing tags
+const nonNavigableKinds: readonly number[] = [
+    ...Object.values(scriptLocalKinds),
+    OSugarCubeSymbolKind.WidgetClose,
+];
 
 /**
  * Can the symbol at a position be renamed?
@@ -26,8 +30,12 @@ export function isRenamableAt(
     index: ProjectIndex,
 ): boolean {
     const kind = index.getAllReferencesAt(documentUri, position)?.kind;
-    // Names recorded only for the script-local declaraction check can't be renamed
-    return kind === undefined || !scriptLocalKindList.includes(kind);
+    // Built-in and configured macros aren't defined in the story
+    return (
+        kind === undefined ||
+        (!nonNavigableKinds.includes(kind) &&
+            kind !== OSugarCubeSymbolKind.KnownMacro)
+    );
 }
 
 export function getReferencesToSymbolAt(
@@ -45,8 +53,8 @@ export function getReferencesToSymbolAt(
         includeDeclaration,
     );
     const kind = refs?.kind;
-    // Don't return script-local names as we can't do anything with them
-    if (kind !== undefined && scriptLocalKindList.includes(kind))
+    // Don't return non-navigable kinds as we can't do anything with them
+    if (kind !== undefined && nonNavigableKinds.includes(kind))
         return undefined;
     if (
         refs === undefined ||

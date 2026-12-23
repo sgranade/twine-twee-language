@@ -1176,20 +1176,21 @@ describe(".js File Story Variable References", () => {
         });
     });
 
-    describe("SugarCube templates, audio IDs, widgets, and passages across files", () => {
+    describe("SugarCube templates, audio IDs, widgets and passages across files", () => {
         const js =
             'Template.add("yolo", "YOLO");\nTemplate.has("yolo");\n' +
             'SimpleAudio.groups.add(":ui", "bgm");\nSimpleAudio.tracks.add("sfx", "s.mp3");\n';
         const passageText =
             "Say ?yolo, then ?yolo again. " +
             '<<cacheaudio "bgm" "a.mp3">><<audio ":ui:not(bgm) bgm sfx" play>><<removeaudiogroup ":ui">>' +
-            " <<say>> and <<say>><<twice>><<box>>in<</box>> [[Dup]]\n" +
+            " <<say>> and <<say>><<twice>><<box>>in<</box>><<box>>out<<endbox>> [[Dup]]\n" +
             ":: Widgets [widget]\n" +
             '<<widget "say">>hi<</widget>>\n' +
             '<<widget "twice">>a<</widget>>\n' +
             '<<widget "twice">>b<</widget>>\n' +
             '<<widget "box" container>>_contents<</widget>>\n' +
-            ":: Dup\nfirst\n:: Dup\nsecond";
+            ":: Dup\nfirst\n:: Dup\nsecond\n" +
+            ':: Tidy [widget]\n<<widget "endtidy">>t<</widget>>';
         const options = { formatVersion: "2.37.3" };
         // Position just inside the first occurrence of some text
         const at = (doc: TextDocument, text: string) =>
@@ -1358,6 +1359,45 @@ describe(".js File Story Variable References", () => {
             );
         });
 
+        it("should rename a widget's definition and closing tags in another .tw file", () => {
+            const { index, tw } = build(js, passageText, options);
+            const widgets = TextDocument.create(
+                "file:///widgets.tw",
+                "twee3",
+                1,
+                ':: More Widgets [widget]\n<<widget "wrap" container>>_contents<</widget>>\n' +
+                    ':: Inner [widget]\n<<widget "inner">><<wrap>>x<</wrap>><</widget>>\n',
+            );
+            updateProjectIndex(widgets, ParseLevel.Full, index);
+            const story = TextDocument.create(
+                tw.uri,
+                "twee3",
+                2,
+                tw.getText() + "\n:: Caller\n<<wrap>>y<</wrap>>\n",
+            );
+            updateProjectIndex(story, ParseLevel.Full, index);
+
+            const edit = generateRenames(
+                story.uri,
+                at(story, "<wrap>>y"),
+                "shell",
+                index,
+            ) as WorkspaceEdit;
+
+            expect(
+                TextDocument.applyEdits(
+                    widgets,
+                    edit.changes?.[widgets.uri] ?? [],
+                ),
+            ).to.eql(
+                ':: More Widgets [widget]\n<<widget "shell" container>>_contents<</widget>>\n' +
+                    ':: Inner [widget]\n<<widget "inner">><<shell>>x<</shell>><</widget>>\n',
+            );
+            expect(
+                TextDocument.applyEdits(story, edit.changes?.[story.uri] ?? []),
+            ).to.contain(":: Caller\n<<shell>>y<</shell>>\n");
+        });
+
         // Each row is [text in the passage at which to rename, new name,
         // .js file after renaming, text the passage then contains]
         for (const [text, newName, renamedJs, renamedPassage] of [
@@ -1384,6 +1424,24 @@ describe(".js File Story Variable References", () => {
                 "Gone",
                 'Template.add("yolo", "YOLO");',
                 ":: Gone\nfirst\n:: Gone\nsecond",
+            ],
+            [
+                "<say>> and",
+                "greet",
+                'Template.add("yolo", "YOLO");',
+                '<<greet>> and <<greet>><<twice>><<box>>in<</box>><<box>>out<<endbox>> [[Dup]]\n:: Widgets [widget]\n<<widget "greet">>hi<</widget>>',
+            ],
+            [
+                "<box>>in",
+                "crate",
+                'Template.add("yolo", "YOLO");',
+                '<<crate>>in<</crate>><<crate>>out<<endcrate>> [[Dup]]\n:: Widgets [widget]\n<<widget "say">>hi<</widget>>\n<<widget "twice">>a<</widget>>\n<<widget "twice">>b<</widget>>\n<<widget "crate" container>>',
+            ],
+            [
+                'say">>hi',
+                "greet",
+                'Template.add("yolo", "YOLO");',
+                '<<greet>> and <<greet>><<twice>><<box>>in<</box>><<box>>out<<endbox>> [[Dup]]\n:: Widgets [widget]\n<<widget "greet">>hi<</widget>>',
             ],
         ] as const) {
             it(`should rename ${JSON.stringify(text)} to ${newName} in its definition and references`, () => {
@@ -1416,6 +1474,14 @@ describe(".js File Story Variable References", () => {
             [":ui:not", ":all"],
             ["bgm sfx", "a:b"],
             ["bgm sfx", "a b"],
+            ["<say>> and", "9x"],
+            ["<say>> and", "a b"],
+            ['say">>hi', "-"],
+            ['say">>hi', "set"],
+            ["<say>> and", "twice"],
+            ["<audio", "sound"],
+            ["<endbox>>", "endcrate"],
+            ["<box>>in", "tidy"],
         ] as const) {
             it(`should refuse to rename ${JSON.stringify(text)} to ${JSON.stringify(newName)}`, () => {
                 const { index, tw } = build(js, passageText, options);
