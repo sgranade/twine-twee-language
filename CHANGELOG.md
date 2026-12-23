@@ -90,6 +90,7 @@ Four big changes:
 - SugarCube: Quotes or word operators in TwineScript template literals like ``<<set $m to `it's ${$x to 1}` + 'a'>>`` no longer cause wrong errors.
 - SugarCube: Now matches attribute names case-insensitively the way SugarCube does, fixing references, diagnostics, and completions for case-mixed attributes.
 - SugarCube: No longer incorrectly finds macros and markup inside `<svg>` tags.
+- SugarCube: No longer incorrectly reports `<<endname>>` closing a container widget as an unknown macro.
 - SugarCube: Now lets strings in macro arguments span multiple lines.
 - SugarCube: Now parses image markup in `<style>` blocks.
 - SugarCube: A bunch of fixes to completions:

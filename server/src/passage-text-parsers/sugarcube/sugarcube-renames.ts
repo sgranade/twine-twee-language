@@ -20,6 +20,7 @@ import {
 import { allBuiltInMacros, allMacros } from "./macros";
 import { getReferencesToSymbolAt } from "./sugarcube-references";
 import { isTemplateName } from "./sugarcube-templates";
+import { isWidgetEndTag, widgetExists } from "./sugarcube-widgets";
 import { OSugarCubeSymbolKind } from "./types";
 
 const variableKinds: readonly number[] = [
@@ -33,15 +34,6 @@ const propertyKinds: readonly number[] = [
 
 // SugarCube's `Patterns.macroName` w/o the `=` and `-` built-in macros
 const widgetNameRegex = /^[A-Za-z][\w-]*$/;
-
-/**
- * Is a widget with this name defined anywhere in the project?
- */
-function widgetExists(name: string, index: ProjectIndex): boolean {
-    return index
-        .getProjectDefinitions(OSugarCubeSymbolKind.Widget)
-        .some((d) => d.contents === name);
-}
 
 /**
  * Locations of the names in a widget's closing tags.
@@ -62,9 +54,9 @@ function closingTagLocations(
     const endName = `end${name}`;
     return {
         slash: locationsOf(OSugarCubeSymbolKind.WidgetClose, name),
-        end: widgetExists(endName, index)
-            ? []
-            : locationsOf(OSugarCubeSymbolKind.Widget, endName),
+        end: isWidgetEndTag(endName, index)
+            ? locationsOf(OSugarCubeSymbolKind.Widget, endName)
+            : [],
     };
 }
 
@@ -84,12 +76,8 @@ function refuseWidgetRename(
 ): RenameRefusal | undefined {
     const refuse = (why: string) =>
         refuseRename(`Can't rename \`${oldName}\` to \`${newName}\`: ${why}.`);
-    const openingName = oldName.slice(3);
-    if (
-        oldName.startsWith("end") &&
-        !widgetExists(oldName, index) &&
-        widgetExists(openingName, index)
-    ) {
+    if (isWidgetEndTag(oldName, index)) {
+        const openingName = oldName.slice(3);
         return refuse(
             `\`<<${oldName}>>\` closes \`<<${openingName}>>\`; rename \`${openingName}\` instead`,
         );

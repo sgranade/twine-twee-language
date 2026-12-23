@@ -539,6 +539,74 @@ describe("SugarCube Diagnostics", () => {
             expect(results).to.be.empty;
         });
 
+        // Each row is [macro used, widget definitions as [name, container?,
+        // uri], whether it warns as an unknown macro]
+        for (const [used, defs, warns] of [
+            ["endw", [["w", true, "other-uri"]], false],
+            ["endw", [["w", true, "fake-uri"]], false],
+            ["endw", [["w", false, "other-uri"]], true],
+            ["endw", [], true],
+            [
+                "endw",
+                [
+                    ["w", false, "other-uri"],
+                    ["endw", false, "other-uri"],
+                ],
+                false,
+            ],
+            [
+                "endw",
+                [
+                    ["w", true, "other-uri"],
+                    ["endw", false, "other-uri"],
+                ],
+                false,
+            ],
+        ] as const) {
+            it(`should ${warns ? "" : "not "}warn on <<${used}>> with widgets ${JSON.stringify(defs)}`, () => {
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: `<<${used}>>`,
+                });
+                const index = new Index();
+                index.setReferences("fake-uri", [
+                    {
+                        contents: used,
+                        locations: [
+                            Location.create(
+                                "fake-uri",
+                                Range.create(0, 2, 0, 2 + used.length),
+                            ),
+                        ],
+                        kind: OSugarCubeSymbolKind.Widget,
+                    },
+                ]);
+                for (const uri of new Set(defs.map(([, , uri]) => uri))) {
+                    index.setDefinitions(
+                        uri,
+                        defs
+                            .filter(([, , u]) => u === uri)
+                            .map(([name, container], i) => ({
+                                contents: name,
+                                location: Location.create(
+                                    uri,
+                                    Range.create(5 + i, 10, 5 + i, 10),
+                                ),
+                                kind: OSugarCubeSymbolKind.Widget,
+                                container,
+                            })),
+                    );
+                }
+                const parser = uut.getSugarCubeParser(undefined);
+
+                const results = parser?.generateDiagnostics(doc, index);
+
+                expect(
+                    results?.filter((d) => d.code === "unknown-macro"),
+                ).to.have.length(warns ? 1 : 0);
+            });
+        }
+
         it("should error on a macro (widget) definition with the same name as a built-in macro", () => {
             const doc = buildDocument({
                 uri: "fake-uri",

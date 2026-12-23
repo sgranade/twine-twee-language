@@ -19,6 +19,7 @@ import {
     storyDataObjects,
 } from "./sugarcube-api";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
+import { isWidgetEndTag } from "./sugarcube-widgets";
 import { OSugarCubeSymbolKind } from "./types";
 
 /**
@@ -110,7 +111,8 @@ function generateMacroDiagnostics(
     ) ?? []) {
         if (
             macros[macroRef.contents] === undefined &&
-            widgetNames.indexOf(macroRef.contents) === -1
+            widgetNames.indexOf(macroRef.contents) === -1 &&
+            !isWidgetEndTag(macroRef.contents, index)
         ) {
             diagnostics.push(
                 ...referencesToDiagnostics(
