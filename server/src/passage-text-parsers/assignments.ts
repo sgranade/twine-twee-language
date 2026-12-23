@@ -4,6 +4,7 @@ import { DiagnosticCodes } from "@tt3/shared";
 import { referencesToDiagnostics } from "../diagnostics";
 import { isBuiltinJSProperty } from "../js-parser";
 import { ProjectIndex } from "../project-index";
+import { ShapeSources } from "../shape-sources";
 
 /**
  * Get every location in the project that assigns to a story variable
@@ -49,64 +50,6 @@ export interface NeverSetCheck {
 }
 
 /**
- * Decides whether a story property counts as set, following shape sources.
- */
-class PropertySetResolver {
-    constructor(
-        private readonly propSetNames: Set<string>,
-        private readonly opaquePaths: Set<string>,
-        private readonly shapeSources: Map<string, Set<string>>,
-        private readonly builtInVariables: Set<string>,
-    ) {}
-
-    /**
-     * Does a property count as set?
-     *
-     * @param property Property's full dotted path.
-     * @param following Ancestor paths whose shape sources are being followed.
-     * @returns True if the property counts as set.
-     */
-    isSet(property: string, following = new Set<string>()): boolean {
-        /*
-         * A property counts as set if it's written directly, lies beneath an opaque
-         * path, or counts as set at the same place beneath one of an ancestor path's
-         * shape sources (`_p.a.b` as `$player.a.b` for `_p = $player`). A shape
-         * source that leads back to a path already being followed is a cycle, and one
-         * rooted in a story format's built-in variable is of unknown shape (unless the
-         * caller left that variable out, because its properties are indexed).
-         */
-
-        if (this.propSetNames.has(property)) return true;
-        for (
-            let end = property.lastIndexOf(".");
-            end > 0;
-            end = property.lastIndexOf(".", end - 1)
-        ) {
-            const ancestor = property.slice(0, end);
-            if (this.opaquePaths.has(ancestor)) return true;
-            const sources = this.shapeSources.get(ancestor);
-            if (sources === undefined) continue;
-            if (following.has(ancestor)) return true;
-            following.add(ancestor);
-            const rest = property.slice(end);
-            for (const source of sources) {
-                if (
-                    // The story format sets its own variables' properties
-                    // where we can't see them
-                    this.builtInVariables.has(source.split(".", 1)[0]) ||
-                    this.isSet(source + rest, following)
-                ) {
-                    following.delete(ancestor);
-                    return true;
-                }
-            }
-            following.delete(ancestor);
-        }
-        return false;
-    }
-}
-
-/**
  * Generate diagnostics for story variables and properties in a document that
  * aren't ever assigned to anywhere in the project.
  *
@@ -132,23 +75,19 @@ export function generateNeverAssignedToDiagnostics(
         ...check.builtInProperties,
         ...propSets.map((ref) => ref.contents),
     ]);
-    const opaquePaths = new Set<string>();
-    const shapeSources = new Map<string, Set<string>>();
-    for (const ref of [...varSets, ...propSets]) {
-        if (ref.opaque) opaquePaths.add(ref.contents);
-        for (const source of ref.shapeSources ?? []) {
-            const sources = shapeSources.get(ref.contents) ?? new Set();
-            sources.add(source);
-            shapeSources.set(ref.contents, sources);
-        }
-    }
+    const shapes = new ShapeSources([...varSets, ...propSets]);
     const indexed = new Set(check.indexedBuiltInVariables);
-    const resolver = new PropertySetResolver(
-        propSetNames,
-        opaquePaths,
-        shapeSources,
-        new Set([...check.builtInVariables].filter((v) => !indexed.has(v))),
+    // The story format sets its own variables' properties where we can't
+    // see them, unless their properties are indexed
+    const unknownRoots = new Set(
+        [...check.builtInVariables].filter((v) => !indexed.has(v)),
     );
+    // A property counts as set if it or a path it shares properties with
+    // is written, or if part of its shape is unknown
+    const isSet = (property: string): boolean => {
+        const { paths, unknown } = shapes.follow(property, unknownRoots);
+        return unknown || [...paths].some((p) => propSetNames.has(p));
+    };
     for (const varRef of index.getReferences(uri, check.variableKind) ?? []) {
         if (!varSetNames.has(varRef.contents)) {
             diagnostics.push(
@@ -164,10 +103,7 @@ export function generateNeverAssignedToDiagnostics(
     for (const propRef of index.getReferences(uri, check.propertyKind) ?? []) {
         // Don't report built-in JS properties, those that hang off of an opaque item,
         // or those that match shape sources
-        if (
-            !isBuiltinJSProperty(propRef) &&
-            !resolver.isSet(propRef.contents)
-        ) {
+        if (!isBuiltinJSProperty(propRef) && !isSet(propRef.contents)) {
             diagnostics.push(
                 ...referencesToDiagnostics(
                     index,

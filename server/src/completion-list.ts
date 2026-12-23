@@ -9,6 +9,7 @@ import {
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { ProjectIndex } from "./project-index";
+import { ShapeSources } from "./shape-sources";
 import { rangeOf } from "./utilities";
 
 /**
@@ -312,19 +313,35 @@ export function generateIndexedPathCompletions(
     const kind = isVariable
         ? CompletionItemKind.Variable
         : CompletionItemKind.Property;
+    // A property is also offered from the same place beneath its path's
+    // shape sources
+    const shapePaths = isVariable
+        ? new Set([path.text])
+        : new ShapeSources(
+              index.getProjectReferences([...variableKinds, ...propertyKinds]),
+          ).follow(path.text).paths;
+    const isChildOfAShapePath = (contents: string): boolean => {
+        const segments = contents.split(".").length;
+        return [...shapePaths].some(
+            (shapePath) =>
+                contents.startsWith(shapePath) &&
+                segments === shapePath.split(".").length,
+        );
+    };
     const names = index
         .getProjectReferences(isVariable ? variableKinds : propertyKinds)
         .filter(
             (ref) =>
-                ref.contents.startsWith(path.text) &&
-                ref.contents.split(".").length === segmentCount &&
+                isChildOfAShapePath(ref.contents) &&
                 isReferencedAwayFromCursor(ref.locations),
         )
         .map((ref) => ref.contents);
     if (isVariable)
         names.push(...extraVariables.filter((v) => v.startsWith(path.text)));
+    // A name can come both directly and through a shape source
+    const labels = new Set(names.map(labelOf));
     return {
-        candidates: names.map((name) => ({ label: labelOf(name), kind })),
+        candidates: [...labels].map((label) => ({ label, kind })),
         editRange: rangeOf(
             cursor - labelOf(path.text).length,
             path.identifierEnd,

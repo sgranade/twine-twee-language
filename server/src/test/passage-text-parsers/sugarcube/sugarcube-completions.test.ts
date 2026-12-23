@@ -969,6 +969,88 @@ describe("SugarCube Completions", () => {
                 }),
             ).to.eql(["def"]);
         });
+
+        // Each row is [description, text, expected labels]
+        for (const [description, text, expected] of [
+            [
+                "a copy's shape source",
+                "<<set setup.vars.tempy.descs to 1>><<set setup.vars.tempy.dark to 1>><<set setup.vars.tempy.x to 1>>\n" +
+                    "<<set _v to setup.vars.tempy>><<set $tempy.descs to _v.d|",
+                ["dark", "descs"],
+            ],
+            [
+                "a copy's shape source listing a name it shares once",
+                "<<set $player.hp to 1>><<print $player.mp>>\n" +
+                    "<<set _p to $player>><<set _p.hp to 2>><<set _p.extra to 1>><<print _p.|",
+                ["extra", "hp", "mp"],
+            ],
+            [
+                "a chain of shape sources",
+                "<<set $player.hp to 1>><<set _p to $player>><<set _q to _p>><<print _q.|",
+                ["hp"],
+            ],
+            [
+                "a cycle of shape sources",
+                "<<set _a to _b>><<set _b to _a>><<set _b.x to 1>><<print _a.|",
+                ["x"],
+            ],
+            [
+                "an ancestor's shape source",
+                "<<set setup.vars.tempy.descs.long to 1>>\n" +
+                    "<<set _v to setup.vars.tempy>><<print _v.descs.|",
+                ["long"],
+            ],
+            [
+                "a property's own shape source",
+                "<<set $x.y to 1>><<set _v to setup.vars.tempy>><<set _v.descs to $x>><<print _v.descs.|",
+                ["y"],
+            ],
+            [
+                "clone() and object spread",
+                "<<set $a.one to 1>><<set $b.two to 1>>\n" +
+                    "<<set _c to clone($a)>><<set _c to {...$b}>><<print _c.|",
+                ["one", "two"],
+            ],
+            [
+                "an opaque shape source",
+                "<<set $player to fn()>><<set $player.hp to 1>><<set _p to $player>><<print _p.|",
+                ["hp"],
+            ],
+            [
+                "a shape source in script code",
+                "<<set $player.hp to 1>><<set _p to $player>><<run State.temporary.p.|",
+                ["hp"],
+            ],
+            [
+                "a story variable's shape source in script code",
+                "<<set $player.hp to 1>><<set $p to $player>><<run State.variables.p.|",
+                ["hp"],
+            ],
+        ] as const) {
+            it(`should suggest properties through ${description}`, () => {
+                expect(
+                    completionLabelsAt(text, undefined, emptyProject),
+                ).to.have.members(expected);
+            });
+        }
+
+        // Each row is [description, text]
+        for (const [description, text] of [
+            [
+                "a copy's properties",
+                "<<set $player.hp to 1>><<set _p to $player>><<set _p.extra to 1>><<print $player.|",
+            ],
+            [
+                "a sibling copy's shape source",
+                "<<set $player.hp to 1>><<set $enemy.sword to 1>><<set _p to $player>><<set _p to $enemy>><<print $player.|",
+            ],
+        ] as const) {
+            it(`shouldn't suggest properties through ${description}`, () => {
+                expect(
+                    completionLabelsAt(text, undefined, emptyProject),
+                ).to.have.members(["hp"]);
+            });
+        }
     });
 
     describe("Macros", () => {

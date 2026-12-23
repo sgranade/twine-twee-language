@@ -59,6 +59,11 @@ interface ProjectOptions {
         | readonly [string, ChapbookSymbolKind, Range]
     )[];
     /**
+     * Shape sources as `[path, sources]`. Each is an assignment
+     * to the path at the start of the passage's document.
+     */
+    shapeSources?: readonly (readonly [string, readonly string[]])[];
+    /**
      * Embedded documents deferred to the story format, built from the
      * passage's document.
      */
@@ -89,6 +94,7 @@ function chapbookCompletionsAt(
         customModifiers = [],
         customInserts = [],
         references = [],
+        shapeSources = [],
         embedded = () => [],
         passageName = "I'm a passage!",
     }: ProjectOptions = {},
@@ -115,6 +121,19 @@ function chapbookCompletionsAt(
                 Location.create("fake-uri", range ?? Range.create(0, 0, 0, 0)),
             ],
             kind,
+        })),
+    );
+    index.setReferences(
+        "copies-uri",
+        shapeSources.map(([path, sources]) => ({
+            contents: path,
+            locations: [
+                Location.create("copies-uri", Range.create(0, 0, 0, 0)),
+            ],
+            kind: path.includes(".")
+                ? OChapbookSymbolKind.PropertySet
+                : OChapbookSymbolKind.VariableSet,
+            shapeSources: [...sources],
         })),
     );
     const parser = uut.getChapbookParser(undefined, {
@@ -277,6 +296,20 @@ describe("Chapbook Completions", () => {
                 },
                 ["otherprop", "anotherprop"],
                 Range.create(1, 5, 1, 5),
+            ],
+            [
+                "properties through a shape source",
+                "{copy.|}",
+                {
+                    references: [
+                        ["player.hp", OChapbookSymbolKind.PropertySet],
+                        ["player.str", OChapbookSymbolKind.Property],
+                        ["copy.hp", OChapbookSymbolKind.Property],
+                    ],
+                    shapeSources: [["copy", ["player"]]],
+                },
+                ["hp", "str"],
+                Range.create(1, 6, 1, 6),
             ],
             [
                 "only properties one segment past the path",
