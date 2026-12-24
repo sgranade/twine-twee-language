@@ -65,7 +65,7 @@ const typeofToSemantic: Record<string, TokenType> = {
  *   is passed.
  * - `macro-definition`, `container-macro-definition`: a SugarCube story
  *   macro name a `Macro.add` call defines, as a container if its definition
- *   has `tags`.
+ *   has `tags` or it's an alias of another macro, which may have them.
  * - `macro-child-tag-definition`: a child tag name in a `Macro.add`
  *   definition's `tags`.
  * - `audio-track-definition`, `audio-group-definition`, `playlist-definition`:

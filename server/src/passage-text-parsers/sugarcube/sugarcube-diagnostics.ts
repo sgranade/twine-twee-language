@@ -12,7 +12,7 @@ import {
 import { ProjectIndex } from "../../project-index";
 import { generateNeverAssignedToDiagnostics } from "../assignments";
 import { generateScriptLocalDeclarationDiagnostics } from "../script-local-declarations";
-import { allBuiltInMacros, allMacros } from "./macros";
+import { allBuiltInMacros, allMacros, isBuiltInChildTag } from "./macros";
 import {
     builtinVars,
     builtInVarsAndProperties,
@@ -42,69 +42,66 @@ function generateMacroDiagnostics(
         index,
     );
     const storyMacroNames = storyMacroDefs.map((d) => d.contents);
-    // Macros can share child tags, and SugarCube allows the names of built-in
-    // child macros as child tags, so only macros are checked for duplicates
-    // and built-in names
-    const macroDefs = storyMacroDefs.filter((d) => !isChildTag(d));
-    const macroNames = macroDefs.map((d) => d.contents);
 
     // Check for bad story macro definitions
-    const localMacroDefs = index
-        .getDefinitions(document.uri, OSugarCubeSymbolKind.StoryMacro)
-        ?.filter((d) => !isChildTag(d));
-    if (localMacroDefs?.length) {
-        for (const macroDef of localMacroDefs) {
-            // See if we're undefined and don't have the same name as a built-in macro
-            if (
-                builtInMacros[macroDef.contents] !== undefined &&
-                !index.diagnosticIsDisabled(
-                    document.uri,
-                    DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName,
-                    macroDef.location.range,
-                )
-            ) {
-                diagnostics.push(
-                    createDiagnosticFromRange(
-                        DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName,
-                        macroDef.location.range,
-                    ),
-                );
-            } else {
-                // See if we got defined twice
-                const ndx1 = macroNames.indexOf(macroDef.contents);
-                const ndx2 = macroNames.lastIndexOf(macroDef.contents);
-                if (
-                    ndx1 !== ndx2 &&
-                    !index.diagnosticIsDisabled(
-                        document.uri,
-                        DiagnosticCodes.SugarCubeNoMultipleWidgetDefinitions,
-                        macroDef.location.range,
-                    )
-                ) {
-                    const diagnostic = createDiagnosticFromRange(
-                        DiagnosticCodes.SugarCubeNoMultipleWidgetDefinitions,
-                        macroDef.location.range,
-                    );
-                    // Find the other location where it's been defined
-                    let loc = macroDefs[ndx1].location;
-                    if (
-                        loc.uri === macroDef.location.uri &&
-                        loc.range.start.line ===
-                            macroDef.location.range.start.line &&
-                        loc.range.start.character ===
-                            macroDef.location.range.start.character
-                    ) {
-                        loc = macroDefs[ndx2].location;
-                    }
-                    diagnostic.relatedInformation = [
-                        DiagnosticRelatedInformation.create(
-                            loc,
-                            `Other definition of "${macroDef.contents}"`,
-                        ),
-                    ];
-                    diagnostics.push(diagnostic);
-                }
-            }
+    for (const macroDef of index.getDefinitions(
+        document.uri,
+        OSugarCubeSymbolKind.StoryMacro,
+    ) ?? []) {
+        const { contents: name, location } = macroDef;
+        // SugarCube allows the names of built-in child tags as child tags
+        const clashesWithBuiltIn =
+            builtInMacros[name] !== undefined &&
+            !(isChildTag(macroDef) && isBuiltInChildTag(name));
+        if (
+            clashesWithBuiltIn &&
+            !index.diagnosticIsDisabled(
+                document.uri,
+                DiagnosticCodes.SugarCubeNoMacroNamedAfterBuiltIn,
+                location.range,
+            )
+        ) {
+            diagnostics.push(
+                createDiagnosticFromRange(
+                    DiagnosticCodes.SugarCubeNoMacroNamedAfterBuiltIn,
+                    location.range,
+                ),
+            );
+            continue;
+        }
+
+        // See if we got defined twice. Macros can share child tags, so two
+        // child tags don't clash.
+        const other = storyMacroDefs.find(
+            (d) =>
+                d.contents === name &&
+                !(isChildTag(d) && isChildTag(macroDef)) &&
+                !(
+                    d.location.uri === location.uri &&
+                    d.location.range.start.line === location.range.start.line &&
+                    d.location.range.start.character ===
+                        location.range.start.character
+                ),
+        );
+        if (
+            other !== undefined &&
+            !index.diagnosticIsDisabled(
+                document.uri,
+                DiagnosticCodes.SugarCubeNoMultipleMacroDefinitions,
+                location.range,
+            )
+        ) {
+            const diagnostic = createDiagnosticFromRange(
+                DiagnosticCodes.SugarCubeNoMultipleMacroDefinitions,
+                location.range,
+            );
+            diagnostic.relatedInformation = [
+                DiagnosticRelatedInformation.create(
+                    other.location,
+                    `Other definition of "${name}"`,
+                ),
+            ];
+            diagnostics.push(diagnostic);
         }
     }
 

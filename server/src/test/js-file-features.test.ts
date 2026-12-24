@@ -1185,7 +1185,8 @@ describe(".js File Story Variable References", () => {
             'Template.add("yolo", "YOLO");\nTemplate.has("yolo");\n' +
             'SimpleAudio.groups.add(":ui", "bgm");\nSimpleAudio.tracks.add("sfx", "s.mp3");\n' +
             'Macro.add("shout", { tags: ["loud"], handler() {} });\n' +
-            'Macro.add("conf", { tags: ["confkid"] });\nMacro.add("print", {});\n';
+            'Macro.add("conf", { tags: ["confkid"] });\nMacro.add("print", {});\n' +
+            'Macro.add("fold", { tags: null });\nMacro.add("paper", { tags: ["endfold", "endpleat"] });\n';
         const passageText =
             "Say ?yolo, then ?yolo again. " +
             '<<cacheaudio "bgm" "a.mp3">><<audio ":ui:not(bgm) bgm sfx" play>><<removeaudiogroup ":ui">>' +
@@ -1199,7 +1200,7 @@ describe(".js File Story Variable References", () => {
             ':: Tidy [widget]\n<<widget "endtidy">>t<</widget>>\n' +
             ":: Shouty\n<<shout>>x<<loud>>y<<endshout>>\n" +
             ':: Configured [widget]\n<<widget "gadget">>g<</widget>>\n' +
-            ":: Uses\n<<conf>>x<<confkid>>y<</conf>><<conf>>z<</conf>><<gadget>><<bare>><<print 1>>";
+            ":: Uses\n<<conf>>x<<confkid>>y<</conf>><<conf>>z<</conf>><<gadget>><<bare>><<print 1>> <<fold>>x<<endfold>>";
         const options = { formatVersion: "2.37.3" };
 
         // Custom macros, some of which are also story macros. They're global.
@@ -1474,46 +1475,53 @@ describe(".js File Story Variable References", () => {
             ).to.contain(":: Caller\n<<shell>>y<</shell>>\n");
         });
 
-        // Each row is [text in the passage at which to rename, new name,
-        // .js file after renaming, text the passage then contains]
-        for (const [text, newName, renamedJs, renamedPassage] of [
+        // Each row is [file, text in it at which to rename, new name, .js file
+        // after renaming, text the passage then contains]
+        for (const [file, text, newName, renamedJs, renamedPassage] of [
             [
+                "tw",
                 "?yolo",
                 "hey",
                 'Template.add("hey", "YOLO");\nTemplate.has("hey");\n',
                 "Say ?hey, then ?hey again.",
             ],
             [
+                "tw",
                 ":ui:not",
                 ":menu",
                 'SimpleAudio.groups.add(":menu", "bgm");',
                 '<<audio ":menu:not(bgm) bgm sfx" play>><<removeaudiogroup ":menu">>',
             ],
             [
+                "tw",
                 "bgm sfx",
                 "music",
                 'SimpleAudio.groups.add(":ui", "bgm");',
                 '<<cacheaudio "music" "a.mp3">><<audio ":ui:not(music) music sfx" play>>',
             ],
             [
+                "tw",
                 "[Dup]]",
                 "Gone",
                 'Template.add("yolo", "YOLO");',
                 ":: Gone\nfirst\n:: Gone\nsecond",
             ],
             [
+                "tw",
                 "<say>> and",
                 "greet",
                 'Template.add("yolo", "YOLO");',
                 '<<greet>> and <<greet>><<twice>><<box>>in<</box>><<box>>out<<endbox>> [[Dup]]\n:: Widgets [widget]\n<<widget "greet">>hi<</widget>>',
             ],
             [
+                "tw",
                 "<box>>in",
                 "crate",
                 'Template.add("yolo", "YOLO");',
                 '<<crate>>in<</crate>><<crate>>out<<endcrate>> [[Dup]]\n:: Widgets [widget]\n<<widget "say">>hi<</widget>>\n<<widget "twice">>a<</widget>>\n<<widget "twice">>b<</widget>>\n<<widget "crate" container>>',
             ],
             [
+                "tw",
                 'say">>hi',
                 "greet",
                 'Template.add("yolo", "YOLO");',
@@ -1521,18 +1529,35 @@ describe(".js File Story Variable References", () => {
             ],
             [
                 // Only the T3LT config has a macro with the new name
+                "tw",
                 "<say>> and",
                 "zed",
                 'Template.add("yolo", "YOLO");',
                 "<<zed>> and <<zed>>",
             ],
+            [
+                "js",
+                'shout"',
+                "yell",
+                'Macro.add("yell", { tags: ["loud"], handler() {} });',
+                "<<yell>>x<<loud>>y<<endyell>>",
+            ],
+            [
+                // Another macro has a child tag `endfold`
+                "tw",
+                "<fold>>",
+                "crease",
+                'Macro.add("crease", { tags: null });',
+                "<<crease>>x<<endcrease>>",
+            ],
         ] as const) {
-            it(`should rename ${JSON.stringify(text)} to ${newName} in its definition and references`, () => {
+            it(`should rename ${JSON.stringify(text)} to ${newName} in its definition and references from the ${file} file`, () => {
                 const { index, tw, script } = build(js, passageText, options);
+                const doc = file === "js" ? script : tw;
 
                 const edit = generateRenames(
-                    tw.uri,
-                    at(tw, text),
+                    doc.uri,
+                    at(doc, text),
                     newName,
                     index,
                 ) as WorkspaceEdit;
@@ -1550,8 +1575,8 @@ describe(".js File Story Variable References", () => {
         }
 
         // Each row is [text in the passage at which to rename, a new name
-        // SugarCube rejects]
-        for (const [text, newName] of [
+        // SugarCube rejects, text the refusal includes if not just that name]
+        for (const [text, newName, message = newName] of [
             ["?yolo", "9x"],
             [":ui:not", "ui"],
             [":ui:not", ":all"],
@@ -1567,7 +1592,9 @@ describe(".js File Story Variable References", () => {
             ["<box>>in", "tidy"],
             ["<say>> and", "conf"],
             ["<bare>>", "naked"],
-        ] as const) {
+            ["<say>> and", "loud", "a macro or child tag named `loud`"],
+            ["<box>>in", "pleat", "a macro or child tag named `endpleat`"],
+        ] as [string, string, string?][]) {
             it(`should refuse to rename ${JSON.stringify(text)} to ${JSON.stringify(newName)}`, () => {
                 const { index, tw } = build(js, passageText, options);
 
@@ -1579,7 +1606,7 @@ describe(".js File Story Variable References", () => {
                 );
 
                 expect(result).to.be.instanceOf(ResponseError);
-                expect((result as ResponseError).message).to.include(newName);
+                expect((result as ResponseError).message).to.include(message);
             });
         }
 

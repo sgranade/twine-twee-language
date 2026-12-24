@@ -29,8 +29,21 @@ export function storyMacroExists(name: string, index: ProjectIndex): boolean {
 }
 
 /**
- * Is a story macro definition a child tag named by a `Macro.add` definition's
- * `tags`, rather than a macro?
+ * Is a name that `storyMacroExists` finds only a child tag's?
+ *
+ * @param name Story macro name.
+ * @param index Project index.
+ */
+export function isOnlyChildTag(name: string, index: ProjectIndex): boolean {
+    const defs = index
+        .getProjectDefinitions(OSugarCubeSymbolKind.StoryMacro)
+        .filter((d) => d.contents === name);
+    return defs.length > 0 && defs.every(isChildTag);
+}
+
+/**
+ * Is a story macro definition a child tag a `Macro.add` definition's `tags`
+ * names, rather than a macro?
  *
  * @param definition Story macro definition.
  */
@@ -49,14 +62,15 @@ export function isStoryMacroEndTag(name: string, index: ProjectIndex): boolean {
     // The parser can't tell, as story macros are defined elsewhere, so it
     // records `<<endname>>` as a use of a story macro `endname`. SugarCube
     // treats it as a closing tag when `name` is a container, unless a story
-    // macro `endname` exists.
+    // macro `endname` exists. A child tag `endname` doesn't count, since
+    // SugarCube shares the tag between the macros.
     if (!name.startsWith("end")) return false;
     const openingName = name.slice(3);
     const defs = index.getProjectDefinitions(
         OSugarCubeSymbolKind.StoryMacro,
     ) as SugarCubeSymbol[];
     return (
-        !defs.some((d) => d.contents === name) &&
+        !defs.some((d) => d.contents === name && !isChildTag(d)) &&
         defs.some((d) => d.contents === openingName && d.container)
     );
 }

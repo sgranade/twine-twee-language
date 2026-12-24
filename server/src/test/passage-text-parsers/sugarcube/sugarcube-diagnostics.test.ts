@@ -634,9 +634,9 @@ describe("SugarCube Diagnostics", () => {
             expect(results).to.eql([
                 Diagnostic.create(
                     Range.create(1, 2, 3, 4),
-                    `Widgets and Macro.add macros can't have the same name as a built-in macro`,
+                    `Macros can't have the same name as a built-in macro`,
                     DiagnosticSeverity.Error,
-                    "no-widget-with-built-in-macro-name",
+                    "no-macro-named-after-built-in",
                     "Twine",
                 ),
             ]);
@@ -659,7 +659,7 @@ describe("SugarCube Diagnostics", () => {
                 },
             ]);
             index.setDisabledDiagnosticRanges("fake-uri", {
-                [DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName]: [
+                [DiagnosticCodes.SugarCubeNoMacroNamedAfterBuiltIn]: [
                     Range.create(1, 1, 6, 1),
                 ],
             });
@@ -703,9 +703,9 @@ describe("SugarCube Diagnostics", () => {
             expect(results).to.eql([
                 Diagnostic.create(
                     Range.create(1, 2, 3, 4),
-                    `Widgets and Macro.add macros can't be defined more than once`,
+                    `Macros can't be defined more than once`,
                     DiagnosticSeverity.Error,
-                    "no-multiple-widget-definitions",
+                    "no-multiple-macro-definitions",
                     "Twine",
                     [
                         DiagnosticRelatedInformation.create(
@@ -720,31 +720,66 @@ describe("SugarCube Diagnostics", () => {
             ]);
         });
 
-        it("should not error on Macro.add child tags shared by two macros, even with a built-in child macro's name", () => {
-            const doc = buildDocument({
-                uri: "fake-uri",
-                content: "Placeholder",
+        // Each row is [name, whether this document's definition is a child
+        // tag, the same for another document's (undefined if it has none),
+        // code reported in this document]
+        const childTagRows: [string, boolean, boolean?, string?][] = [
+            ["kid", true, true],
+            ["kid", true, false, "no-multiple-macro-definitions"],
+            ["kid", false, true, "no-multiple-macro-definitions"],
+            // SugarCube defines <<case>> as a child tag...
+            ["case", true, true],
+            ["case", false, undefined, "no-macro-named-after-built-in"],
+            ["print", true, undefined, "no-macro-named-after-built-in"],
+            // ...but <<break>>, <<continue>> and <<stop>> as macros
+            ["break", true, undefined, "no-macro-named-after-built-in"],
+            ["continue", true, undefined, "no-macro-named-after-built-in"],
+            ["stop", true, undefined, "no-macro-named-after-built-in"],
+        ];
+        for (const [name, isChild, otherIsChild, code] of childTagRows) {
+            const describeDef = (childTag: boolean) =>
+                childTag ? "child tag" : "macro";
+            const other =
+                otherIsChild === undefined
+                    ? ""
+                    : ` that's also a ${describeDef(otherIsChild)} elsewhere`;
+            it(`should report ${code ?? "nothing"} on a ${describeDef(isChild)} "${name}"${other}`, () => {
+                const doc = buildDocument({
+                    uri: "fake-uri",
+                    content: "Placeholder",
+                });
+                const index = new Index();
+                const define = (uri: string, childTag: boolean) =>
+                    index.setDefinitions(uri, [
+                        {
+                            contents: name,
+                            location: Location.create(
+                                uri,
+                                Range.create(1, 2, 3, 4),
+                            ),
+                            kind: OSugarCubeSymbolKind.StoryMacro,
+                            childTag,
+                        } as SugarCubeSymbol,
+                    ]);
+                define("fake-uri", isChild);
+                if (otherIsChild !== undefined)
+                    define("other-uri", otherIsChild);
+                const parser = uut.getSugarCubeParser(undefined);
+
+                const results = parser?.generateDiagnostics(doc, index);
+
+                expect(results?.map((d) => d.code)).to.eql(code ? [code] : []);
+                expect(
+                    results?.flatMap((d) =>
+                        (d.relatedInformation ?? []).map((i) => i.location.uri),
+                    ),
+                ).to.eql(
+                    code === "no-multiple-macro-definitions"
+                        ? ["other-uri"]
+                        : [],
+                );
             });
-            const index = new Index();
-            for (const uri of ["fake-uri", "other-uri"]) {
-                index.setDefinitions(uri, [
-                    {
-                        contents: "case",
-                        location: Location.create(
-                            uri,
-                            Range.create(1, 2, 3, 4),
-                        ),
-                        kind: OSugarCubeSymbolKind.StoryMacro,
-                        childTag: true,
-                    } as SugarCubeSymbol,
-                ]);
-            }
-            const parser = uut.getSugarCubeParser(undefined);
-
-            const results = parser?.generateDiagnostics(doc, index);
-
-            expect(results).to.be.empty;
-        });
+        }
 
         it("should support disabling duplicate macro (widget) definition errors", () => {
             const doc = buildDocument({
@@ -773,7 +808,7 @@ describe("SugarCube Diagnostics", () => {
                 },
             ]);
             index.setDisabledDiagnosticRanges("fake-uri", {
-                [DiagnosticCodes.SugarCubeNoMultipleWidgetDefinitions]: [
+                [DiagnosticCodes.SugarCubeNoMultipleMacroDefinitions]: [
                     Range.create(1, 1, 6, 1),
                 ],
             });

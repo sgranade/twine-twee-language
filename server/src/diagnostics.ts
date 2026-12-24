@@ -286,12 +286,11 @@ const DiagnosticMetadata: Record<DiagnosticCode, DiagnosticMetadata> = {
     [DiagnosticCodes.SugarCubeNoMultipleMediaPassageTags]: {
         message: "Multiple media passage tags aren't allowed",
     },
-    [DiagnosticCodes.SugarCubeNoMultipleWidgetDefinitions]: {
-        message: "Widgets and Macro.add macros can't be defined more than once",
+    [DiagnosticCodes.SugarCubeNoMultipleMacroDefinitions]: {
+        message: "Macros can't be defined more than once",
     },
-    [DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName]: {
-        message:
-            "Widgets and Macro.add macros can't have the same name as a built-in macro",
+    [DiagnosticCodes.SugarCubeNoMacroNamedAfterBuiltIn]: {
+        message: "Macros can't have the same name as a built-in macro",
     },
     [DiagnosticCodes.SugarCubeNotExported]: {
         message: "This doesn't exist on the `SugarCube` object",

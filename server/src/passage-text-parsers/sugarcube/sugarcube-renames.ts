@@ -22,6 +22,7 @@ import { getReferencesToSymbolAt } from "./sugarcube-references";
 import { isTemplateName } from "./sugarcube-templates";
 import {
     isMacroName,
+    isOnlyChildTag,
     isStoryMacroEndTag,
     storyMacroExists,
 } from "./sugarcube-story-macros";
@@ -101,12 +102,20 @@ function refuseStoryMacroRename(
         return refuse(`\`<<${newName}>>\` is a built-in macro`);
     }
     if (newName !== oldName && storyMacroExists(newName, index)) {
-        return refuse(`a macro named \`${newName}\` already exists`);
+        const what = isOnlyChildTag(newName, index)
+            ? "macro or child tag"
+            : "macro";
+        return refuse(`a ${what} named \`${newName}\` already exists`);
     }
     if (
         closingTagLocations(oldName, index).end.length > 0 &&
         storyMacroExists(`end${newName}`, index)
     ) {
+        if (isOnlyChildTag(`end${newName}`, index)) {
+            return refuse(
+                `its \`<<end${oldName}>>\` closing tags would clash with a macro or child tag named \`end${newName}\``,
+            );
+        }
         return refuse(
             `its \`<<end${oldName}>>\` closing tags would become uses of the macro \`end${newName}\``,
         );

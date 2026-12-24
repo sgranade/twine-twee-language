@@ -47,7 +47,8 @@ export const scriptLocalKinds = {
  */
 export interface SugarCubeSymbol extends ProjSymbol {
     /**
-     * Whether the symbol corresponds to a container macro.
+     * Whether the symbol corresponds to a container macro or to a story
+     * macro that may be one.
      */
     container?: boolean;
     /**

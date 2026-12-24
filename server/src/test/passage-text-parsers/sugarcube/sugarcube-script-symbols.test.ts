@@ -482,8 +482,11 @@ describe("SugarCube Script Symbols", () => {
             ['Macro.add("m", { handler() {} });', [[def, "m", "m"]]],
             ["SugarCube.Macro.add(`m`, {});", [[def, "m", "m"]]],
             ['window.SugarCube.Macro.add("m", {});', [[def, "m", "m"]]],
-            // An alias of another macro
-            ['Macro.add("b", "a");', [[def, "b", "b"]]],
+            // An alias inherits any `tags` of the other macro
+            ['Macro.add("b", "a");', [[container, "b", "b"]]],
+            ["Macro.add('b', `a`);", [[container, "b", "b"]]],
+            ['Macro.add("b", a);', [[def, "b", "b"]]],
+
             [
                 'Macro.add(["a", name, "b-c"], {});',
                 [

@@ -190,6 +190,28 @@ export function isBuiltInMacro(name: string): boolean {
     return hasOwnProperty(macros, name);
 }
 
+// Built-in macros that have `parents` because they only work inside another
+// macro, but that SugarCube defines as macros rather than child tags
+const parentedNonChildTags: ReadonlySet<string> = new Set([
+    breakMacro.name,
+    continueMacro.name,
+    stopMacro.name,
+]);
+
+/**
+ * Is a built-in macro a child tag, which SugarCube defines in its parents'
+ * `tags` (like `case`) instead of as a macro of its own?
+ *
+ * @param name Macro name.
+ */
+export function isBuiltInChildTag(name: string): boolean {
+    return (
+        isBuiltInMacro(name) &&
+        macros[name].parents !== undefined &&
+        !parentedNonChildTags.has(name)
+    );
+}
+
 /**
  * Is a macro a custom one (declared by a T3LT config file)? A built-in
  * macro that a config file redeclares is still built-in.

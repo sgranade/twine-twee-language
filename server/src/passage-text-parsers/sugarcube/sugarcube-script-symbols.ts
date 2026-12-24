@@ -463,7 +463,9 @@ function createRootTracer(
     // Story macro names a `Macro.add` call defines w/literals, and the
     // child tags its definition's `tags` gives. A definition w/`tags` makes
     // the macro a container, unless it's literally `undefined`, which
-    // SugarCube ignores.
+    // SugarCube ignores. A string definition makes the macro an alias, which
+    // we count as a container, too, since it inherits the other macro's
+    // `tags` and we can't tell if that one has any.
     const macroCall = (
         node: acorn.CallExpression,
     ): { role: ScriptOccurrenceRole; name: StaticName }[] | undefined => {
@@ -482,9 +484,14 @@ function createRootTracer(
                           staticKeyName(p.key, p.computed)?.name === "tags",
                   )?.value
                 : undefined;
+        const isAlias =
+            definition?.type === "TemplateLiteral" ||
+            (definition?.type === "Literal" &&
+                typeof definition.value === "string");
         const isContainer =
-            tags !== undefined &&
-            !(tags.type === "Identifier" && tags.name === "undefined");
+            isAlias ||
+            (tags !== undefined &&
+                !(tags.type === "Identifier" && tags.name === "undefined"));
         return [
             ...literalNames(nameArg, isMacroName).map((name) => ({
                 role: (isContainer
