@@ -66,6 +66,7 @@ import { MacroParse } from "./sc2/sc2-lexer-parser";
 import { desugar } from "./sc2/sc2-twinescript";
 import { Arg, ArgType, argumentTokenToT3LTArg } from "./sc2/t3lt-parameters";
 import * as SC2Patterns from "./sc2/sc2-patterns";
+import { isChildTag } from "./sugarcube-story-macros";
 
 // Right now we can't tell if we're in a macro (TwineScript) or passage
 // text (barewords), so this uses the looser twineScriptVariable. We need
@@ -402,9 +403,14 @@ function generateMacroNameCompletions(
                     snippetRange,
                 ),
             ),
-        // Widgets, whose snippets leave out arguments
-        ...getSugarCubeDefinitions(OSugarCubeSymbolKind.Widget, index)
-            .filter((def) => def.contents.startsWith(partialMacroName))
+        // Story macros, whose snippets leave out arguments. Child tags are
+        // left out, as they're only valid inside their macro.
+        ...getSugarCubeDefinitions(OSugarCubeSymbolKind.StoryMacro, index)
+            .filter(
+                (def) =>
+                    !isChildTag(def) &&
+                    def.contents.startsWith(partialMacroName),
+            )
             .map((def) =>
                 macroCandidate(
                     def.contents,

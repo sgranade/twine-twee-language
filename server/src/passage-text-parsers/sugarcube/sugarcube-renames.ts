@@ -20,7 +20,11 @@ import {
 import { allBuiltInMacros, allMacros } from "./macros";
 import { getReferencesToSymbolAt } from "./sugarcube-references";
 import { isTemplateName } from "./sugarcube-templates";
-import { isWidgetEndTag, widgetExists } from "./sugarcube-widgets";
+import {
+    isMacroName,
+    isStoryMacroEndTag,
+    storyMacroExists,
+} from "./sugarcube-story-macros";
 import { OSugarCubeSymbolKind } from "./types";
 
 const variableKinds: readonly number[] = [
@@ -32,11 +36,8 @@ const propertyKinds: readonly number[] = [
     OSugarCubeSymbolKind.PropertySet,
 ];
 
-// SugarCube's `Patterns.macroName` w/o the `=` and `-` built-in macros
-const widgetNameRegex = /^[A-Za-z][\w-]*$/;
-
 /**
- * Locations of the names in a widget's closing tags.
+ * Locations of the names in a story macro's closing tags.
  *
  * @returns The `<</name>>` and the `<<endname>>` locations.
  */
@@ -45,7 +46,7 @@ function closingTagLocations(
     index: ProjectIndex,
 ): { slash: Location[]; end: Location[] } {
     // `<</name>>` is recorded as its own kind, and `<<endname>>` as a use of
-    // a widget `endname`, which is a closing tag unless such a widget exists.
+    // a widget `endname` (c.f. `isStoryMacroEndTag`)
     const locationsOf = (kind: number, name: string) =>
         index
             .getProjectReferences([kind])
@@ -53,38 +54,39 @@ function closingTagLocations(
             .flatMap((ref) => ref.locations);
     const endName = `end${name}`;
     return {
-        slash: locationsOf(OSugarCubeSymbolKind.WidgetClose, name),
-        end: isWidgetEndTag(endName, index)
-            ? locationsOf(OSugarCubeSymbolKind.Widget, endName)
+        slash: locationsOf(OSugarCubeSymbolKind.StoryMacroClose, name),
+        end: isStoryMacroEndTag(endName, index)
+            ? locationsOf(OSugarCubeSymbolKind.StoryMacro, endName)
             : [],
     };
 }
 
 /**
- * Refuse renaming a widget to a name SugarCube's `<<widget>>` wouldn't take,
+ * Refuse renaming a story macro to a name SugarCube's `<<widget>>` or
+ * `Macro.add` wouldn't take,
  * or renaming from an `<<endname>>` closing tag.
  *
- * @param oldName The widget's current name.
- * @param newName New name for the widget.
+ * @param oldName The story macro's current name.
+ * @param newName New name for the story macro.
  * @param index Project index.
  * @returns A refusal, or undefined if the rename can go ahead.
  */
-function refuseWidgetRename(
+function refuseStoryMacroRename(
     oldName: string,
     newName: string,
     index: ProjectIndex,
 ): RenameRefusal | undefined {
     const refuse = (why: string) =>
         refuseRename(`Can't rename \`${oldName}\` to \`${newName}\`: ${why}.`);
-    if (isWidgetEndTag(oldName, index)) {
+    if (isStoryMacroEndTag(oldName, index)) {
         const openingName = oldName.slice(3);
         return refuse(
             `\`<<${oldName}>>\` closes \`<<${openingName}>>\`; rename \`${openingName}\` instead`,
         );
     }
-    if (!widgetNameRegex.test(newName)) {
+    if (!isMacroName(newName)) {
         return refuse(
-            "a widget name starts with a letter and has only letters, digits, `_` and `-`",
+            "a macro name starts with a letter and has only letters, digits, `_` and `-`",
         );
     }
     if (allBuiltInMacros()[newName] !== undefined) {
@@ -93,32 +95,32 @@ function refuseWidgetRename(
     if (allMacros()[newName] !== undefined) {
         return refuse(`\`<<${newName}>>\` is a configured custom macro`);
     }
-    if (newName !== oldName && widgetExists(newName, index)) {
-        return refuse(`a widget named \`${newName}\` already exists`);
+    if (newName !== oldName && storyMacroExists(newName, index)) {
+        return refuse(`a macro named \`${newName}\` already exists`);
     }
     if (
         closingTagLocations(oldName, index).end.length > 0 &&
-        widgetExists(`end${newName}`, index)
+        storyMacroExists(`end${newName}`, index)
     ) {
         return refuse(
-            `its \`<<end${oldName}>>\` closing tags would become uses of the widget \`end${newName}\``,
+            `its \`<<end${oldName}>>\` closing tags would become uses of the macro \`end${newName}\``,
         );
     }
     return undefined;
 }
 
 /**
- * Rename a widget's definition, its uses, and the closing tags of its uses
+ * Rename a story macro's definition, its uses, and the closing tags of its uses
  * as a container (`<</name>>` and `<<endname>>`).
  *
- * @param oldName The widget's current name.
+ * @param oldName The story macro's current name.
  * @param documentUri Document URI.
  * @param position Cursor position.
- * @param newName New name for the widget.
+ * @param newName New name for the story macro.
  * @param index Project index.
  * @returns Generated renames, or undefined if renames aren't possible.
  */
-function renameWidget(
+function renameStoryMacro(
     oldName: string,
     documentUri: string,
     position: Position,
@@ -184,13 +186,19 @@ export function generateRenames(
     }
     if (symbol.kind === OSugarCubeSymbolKind.KnownMacro) {
         return refuseRename(
-            `Can't rename \`${symbol.contents}\` to \`${newName}\`: \`<<${symbol.contents}>>\` is a built-in or configured macro, not a widget.`,
+            `Can't rename \`${symbol.contents}\` to \`${newName}\`: \`<<${symbol.contents}>>\` is a built-in or configured macro.`,
         );
     }
-    if (symbol.kind === OSugarCubeSymbolKind.Widget) {
+    if (symbol.kind === OSugarCubeSymbolKind.StoryMacro) {
         return (
-            refuseWidgetRename(symbol.contents, newName, index) ??
-            renameWidget(symbol.contents, documentUri, position, newName, index)
+            refuseStoryMacroRename(symbol.contents, newName, index) ??
+            renameStoryMacro(
+                symbol.contents,
+                documentUri,
+                position,
+                newName,
+                index,
+            )
         );
     }
     const audioKind = audioIdKindOf(symbol.kind);

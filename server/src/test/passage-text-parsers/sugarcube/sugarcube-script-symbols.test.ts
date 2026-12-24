@@ -67,6 +67,17 @@ function extract(
                     state.textDocument.offsetAt(v.location.range.end),
                 ),
             ]),
+        // Story macros as [role, name, located text]
+        macros: result.variables
+            .filter((v) => v.role?.includes("macro-"))
+            .map((v) => [
+                v.role,
+                v.contents,
+                text.slice(
+                    state.textDocument.offsetAt(v.location.range.start),
+                    state.textDocument.offsetAt(v.location.range.end),
+                ),
+            ]),
         // Properties as [prefix, contents, assigned, located text]
         located: result.properties.map((p) => [
             p.prefix,
@@ -152,7 +163,7 @@ describe("SugarCube Script Symbols", () => {
 
     it("shouldn't index anything reached through a MacroContext or Passage object", () => {
         const result = extract(
-            'Macro.add("x", { handler() { const self = this; this.args.a = 1; self.b = 2; } }); const p = Story.get("A"); p.c = 3; Story.find(f).d.e;',
+            'Macro.add(name, { handler() { const self = this; this.args.a = 1; self.b = 2; } }); const p = Story.get("A"); p.c = 3; Story.find(f).d.e;',
         );
 
         expect([result.vars, result.props]).to.eql([[], []]);
@@ -460,6 +471,50 @@ describe("SugarCube Script Symbols", () => {
                     .templates,
             ).to.eql([[def, "a", "a"]]);
         });
+    });
+
+    describe("Macro Object", () => {
+        const def = "macro-definition";
+        const container = "container-macro-definition";
+        const child = "macro-child-tag-definition";
+        // Each row is [code, story macros as [role, name, located text]]
+        for (const [code, macros] of [
+            ['Macro.add("m", { handler() {} });', [[def, "m", "m"]]],
+            ["SugarCube.Macro.add(`m`, {});", [[def, "m", "m"]]],
+            ['window.SugarCube.Macro.add("m", {});', [[def, "m", "m"]]],
+            // An alias of another macro
+            ['Macro.add("b", "a");', [[def, "b", "b"]]],
+            [
+                'Macro.add(["a", name, "b-c"], {});',
+                [
+                    [def, "a", "a"],
+                    [def, "b-c", "b-c"],
+                ],
+            ],
+            // SugarCube throws on an invalid name
+            ['Macro.add("9lives", {});', []],
+            ["Macro.add(name, {}); Macro.add(`a${b}`, {});", []],
+            ['Macro.has("m"); Macro.delete("m"); Macro.get("m");', []],
+            ['const Macro = {}; Macro.add("m", {});', []],
+            ['Macro.add("m", { tags: null });', [[container, "m", "m"]]],
+            [
+                'Macro.add(["m", "n"], { "tags": ["opt", x, `alt`] });',
+                [
+                    [container, "m", "m"],
+                    [container, "n", "n"],
+                    [child, "opt", "opt"],
+                    [child, "alt", "alt"],
+                ],
+            ],
+            // Can't tell what tags it has, so it may be a container
+            ['Macro.add("m", { tags });', [[container, "m", "m"]]],
+            ['Macro.add("m", { tags: undefined });', [[def, "m", "m"]]],
+            ['Macro.add("m", { [tags]: [] });', [[def, "m", "m"]]],
+        ] as const) {
+            it(`should find story macros ${JSON.stringify(macros)} in ${JSON.stringify(code)}`, () => {
+                expect(extract(code).macros).to.eql(macros);
+            });
+        }
     });
 
     describe("Setting Methods Newer than the Format Version", () => {

@@ -20,6 +20,7 @@ import {
     OSugarCubeSymbolKind,
     scriptLocalKinds,
     SugarCubeParsingState,
+    SugarCubeSymbol,
     WidgetArgsReference,
 } from "./types";
 
@@ -31,10 +32,17 @@ function isInScriptMacro(sugarcubeState: SugarCubeParsingState): boolean {
 const roleKinds: Partial<Record<ScriptOccurrenceRole, number>> =
     scriptLocalKinds;
 
-// The symbol each template or audio script occurrence role stands for and
-// whether the occurrence defines it
+// The symbol each template, audio, or story macro script occurrence role
+// stands for, whether the occurrence defines it, and any flags its symbol has
 const roleSymbols: Partial<
-    Record<ScriptOccurrenceRole, { kind: number; defines: boolean }>
+    Record<
+        ScriptOccurrenceRole,
+        {
+            kind: number;
+            defines: boolean;
+            flags?: Pick<SugarCubeSymbol, "container" | "childTag">;
+        }
+    >
 > = {
     "template-definition": {
         kind: OSugarCubeSymbolKind.Template,
@@ -45,6 +53,20 @@ const roleSymbols: Partial<
         defines: false,
     },
     ...audioRoleSymbols,
+    "macro-definition": {
+        kind: OSugarCubeSymbolKind.StoryMacro,
+        defines: true,
+    },
+    "container-macro-definition": {
+        kind: OSugarCubeSymbolKind.StoryMacro,
+        defines: true,
+        flags: { container: true },
+    },
+    "macro-child-tag-definition": {
+        kind: OSugarCubeSymbolKind.StoryMacro,
+        defines: true,
+        flags: { childTag: true },
+    },
 };
 
 /**
@@ -66,10 +88,11 @@ export function createVariableAndPropertyReferences(
     for (const v of jsTokens.variables) {
         const named = v.role !== undefined ? roleSymbols[v.role] : undefined;
         if (named !== undefined) {
-            const symbol = {
+            const symbol: SugarCubeSymbol = {
                 contents: v.contents,
                 location: v.location,
                 kind: named.kind,
+                ...named.flags,
             };
             if (named.defines) state.callbacks.onSymbolDefinition(symbol);
             else state.callbacks.onSymbolReference(symbol);

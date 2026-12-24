@@ -1109,17 +1109,17 @@ function captureMacroRefAndTokens(
                 macroIndex,
                 macroInfo !== undefined
                     ? OSugarCubeSymbolKind.KnownMacro
-                    : OSugarCubeSymbolKind.Widget,
+                    : OSugarCubeSymbolKind.StoryMacro,
                 state.textDocument,
             ),
         );
     } else if (macroInfo === undefined && macroNameWithEnd.startsWith("/")) {
-        // Record a widget's `<</name>>` so's renaming the widget can rewrite it
+        // Record a story macro's `<</name>>` so's renaming it can rewrite it
         state.callbacks.onSymbolReference(
             createSymbolFor(
                 macroName,
                 macroIndex + 1,
-                OSugarCubeSymbolKind.WidgetClose,
+                OSugarCubeSymbolKind.StoryMacroClose,
                 state.textDocument,
             ),
         );

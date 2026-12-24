@@ -131,7 +131,7 @@ export const widgetMacro: MacroInfo = {
                         argsIndex,
                         state.textDocument,
                     ),
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                     container: isContainer,
                 } as SugarCubeSymbol);
             }

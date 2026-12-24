@@ -131,7 +131,7 @@ describe("SugarCube Macros", () => {
                             "fake-uri",
                             Range.create(1, 1, 1, 6),
                         ),
-                        kind: OSugarCubeSymbolKind.Widget,
+                        kind: OSugarCubeSymbolKind.StoryMacro,
                         container: false,
                     },
                 ]);
@@ -173,7 +173,7 @@ describe("SugarCube Macros", () => {
                             "fake-uri",
                             Range.create(1, 1, 1, 6),
                         ),
-                        kind: OSugarCubeSymbolKind.Widget,
+                        kind: OSugarCubeSymbolKind.StoryMacro,
                         container: true,
                     },
                 ]);

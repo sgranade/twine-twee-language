@@ -30,6 +30,7 @@ Four big changes:
 - Go to definition now works on properties of story variables like `{player.hp}` or `$player.hp`.
 - When building a story, duplicated passages are replaced by the final defined version of those passages and a warning raised.
 - SugarCube: Story variables and properties in script passages and `<<script>>` macros are now indexed, including `State.variables.var` and `state.temporary.temp` variables.
+- SugarCube: Macros defined with `Macro.add("name", …)` in story JavaScript, `script` passages and `<<script>>` are now indexed.
 - SugarCube: Rename widgets from the definition or any use, as long as they're not built-in or configured macros.
 - SugarCube: A bunch of new additions to completions:
     - API methods and objects.

@@ -10,7 +10,10 @@ import {
 
 import { DiagnosticCodes } from "@tt3/shared";
 import { Index } from "../../../project-index";
-import { OSugarCubeSymbolKind } from "../../../passage-text-parsers/sugarcube/types";
+import {
+    OSugarCubeSymbolKind,
+    SugarCubeSymbol,
+} from "../../../passage-text-parsers/sugarcube/types";
 import { buildDocument } from "../../builders";
 
 import * as uut from "../../../passage-text-parsers/sugarcube";
@@ -462,7 +465,7 @@ describe("SugarCube Diagnostics", () => {
                     locations: [
                         Location.create("fake-uri", Range.create(1, 2, 3, 4)),
                     ],
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             const parser = uut.getSugarCubeParser(undefined);
@@ -492,7 +495,7 @@ describe("SugarCube Diagnostics", () => {
                     locations: [
                         Location.create("fake-uri", Range.create(1, 2, 3, 4)),
                     ],
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             index.setDisabledDiagnosticRanges("fake-uri", {
@@ -519,7 +522,7 @@ describe("SugarCube Diagnostics", () => {
                     locations: [
                         Location.create("fake-uri", Range.create(1, 2, 3, 4)),
                     ],
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             index.setDefinitions("other-uri", [
@@ -529,7 +532,7 @@ describe("SugarCube Diagnostics", () => {
                         "other-uri",
                         Range.create(5, 6, 7, 8),
                     ),
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             const parser = uut.getSugarCubeParser(undefined);
@@ -578,7 +581,7 @@ describe("SugarCube Diagnostics", () => {
                                 Range.create(0, 2, 0, 2 + used.length),
                             ),
                         ],
-                        kind: OSugarCubeSymbolKind.Widget,
+                        kind: OSugarCubeSymbolKind.StoryMacro,
                     },
                 ]);
                 for (const uri of new Set(defs.map(([, , uri]) => uri))) {
@@ -592,7 +595,7 @@ describe("SugarCube Diagnostics", () => {
                                     uri,
                                     Range.create(5 + i, 10, 5 + i, 10),
                                 ),
-                                kind: OSugarCubeSymbolKind.Widget,
+                                kind: OSugarCubeSymbolKind.StoryMacro,
                                 container,
                             })),
                     );
@@ -620,7 +623,7 @@ describe("SugarCube Diagnostics", () => {
                         "fake-uri",
                         Range.create(1, 2, 3, 4),
                     ),
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             const parser = uut.getSugarCubeParser(undefined);
@@ -630,7 +633,7 @@ describe("SugarCube Diagnostics", () => {
             expect(results).to.eql([
                 Diagnostic.create(
                     Range.create(1, 2, 3, 4),
-                    `Widgets can't have the same name as a built-in macro`,
+                    `Widgets and Macro.add macros can't have the same name as a built-in macro`,
                     DiagnosticSeverity.Error,
                     "no-widget-with-built-in-macro-name",
                     "Twine",
@@ -651,7 +654,7 @@ describe("SugarCube Diagnostics", () => {
                         "fake-uri",
                         Range.create(1, 2, 3, 4),
                     ),
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             index.setDisabledDiagnosticRanges("fake-uri", {
@@ -679,7 +682,7 @@ describe("SugarCube Diagnostics", () => {
                         "fake-uri",
                         Range.create(1, 2, 3, 4),
                     ),
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             index.setDefinitions("other-uri", [
@@ -689,7 +692,7 @@ describe("SugarCube Diagnostics", () => {
                         "other-uri",
                         Range.create(5, 6, 7, 8),
                     ),
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             const parser = uut.getSugarCubeParser(undefined);
@@ -699,7 +702,7 @@ describe("SugarCube Diagnostics", () => {
             expect(results).to.eql([
                 Diagnostic.create(
                     Range.create(1, 2, 3, 4),
-                    `Widgets can't be defined more than once`,
+                    `Widgets and Macro.add macros can't be defined more than once`,
                     DiagnosticSeverity.Error,
                     "no-multiple-widget-definitions",
                     "Twine",
@@ -716,6 +719,32 @@ describe("SugarCube Diagnostics", () => {
             ]);
         });
 
+        it("should not error on Macro.add child tags shared by two macros, even with a built-in child macro's name", () => {
+            const doc = buildDocument({
+                uri: "fake-uri",
+                content: "Placeholder",
+            });
+            const index = new Index();
+            for (const uri of ["fake-uri", "other-uri"]) {
+                index.setDefinitions(uri, [
+                    {
+                        contents: "case",
+                        location: Location.create(
+                            uri,
+                            Range.create(1, 2, 3, 4),
+                        ),
+                        kind: OSugarCubeSymbolKind.StoryMacro,
+                        childTag: true,
+                    } as SugarCubeSymbol,
+                ]);
+            }
+            const parser = uut.getSugarCubeParser(undefined);
+
+            const results = parser?.generateDiagnostics(doc, index);
+
+            expect(results).to.be.empty;
+        });
+
         it("should support disabling duplicate macro (widget) definition errors", () => {
             const doc = buildDocument({
                 uri: "fake-uri",
@@ -729,7 +758,7 @@ describe("SugarCube Diagnostics", () => {
                         "fake-uri",
                         Range.create(1, 2, 3, 4),
                     ),
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             index.setDefinitions("other-uri", [
@@ -739,7 +768,7 @@ describe("SugarCube Diagnostics", () => {
                         "other-uri",
                         Range.create(5, 6, 7, 8),
                     ),
-                    kind: OSugarCubeSymbolKind.Widget,
+                    kind: OSugarCubeSymbolKind.StoryMacro,
                 },
             ]);
             index.setDisabledDiagnosticRanges("fake-uri", {

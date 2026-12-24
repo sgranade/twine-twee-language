@@ -63,6 +63,11 @@ const typeofToSemantic: Record<string, TokenType> = {
  *   defines.
  * - `template-reference`: a SugarCube template name another `Template` method
  *   is passed.
+ * - `macro-definition`, `container-macro-definition`: a SugarCube story
+ *   macro name a `Macro.add` call defines, as a container if its definition
+ *   has `tags`.
+ * - `macro-child-tag-definition`: a child tag name in a `Macro.add`
+ *   definition's `tags`.
  * - `audio-track-definition`, `audio-group-definition`, `playlist-definition`:
  *   a SugarCube audio ID a `SimpleAudio` collection's `add` call defines.
  * - `audio-track-reference`, `audio-group-reference`: a SugarCube audio ID in
@@ -75,6 +80,9 @@ export type ScriptOccurrenceRole =
     | "unbound-name"
     | "template-definition"
     | "template-reference"
+    | "macro-definition"
+    | "container-macro-definition"
+    | "macro-child-tag-definition"
     | "audio-track-definition"
     | "audio-group-definition"
     | "playlist-definition"

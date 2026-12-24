@@ -1179,7 +1179,8 @@ describe(".js File Story Variable References", () => {
     describe("SugarCube templates, audio IDs, widgets and passages across files", () => {
         const js =
             'Template.add("yolo", "YOLO");\nTemplate.has("yolo");\n' +
-            'SimpleAudio.groups.add(":ui", "bgm");\nSimpleAudio.tracks.add("sfx", "s.mp3");\n';
+            'SimpleAudio.groups.add(":ui", "bgm");\nSimpleAudio.tracks.add("sfx", "s.mp3");\n' +
+            'Macro.add("shout", { tags: ["loud"], handler() {} });\n';
         const passageText =
             "Say ?yolo, then ?yolo again. " +
             '<<cacheaudio "bgm" "a.mp3">><<audio ":ui:not(bgm) bgm sfx" play>><<removeaudiogroup ":ui">>' +
@@ -1190,7 +1191,8 @@ describe(".js File Story Variable References", () => {
             '<<widget "twice">>b<</widget>>\n' +
             '<<widget "box" container>>_contents<</widget>>\n' +
             ":: Dup\nfirst\n:: Dup\nsecond\n" +
-            ':: Tidy [widget]\n<<widget "endtidy">>t<</widget>>';
+            ':: Tidy [widget]\n<<widget "endtidy">>t<</widget>>\n' +
+            ":: Shouty\n<<shout>>x<<loud>>y<<endshout>>";
         const options = { formatVersion: "2.37.3" };
         // Position just inside the first occurrence of some text
         const at = (doc: TextDocument, text: string) =>
@@ -1211,6 +1213,8 @@ describe(".js File Story Variable References", () => {
                 ],
             ],
             ["<box>>", "file:///story.tw: box@9:10"],
+            ["<shout>>", "file:///s.js: shout@4:11"],
+            ["<loud>>", "file:///s.js: loud@4:29"],
             ["/box>>", []],
             [
                 "[Dup]]",
@@ -1307,6 +1311,16 @@ describe(".js File Story Variable References", () => {
                 ).to.eql(expected);
             });
         }
+
+        it("should not report a Macro.add container's uses, child tags, or <<endname>> as unknown macros", async () => {
+            const { index, tw } = build(js, passageText, options);
+
+            const codes = (await generateDiagnostics(tw, index)).map(
+                (d) => d.code,
+            );
+
+            expect(codes).not.to.include("unknown-macro");
+        });
 
         it("should leave a widget's definition out of its references when asked", () => {
             const { index, tw } = build(js, passageText, options);

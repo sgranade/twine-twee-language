@@ -57,6 +57,7 @@ import {
     isAudioId,
     trimAudioId,
 } from "./sugarcube-audio";
+import { isMacroName } from "./sugarcube-story-macros";
 import { isTemplateName } from "./sugarcube-templates";
 
 type Sigil = "$" | "_";
@@ -425,6 +426,22 @@ function createRootTracer(
         return { use: settingMethods.get(call.method)!, key: call.key };
     };
 
+    // Valid names a literal or array of literals gives
+    const literalNames = (
+        node: acorn.AnyNode | null | undefined,
+        isValid: (name: string) => boolean,
+    ): StaticName[] =>
+        (node?.type === "ArrayExpression" ? node.elements : [node])
+            .map((e) =>
+                e && e.type !== "SpreadElement"
+                    ? staticKeyName(e, true)
+                    : undefined,
+            )
+            .filter(
+                (name): name is StaticName =>
+                    name !== undefined && isValid(name.name),
+            );
+
     // Template names a `Template` call names w/literals and how it uses
     // them.
     const templateCall = (
@@ -436,17 +453,53 @@ function createRootTracer(
             return undefined;
         const arg = node.arguments[0];
         // Only `add` takes an array of names
-        const elements =
-            arg?.type === "ArrayExpression" && use === "template-definition"
-                ? arg.elements
-                : [arg];
-        const names = elements
-            .map((e) => (e ? staticKeyName(e, true) : undefined))
-            .filter(
-                (name): name is StaticName =>
-                    name !== undefined && isTemplateName(name.name),
-            );
+        const names =
+            arg?.type === "ArrayExpression" && use !== "template-definition"
+                ? []
+                : literalNames(arg, isTemplateName);
         return { use, names };
+    };
+
+    // Story macro names a `Macro.add` call defines w/literals, and the
+    // child tags its definition's `tags` gives. A definition w/`tags` makes
+    // the macro a container, unless it's literally `undefined`, which
+    // SugarCube ignores.
+    const macroCall = (
+        node: acorn.CallExpression,
+    ): { role: ScriptOccurrenceRole; name: StaticName }[] | undefined => {
+        if (
+            node.callee.type !== "MemberExpression" ||
+            memberName(node.callee)?.name !== "add" ||
+            !isSugarCubeGlobal(node.callee.object, "Macro")
+        )
+            return undefined;
+        const [nameArg, definition] = node.arguments;
+        const tags =
+            definition?.type === "ObjectExpression"
+                ? definition.properties.find(
+                      (p): p is acorn.Property =>
+                          p.type === "Property" &&
+                          staticKeyName(p.key, p.computed)?.name === "tags",
+                  )?.value
+                : undefined;
+        const isContainer =
+            tags !== undefined &&
+            !(tags.type === "Identifier" && tags.name === "undefined");
+        return [
+            ...literalNames(nameArg, isMacroName).map((name) => ({
+                role: (isContainer
+                    ? "container-macro-definition"
+                    : "macro-definition") as ScriptOccurrenceRole,
+                name,
+            })),
+            ...(tags?.type === "ArrayExpression"
+                ? literalNames(tags, isMacroName)
+                : []
+            ).map((name) => ({
+                role: "macro-child-tag-definition" as ScriptOccurrenceRole,
+                name,
+            })),
+        ];
     };
 
     // Audio IDs a `SimpleAudio` call names w/a literal first argument: the
@@ -520,6 +573,7 @@ function createRootTracer(
         stateVarCall,
         templateCall,
         audioCall,
+        macroCall,
         staticKeyName,
         memberName,
         objectAssignCall,
@@ -1042,7 +1096,7 @@ export function createSugarCubeScriptExtractor({
             variables: [
                 ...stateRooted.variables,
                 ...scriptLocalNames,
-                ...findTemplateAndAudioNames(ast, tracer),
+                ...findApiCallNames(ast, tracer),
             ].sort((a, b) => a.at - b.at),
             properties: [
                 ...stateRooted.properties,
@@ -1058,16 +1112,17 @@ export function createSugarCubeScriptExtractor({
 }
 
 /**
- * Find the template names that `Template` calls give as literals and the
- * audio IDs that `SimpleAudio` calls do.
+ * Find the template names that `Template` calls give as literals, the audio
+ * IDs that `SimpleAudio` calls do, and the story macro names that `Macro.add`
+ * calls do.
  *
  * @param ast Parsed code.
  * @param tracer Root helpers for the code.
- * @returns Occurrences of the names, w/a template or audio role.
+ * @returns Occurrences of the names, w/a template, audio or macro role.
  */
-function findTemplateAndAudioNames(
+function findApiCallNames(
     ast: acorn.Node,
-    { templateCall, audioCall }: RootTracer,
+    { templateCall, audioCall, macroCall }: RootTracer,
 ): ScriptVariableOccurrence[] {
     const names: ScriptVariableOccurrence[] = [];
     acornWalk.full(ast, (rawNode) => {
@@ -1076,7 +1131,10 @@ function findTemplateAndAudioNames(
         const template = templateCall(node);
         if (template)
             names.push(...roleOccurrences(template.names, template.use));
-        for (const { role, name } of audioCall(node) ?? [])
+        for (const { role, name } of [
+            ...(audioCall(node) ?? []),
+            ...(macroCall(node) ?? []),
+        ])
             names.push(...roleOccurrences([name], role));
     });
     return names;

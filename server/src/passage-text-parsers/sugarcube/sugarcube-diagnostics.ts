@@ -19,7 +19,7 @@ import {
     storyDataObjects,
 } from "./sugarcube-api";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
-import { isWidgetEndTag } from "./sugarcube-widgets";
+import { isChildTag, isStoryMacroEndTag } from "./sugarcube-story-macros";
 import { OSugarCubeSymbolKind } from "./types";
 
 /**
@@ -37,65 +37,69 @@ function generateMacroDiagnostics(
     const diagnostics: Diagnostic[] = [];
     const macros = allMacros();
     const builtInMacros = allBuiltInMacros();
-    const allWidgetDefs = getSugarCubeDefinitions(
-        OSugarCubeSymbolKind.Widget,
+    const storyMacroDefs = getSugarCubeDefinitions(
+        OSugarCubeSymbolKind.StoryMacro,
         index,
     );
-    const widgetNames = allWidgetDefs.map((d) => d.contents);
+    const storyMacroNames = storyMacroDefs.map((d) => d.contents);
+    // Macros can share child tags, and SugarCube allows the names of built-in
+    // child macros as child tags, so only macros are checked for duplicates
+    // and built-in names
+    const macroDefs = storyMacroDefs.filter((d) => !isChildTag(d));
+    const macroNames = macroDefs.map((d) => d.contents);
 
-    // Check for bad widget definitions
-    const localWidgetDefs = index.getDefinitions(
-        document.uri,
-        OSugarCubeSymbolKind.Widget,
-    );
-    if (localWidgetDefs?.length) {
-        for (const widgetDef of localWidgetDefs) {
+    // Check for bad story macro definitions
+    const localMacroDefs = index
+        .getDefinitions(document.uri, OSugarCubeSymbolKind.StoryMacro)
+        ?.filter((d) => !isChildTag(d));
+    if (localMacroDefs?.length) {
+        for (const macroDef of localMacroDefs) {
             // See if we're undefined and don't have the same name as a built-in macro
             if (
-                builtInMacros[widgetDef.contents] !== undefined &&
+                builtInMacros[macroDef.contents] !== undefined &&
                 !index.diagnosticIsDisabled(
                     document.uri,
                     DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName,
-                    widgetDef.location.range,
+                    macroDef.location.range,
                 )
             ) {
                 diagnostics.push(
                     createDiagnosticFromRange(
                         DiagnosticCodes.SugarCubeNoWidgetWithBuiltInMacroName,
-                        widgetDef.location.range,
+                        macroDef.location.range,
                     ),
                 );
             } else {
                 // See if we got defined twice
-                const ndx1 = widgetNames.indexOf(widgetDef.contents);
-                const ndx2 = widgetNames.lastIndexOf(widgetDef.contents);
+                const ndx1 = macroNames.indexOf(macroDef.contents);
+                const ndx2 = macroNames.lastIndexOf(macroDef.contents);
                 if (
                     ndx1 !== ndx2 &&
                     !index.diagnosticIsDisabled(
                         document.uri,
                         DiagnosticCodes.SugarCubeNoMultipleWidgetDefinitions,
-                        widgetDef.location.range,
+                        macroDef.location.range,
                     )
                 ) {
                     const diagnostic = createDiagnosticFromRange(
                         DiagnosticCodes.SugarCubeNoMultipleWidgetDefinitions,
-                        widgetDef.location.range,
+                        macroDef.location.range,
                     );
                     // Find the other location where it's been defined
-                    let loc = allWidgetDefs[ndx1].location;
+                    let loc = macroDefs[ndx1].location;
                     if (
-                        loc.uri === widgetDef.location.uri &&
+                        loc.uri === macroDef.location.uri &&
                         loc.range.start.line ===
-                            widgetDef.location.range.start.line &&
+                            macroDef.location.range.start.line &&
                         loc.range.start.character ===
-                            widgetDef.location.range.start.character
+                            macroDef.location.range.start.character
                     ) {
-                        loc = allWidgetDefs[ndx2].location;
+                        loc = macroDefs[ndx2].location;
                     }
                     diagnostic.relatedInformation = [
                         DiagnosticRelatedInformation.create(
                             loc,
-                            `Other definition of "${widgetDef.contents}"`,
+                            `Other definition of "${macroDef.contents}"`,
                         ),
                     ];
                     diagnostics.push(diagnostic);
@@ -104,15 +108,15 @@ function generateMacroDiagnostics(
         }
     }
 
-    // Unknown macros are widget uses w/no widget definition
+    // Unknown macros are story macro uses with no story macro definition
     for (const macroRef of index.getReferences(
         document.uri,
-        OSugarCubeSymbolKind.Widget,
+        OSugarCubeSymbolKind.StoryMacro,
     ) ?? []) {
         if (
             macros[macroRef.contents] === undefined &&
-            widgetNames.indexOf(macroRef.contents) === -1 &&
-            !isWidgetEndTag(macroRef.contents, index)
+            storyMacroNames.indexOf(macroRef.contents) === -1 &&
+            !isStoryMacroEndTag(macroRef.contents, index)
         ) {
             diagnostics.push(
                 ...referencesToDiagnostics(
