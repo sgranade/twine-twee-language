@@ -120,4 +120,7 @@ export class MockCallbacks implements ParserCallbacks {
             this.disabledDiagnosticRanges[code] = [];
         this.disabledDiagnosticRanges[code].push(range);
     }
+    onPassageException(error: unknown): void {
+        throw error;
+    }
 }

@@ -5,6 +5,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes } from "@tt3/shared";
 import { EmbeddedDocument } from "../embedded-languages";
+import { ExceptionReporter } from "../exceptions";
 import { updateProjectIndex } from "../indexer";
 import { ParseLevel } from "../parser-types";
 import { Index, TwineSymbolKind } from "../project-index";
@@ -38,6 +39,49 @@ describe("Validator", () => {
 
             expect(result).to.eql(errors);
         });
+    });
+
+    describe("Exceptions", () => {
+        const uri = "file:///a.tw";
+        const validators = {
+            generateDiagnostics: (
+                index: Index,
+                reportException?: ExceptionReporter,
+            ) =>
+                uut.generateDiagnostics(
+                    TextDocument.create(uri, "twee3", 1, ""),
+                    index,
+                    reportException,
+                ),
+            generateScriptFileDiagnostics: async (
+                index: Index,
+                reportException?: ExceptionReporter,
+            ) => uut.generateScriptFileDiagnostics(uri, index, reportException),
+        };
+
+        for (const [name, validate] of Object.entries(validators)) {
+            it(`should return just the parse errors if ${name} fails`, async () => {
+                const parseErrors = [
+                    Diagnostic.create(Range.create(1, 1, 2, 2), "Parse error"),
+                ];
+                const error = new Error("boom");
+                const index = new Index();
+                index.setParseErrors(uri, parseErrors);
+                index.getStoryData = () => {
+                    throw error;
+                };
+                const reported: unknown[] = [];
+
+                const result = await validate(index, (...args) =>
+                    reported.push(args),
+                );
+
+                expect(result).to.eql(parseErrors);
+                expect(reported).to.eql([
+                    [error, { activity: "validating", uri }],
+                ]);
+            });
+        }
     });
 
     describe("Embedded Documents", () => {

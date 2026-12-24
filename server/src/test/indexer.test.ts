@@ -15,7 +15,8 @@ import { ParsingState } from "../passage-text-parsers/types";
 import { conditionalReferenceQualifier } from "../passage-text-parsers/chapbook/chapbook-references";
 import { OChapbookSymbolKind } from "../passage-text-parsers/chapbook/types";
 import { OSugarCubeSymbolKind } from "../passage-text-parsers/sugarcube/types";
-import { Index } from "../project-index";
+import { getStoryFormatParser } from "../passage-text-parsers";
+import { Index, TwineSymbolKind } from "../project-index";
 import { buildDocument, buildPassage } from "./builders";
 import * as uut from "../indexer";
 
@@ -519,6 +520,154 @@ describe("Indexer", () => {
             const result = index.getParseErrors("test-uri");
 
             expect(result.length).to.equal(0);
+        });
+    });
+
+    describe("Parsing Exceptions", () => {
+        const uri = "file:///a.tw";
+
+        /**
+         * Index a file with a parser that makes each passage's text a
+         * reference, then throws if the text has "BOOM" in it.
+         */
+        function indexFile(content: string, index: Index) {
+            const exceptions: { error: unknown; passageName?: string }[] = [];
+            uut.updateProjectIndex(
+                buildDocument({ uri, content }),
+                ParseLevel.Full,
+                index,
+                () => ({
+                    ...getStoryFormatParser({
+                        format: "SugarCube",
+                        formatVersion: "2.37.3",
+                    })!,
+                    parsePassageText: (text, _textIndex, state) => {
+                        state.callbacks.onSymbolReference({
+                            contents: text.trim(),
+                            location: Location.create(
+                                uri,
+                                Range.create(0, 0, 0, 1),
+                            ),
+                            kind: TwineSymbolKind.Passage,
+                        });
+                        if (text.includes("BOOM")) throw new Error("boom");
+                    },
+                }),
+                (error, { passageName }) =>
+                    exceptions.push({ error, passageName }),
+            );
+            return exceptions;
+        }
+        const passageNames = (index: Index) =>
+            index.getPassages(uri)?.map((p) => p.name.contents);
+        const references = (index: Index) =>
+            index
+                .getReferences(uri, TwineSymbolKind.Passage)
+                ?.map((r) => r.contents);
+
+        it("should index a passage that fails to parse and the ones around it", () => {
+            const index = new Index();
+
+            const exceptions = indexFile(
+                ":: One\nfirst\n\n:: Two [tag]\nBOOM\n\n:: Three\nthird\n",
+                index,
+            );
+
+            expect(passageNames(index)).to.eql(["One", "Two", "Three"]);
+            expect(references(index)).to.eql(["first", "BOOM", "third"]);
+            expect(index.getPassages(uri)?.[1].scope).to.eql(
+                Range.create(3, 0, 5, 0),
+            );
+            expect(index.getFoldingRanges(uri)).to.have.length(3);
+            expect(exceptions).to.have.length(1);
+            expect(exceptions[0].passageName).to.equal("Two");
+            expect(exceptions[0].error).to.be.an("error");
+        });
+
+        it("should replace a file's old index data when a passage fails to parse, and recover once it's fixed", () => {
+            const index = new Index();
+            indexFile(":: Old\nold\n", index);
+
+            indexFile(":: New\nBOOM\n", index);
+            const broken = [passageNames(index), references(index)];
+            const exceptions = indexFile(":: New\nfixed\n", index);
+
+            expect(broken).to.eql([["New"], ["BOOM"]]);
+            expect(passageNames(index)).to.eql(["New"]);
+            expect(references(index)).to.eql(["fixed"]);
+            expect(exceptions).to.be.empty;
+        });
+
+        it("should keep what it parsed before an exception outside a passage's contents", () => {
+            const index = new Index();
+            indexFile(":: Old\nold\n", index);
+            const error = new Error("boom");
+            const reported: unknown[] = [];
+
+            uut.updateProjectIndex(
+                buildDocument({
+                    uri,
+                    content: ':: StoryData\n{ "ifid": "x" }\n\n:: New\n',
+                }),
+                ParseLevel.Full,
+                index,
+                () => {
+                    throw error;
+                },
+                (...args) => reported.push(args),
+            );
+
+            expect(reported).to.eql([[error, { activity: "parsing", uri }]]);
+            expect(index.getEmbeddedDocuments(uri)).to.have.length(1);
+            expect(index.getStoryData()?.ifid).to.equal("x");
+            expect(passageNames(index)).to.be.empty;
+            expect(references(index) ?? []).to.be.empty;
+        });
+
+        it("should keep a .js file's role and what it parsed before an exception", () => {
+            const index = new Index();
+            const error = new Error("boom");
+            const reported: unknown[] = [];
+
+            uut.updateScriptFileIndex(
+                buildDocument({ uri: "file:///s.js", content: "x" }),
+                "story-script",
+                ParseLevel.Full,
+                index,
+                () => ({
+                    ...getStoryFormatParser({
+                        format: "SugarCube",
+                        formatVersion: "2.37.3",
+                    })!,
+                    parsePassageText: (_text, _textIndex, state) => {
+                        state.callbacks.onSymbolDefinition({
+                            contents: "found",
+                            location: Location.create(
+                                "file:///s.js",
+                                Range.create(0, 0, 0, 1),
+                            ),
+                            kind: OSugarCubeSymbolKind.StoryMacro,
+                        });
+                        throw error;
+                    },
+                }),
+                (...args) => reported.push(args),
+            );
+
+            expect(reported).to.eql([
+                [error, { activity: "parsing", uri: "file:///s.js" }],
+            ]);
+            expect(index.getScriptFileRole("file:///s.js")).to.equal(
+                "story-script",
+            );
+            expect(
+                index
+                    .getDefinitions(
+                        "file:///s.js",
+                        OSugarCubeSymbolKind.StoryMacro,
+                    )
+                    ?.map((d) => d.contents),
+            ).to.eql(["found"]);
         });
     });
 

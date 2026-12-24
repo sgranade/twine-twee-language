@@ -38,4 +38,5 @@ export interface ParserCallbacks {
     onDecorationRange(range: DecorationRange): void;
     onParseError(error: Diagnostic): void;
     onDisabledDiagnosticRange(code: DiagnosticCode, range: Range): void;
+    onPassageException(error: unknown, passage: Passage): void;
 }

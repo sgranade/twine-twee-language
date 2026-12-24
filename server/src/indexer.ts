@@ -9,6 +9,7 @@ import {
 } from "@tt3/shared";
 import { createDiagnosticFromRange } from "./diagnostics";
 import { EmbeddedDocument } from "./embedded-languages";
+import { ExceptionReporter, rethrowException } from "./exceptions";
 import { parse, parseScriptFile } from "./parser";
 import { ParseLevel, ParserCallbacks } from "./parser-types";
 import { getStoryFormatParser } from "./passage-text-parsers";
@@ -87,12 +88,14 @@ function collateReferences(symbols: ProjSymbol[]): References[] {
  * @param parseLevel Level of parsing to do.
  * @param index Project index to update.
  * @param getParser: Function that gets a story-format-specific parser.
+ * @param reportException Reporter that's told about exceptions thrown while parsing. What was parsed is still indexed. By default, exceptions are rethrown.
  */
 export function updateProjectIndex(
     textDocument: TextDocument,
     parseLevel: ParseLevel,
     index: ProjectIndex,
     getParser: typeof getStoryFormatParser = getStoryFormatParser,
+    reportException: ExceptionReporter = rethrowException,
 ): void {
     const indexingState = new IndexingState(textDocument);
     const uri = textDocument.uri;
@@ -156,15 +159,26 @@ export function updateProjectIndex(
             disabledRanges.push(range);
             indexingState.disabledDiagnosticsRanges[code] = disabledRanges;
         },
+        onPassageException: function (error: unknown, passage: Passage): void {
+            reportException(error, {
+                activity: "parsing",
+                uri,
+                passageName: passage.name.contents,
+            });
+        },
     };
 
-    parse(
-        textDocument,
-        callbacks,
-        parseLevel,
-        index.getStoryData()?.storyFormat,
-        getParser,
-    );
+    try {
+        parse(
+            textDocument,
+            callbacks,
+            parseLevel,
+            index.getStoryData()?.storyFormat,
+            getParser,
+        );
+    } catch (error) {
+        reportException(error, { activity: "parsing", uri });
+    }
 
     const references = collateReferences(indexingState.references);
 
@@ -196,6 +210,7 @@ const noopCallbacks: ParserCallbacks = {
     onDecorationRange: noop,
     onParseError: noop,
     onDisabledDiagnosticRange: noop,
+    onPassageException: noop,
 };
 
 /**
@@ -206,6 +221,7 @@ const noopCallbacks: ParserCallbacks = {
  * @param parseLevel Level of parsing to do.
  * @param index Project index to update.
  * @param getParser Function that gets a story-format-specific parser.
+ * @param reportException Reporter that's told about exceptions thrown while parsing. What was parsed is still indexed. By default, exceptions are rethrown.
  */
 export function updateScriptFileIndex(
     textDocument: TextDocument,
@@ -213,6 +229,7 @@ export function updateScriptFileIndex(
     parseLevel: ParseLevel,
     index: ProjectIndex,
     getParser: typeof getStoryFormatParser = getStoryFormatParser,
+    reportException: ExceptionReporter = rethrowException,
 ): void {
     const uri = textDocument.uri;
     index.removeDocument(uri);
@@ -221,22 +238,26 @@ export function updateScriptFileIndex(
     const definitions: ProjSymbol[] = [];
     const symbols: ProjSymbol[] = [];
     const parseErrors: Diagnostic[] = [];
-    parseScriptFile(
-        textDocument,
-        // We only capture symbol definitions and references
-        {
-            ...noopCallbacks,
-            onSymbolDefinition: (symbol) => definitions.push(symbol),
-            onSymbolReference: (symbol) => symbols.push(symbol),
-            onParseError: (error) => {
-                if (error.code !== DiagnosticCodes.IncorrectJavaScript)
-                    parseErrors.push(error);
+    try {
+        parseScriptFile(
+            textDocument,
+            // We only capture symbol definitions and references
+            {
+                ...noopCallbacks,
+                onSymbolDefinition: (symbol) => definitions.push(symbol),
+                onSymbolReference: (symbol) => symbols.push(symbol),
+                onParseError: (error) => {
+                    if (error.code !== DiagnosticCodes.IncorrectJavaScript)
+                        parseErrors.push(error);
+                },
             },
-        },
-        parseLevel,
-        index.getStoryData()?.storyFormat,
-        getParser,
-    );
+            parseLevel,
+            index.getStoryData()?.storyFormat,
+            getParser,
+        );
+    } catch (error) {
+        reportException(error, { activity: "parsing", uri });
+    }
 
     index.setDefinitions(uri, definitions);
     index.setReferences(uri, collateReferences(symbols));

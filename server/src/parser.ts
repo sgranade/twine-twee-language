@@ -906,7 +906,17 @@ function findAndParsePassageContents(
 
     // Even if we're not to parse passage text, we call this function
     // since there are elements that we need to parse (like StoryTitle) regardless
-    parsePassageText(passage, passageText, passageContentsStartIndex, state);
+    try {
+        parsePassageText(
+            passage,
+            passageText,
+            passageContentsStartIndex,
+            state,
+        );
+    } catch (error) {
+        // Keep a parser bug from affecting the file's other passages
+        state.callbacks.onPassageException(error, passage);
+    }
 
     // Unset the currently-being-parsed passage and disabled diagnostics
     state.currentPassage = undefined;

@@ -3,6 +3,7 @@ import { expect } from "chai";
 import { Diagnostic } from "vscode-languageserver";
 
 import { DiagnosticCodes } from "@tt3/shared";
+import { rethrowException } from "../exceptions";
 import { updateProjectIndex } from "../indexer";
 import { ParseLevel } from "../parser-types";
 import { Index } from "../project-index";
@@ -57,6 +58,7 @@ function harness(format = "Chapbook", formatVersion = "2.0.0") {
         index: h.index,
         sendDiagnostics: (uri, diagnostics) =>
             h.published.push({ uri, diagnostics }),
+        reportException: rethrowException,
     });
     return h;
 }

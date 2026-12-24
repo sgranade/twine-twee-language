@@ -2,7 +2,12 @@ import "mocha";
 import { expect } from "chai";
 import * as sinon from "sinon";
 
+import { DiagnosticCodes } from "@tt3/shared";
+import { updateProjectIndex } from "../indexer";
+import { getStoryFormatParser } from "../passage-text-parsers";
+import { StoryFormatParser } from "../passage-text-parsers/types";
 import { Index } from "../project-index";
+import { generateDiagnostics } from "../validator";
 
 import { buildDocument } from "./builders";
 import * as uut from "../indexing-queue";
@@ -73,6 +78,94 @@ describe("Indexing Queue", () => {
             "validate:file:///b.tw",
             "complete",
         ]);
+    });
+
+    it("should say it couldn't find files only if finding them fails", async () => {
+        const fail = async () => {
+            throw new Error("boom");
+        };
+        const finding = build({ findProjectFiles: fail });
+        const reading = build({ readDocument: fail });
+
+        for (const { queue } of [finding, reading]) {
+            queue.indexWorkspace();
+            await queue.run();
+        }
+
+        expect(finding.calls).to.eql([
+            "started",
+            "error:Client couldn't find Twee files: Error: boom",
+            "complete",
+        ]);
+        expect(reading.calls).to.have.length(3);
+        expect(reading.calls[1]).to.match(
+            /^error:Workspace indexing stopped early: Error: boom\n\s+at /,
+        );
+        expect(reading.calls[2]).to.equal("complete");
+    });
+
+    it("should index and validate every other file if one fails to parse", async () => {
+        const reported: string[] = [];
+        const contents: Record<string, string> = {
+            "file:///a.tw": ":: A\nBOOM\n",
+            "file:///b.tw": ":: B\n[[A]] [[Missing]]\n",
+        };
+        const getParser = () => ({
+            ...getStoryFormatParser({
+                format: "SugarCube",
+                formatVersion: "2.37.3",
+            })!,
+            parsePassageText: (
+                ...[text, textIndex, state]: Parameters<
+                    StoryFormatParser["parsePassageText"]
+                >
+            ) => {
+                if (text.includes("BOOM")) throw new Error("boom");
+                getStoryFormatParser(state.storyFormat)!.parsePassageText(
+                    text,
+                    textIndex,
+                    state,
+                );
+            },
+        });
+        const validated: Record<string, unknown[]> = {};
+        const { queue, calls, index } = build({
+            readDocument: async (uri) =>
+                buildDocument({ uri, content: contents[uri] }),
+            parseDocument: async (doc, level) =>
+                updateProjectIndex(
+                    doc,
+                    level,
+                    index,
+                    getParser,
+                    (_error, { uri, passageName }) =>
+                        reported.push(`${passageName} in ${uri}`),
+                ),
+            validateDocument: async (doc) => {
+                validated[doc.uri] = (
+                    await generateDiagnostics(doc, index)
+                ).map((d) => d.code);
+            },
+        });
+        index.setStoryData(
+            {
+                ifid: "x",
+                storyFormat: { format: "SugarCube", formatVersion: "2.37.3" },
+            },
+            "file:///data.tw",
+        );
+
+        queue.indexWorkspace();
+        await queue.run();
+
+        expect(reported).to.eql(["A in file:///a.tw"]);
+        expect(validated).to.eql({
+            "file:///a.tw": [],
+            // The link to the passage that failed to parse is fine
+            "file:///b.tw": [DiagnosticCodes.MissingPassage],
+        });
+        expect(calls.filter((c) => c.startsWith("error"))).to.be.empty;
+        expect(calls.at(-1)).to.equal("complete");
     });
 
     it("should index script files after every Twee file and never validate them", async () => {

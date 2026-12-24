@@ -44,6 +44,7 @@ import { getCodeActionsAt } from "./code-actions";
 import { generateCompletions } from "./completions";
 import { getDefinitionAt } from "./definition";
 import { createDiagnosticFromRange } from "./diagnostics";
+import { describeException, ExceptionReporter } from "./exceptions";
 import { generateHover } from "./hover";
 import { updateProjectIndex, updateScriptFileIndex } from "./indexer";
 import { IndexingQueue } from "./indexing-queue";
@@ -86,6 +87,11 @@ let hasPrepareProviderCapability = false;
 let hasDocumentChangesCapability = false;
 let scriptRegistrar: ScriptFeatureRegistrar | undefined;
 
+// Log exceptions from parsing and validating a file so they don't affect other
+// files or take down the server
+const reportException: ExceptionReporter = (error, context) =>
+    connection.console.error(describeException(error, context));
+
 const storyFormatAnnouncer = new StoryFormatAnnouncer({
     getStoryFormat: () => projectIndex.getStoryData()?.storyFormat,
     announce: (format) => onStoryFormatChange(format),
@@ -96,6 +102,7 @@ const scriptDiagnostics = new ScriptDiagnosticsPublisher({
     index: projectIndex,
     sendDiagnostics: (uri, diagnostics) =>
         void connection.sendDiagnostics({ uri, diagnostics }),
+    reportException,
 });
 const indexScriptFile = (doc: TextDocument, role: ScriptFileRole) =>
     scriptDiagnostics.indexScriptFile(doc, role);
@@ -108,11 +115,24 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     findProjectFiles: () => fileTracker.fetchScannableFileSets(),
     findFiles: (glob) => connection.sendRequest(FindFilesRequest, glob),
     indexStoryData: (doc) =>
-        updateProjectIndex(doc, ParseLevel.StoryData, projectIndex),
+        updateProjectIndex(
+            doc,
+            ParseLevel.StoryData,
+            projectIndex,
+            undefined,
+            reportException,
+        ),
     // Don't publish diagnostics until indexing is complete, since they'd miss
     // clashes with files that aren't indexed yet
     indexScriptFile: (doc, role) =>
-        updateScriptFileIndex(doc, role, ParseLevel.Full, projectIndex),
+        updateScriptFileIndex(
+            doc,
+            role,
+            ParseLevel.Full,
+            projectIndex,
+            undefined,
+            reportException,
+        ),
     parseDocument: (doc, level, reindex) =>
         parseTextDocument(doc, level, reindex),
     validateDocument: (doc) => validateTextDocument(doc),
@@ -492,7 +512,13 @@ async function parseTextDocument(
     const storyTitle = projectIndex.getStoryTitle();
     const storyFormat = projectIndex.getStoryData()?.storyFormat;
 
-    updateProjectIndex(document, parseLevel, projectIndex);
+    updateProjectIndex(
+        document,
+        parseLevel,
+        projectIndex,
+        undefined,
+        reportException,
+    );
 
     const newStoryTitle = projectIndex.getStoryTitle();
     const newStoryFormat = projectIndex.getStoryData()?.storyFormat;
@@ -649,7 +675,11 @@ async function refreshDiagnostics() {
  * @param textDocument Document to validate.
  */
 async function validateTextDocument(textDocument: TextDocument) {
-    const diagnostics = await generateDiagnostics(textDocument, projectIndex);
+    const diagnostics = await generateDiagnostics(
+        textDocument,
+        projectIndex,
+        reportException,
+    );
 
     connection.sendDiagnostics({ uri: textDocument.uri, diagnostics });
 }

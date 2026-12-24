@@ -1,6 +1,7 @@
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { ProjectFiles, StoryFormat, storyFormatsDiffer } from "@tt3/shared";
+import { stackOf } from "./exceptions";
 import { ParseLevel } from "./parser-types";
 import {
     Index,
@@ -153,95 +154,116 @@ export class IndexingQueue {
         }
 
         try {
-            const projectFiles = await deps.findProjectFiles();
-            deps.fileSetsResolved(projectFiles); // Let folks know we're done
-            const tweeFileUris = new Set(projectFiles.tweeFiles);
-            const scriptRoles = projectFilesToScriptFileRoles(projectFiles);
-
-            // We'll loop through the Twee files in stages: first to find a StoryData value,
-            // and then to validate.
-
-            // Right now we don't cache the file fetch results so as not to have to
-            // potentially hold every file in a project in memory.
-            const oldStoryFormat = deps.index.getStoryData()?.storyFormat;
-            for (const uri of tweeFileUris) {
-                const doc = await deps.readDocument(uri);
-                if (doc !== undefined) {
-                    deps.indexStoryData(doc);
-                    // If we get a story format that's different than the old one,
-                    // we can stop looking
-                    const newStoryFormat =
-                        deps.index.getStoryData()?.storyFormat;
-                    if (storyFormatsDiffer(newStoryFormat, oldStoryFormat)) {
-                        break;
-                    }
-                }
-            }
-            const newStoryFormat = deps.index.getStoryData()?.storyFormat;
-            if (
-                newStoryFormat !== undefined &&
-                storyFormatsDiffer(newStoryFormat, oldStoryFormat)
-            ) {
-                deps.onStoryFormatChange(newStoryFormat);
-
-                // The story format change may set up other processing
-                // we need before we do a full indexing.
-                if (this.sugarcubeMacroIndexRequested) {
-                    await this.indexT3LTMacroFiles();
-                }
-            }
-
-            for (const uri of tweeFileUris) {
-                const doc = await deps.readDocument(uri);
-                if (doc !== undefined) {
-                    await deps.parseDocument(
-                        doc,
-                        ParseLevel.Full,
-                        false, // Don't re-index on story format change b/c we're in the middle of re-indexing
-                    );
-                }
-            }
-
-            // Index script files (which aren't validated) after parsing twee files
-            for (const [uri, role] of scriptRoles) {
-                const doc = await deps.readDocument(uri);
-                if (doc !== undefined) {
-                    deps.indexScriptFile(doc, role);
-                }
-            }
-
-            // Now validate Twee files
-            for (const uri of tweeFileUris) {
-                const doc = await deps.readDocument(uri);
-                if (doc !== undefined) {
-                    await deps.validateDocument(doc);
-                }
-            }
-
-            // Re-process any open documents that we didn't handle above.
-            // This could happen if the open document doesn't have an expected extension
-            // (like a `.txt` file that the user has selected as being a Twine file).
-            const unprocessedOpenDocuments = deps
-                .getAllOpenDocuments()
-                .filter(
-                    (d) => !tweeFileUris.has(d.uri) && !scriptRoles.has(d.uri),
-                );
-            for (const doc of unprocessedOpenDocuments) {
-                await deps.parseDocument(
-                    doc,
-                    ParseLevel.Full,
-                    false, // Don't re-index on story format change
-                );
-            }
-            for (const doc of unprocessedOpenDocuments) {
-                await deps.validateDocument(doc);
+            const projectFiles = await this.resolveFileSets();
+            if (projectFiles !== undefined) {
+                await this.indexFileSets(projectFiles);
             }
         } catch (err) {
-            deps.logError(`Client couldn't find Twee files: ${err}`);
+            deps.logError(`Workspace indexing stopped early: ${stackOf(err)}`);
         }
 
         deps.indexingComplete();
         this.workspaceIndexRequested = false;
+    }
+
+    /**
+     * Ask the client for the resolved file sets.
+     *
+     * @returns The file sets, or undefined if the client couldn't find them.
+     */
+    private async resolveFileSets(): Promise<ProjectFiles | undefined> {
+        try {
+            return await this.deps.findProjectFiles();
+        } catch (err) {
+            this.deps.logError(`Client couldn't find Twee files: ${err}`);
+            return undefined;
+        }
+    }
+
+    /**
+     * Index and validate the resolved file sets.
+     */
+    private async indexFileSets(projectFiles: ProjectFiles): Promise<void> {
+        const { deps } = this;
+        deps.fileSetsResolved(projectFiles); // Let folks know we're done
+        const tweeFileUris = new Set(projectFiles.tweeFiles);
+        const scriptRoles = projectFilesToScriptFileRoles(projectFiles);
+
+        // We'll loop through the Twee files in stages: first to find a StoryData value,
+        // and then to validate.
+
+        // Right now we don't cache the file fetch results so as not to have to
+        // potentially hold every file in a project in memory.
+        const oldStoryFormat = deps.index.getStoryData()?.storyFormat;
+        for (const uri of tweeFileUris) {
+            const doc = await deps.readDocument(uri);
+            if (doc !== undefined) {
+                deps.indexStoryData(doc);
+                // If we get a story format that's different than the old one,
+                // we can stop looking
+                const newStoryFormat = deps.index.getStoryData()?.storyFormat;
+                if (storyFormatsDiffer(newStoryFormat, oldStoryFormat)) {
+                    break;
+                }
+            }
+        }
+        const newStoryFormat = deps.index.getStoryData()?.storyFormat;
+        if (
+            newStoryFormat !== undefined &&
+            storyFormatsDiffer(newStoryFormat, oldStoryFormat)
+        ) {
+            deps.onStoryFormatChange(newStoryFormat);
+
+            // The story format change may set up other processing
+            // we need before we do a full indexing.
+            if (this.sugarcubeMacroIndexRequested) {
+                await this.indexT3LTMacroFiles();
+            }
+        }
+
+        for (const uri of tweeFileUris) {
+            const doc = await deps.readDocument(uri);
+            if (doc !== undefined) {
+                await deps.parseDocument(
+                    doc,
+                    ParseLevel.Full,
+                    false, // Don't re-index on story format change b/c we're in the middle of re-indexing
+                );
+            }
+        }
+
+        // Index script files (which aren't validated) after parsing twee files
+        for (const [uri, role] of scriptRoles) {
+            const doc = await deps.readDocument(uri);
+            if (doc !== undefined) {
+                deps.indexScriptFile(doc, role);
+            }
+        }
+
+        // Now validate Twee files
+        for (const uri of tweeFileUris) {
+            const doc = await deps.readDocument(uri);
+            if (doc !== undefined) {
+                await deps.validateDocument(doc);
+            }
+        }
+
+        // Re-process any open documents that we didn't handle above.
+        // This could happen if the open document doesn't have an expected extension
+        // (like a `.txt` file that the user has selected as being a Twine file).
+        const unprocessedOpenDocuments = deps
+            .getAllOpenDocuments()
+            .filter((d) => !tweeFileUris.has(d.uri) && !scriptRoles.has(d.uri));
+        for (const doc of unprocessedOpenDocuments) {
+            await deps.parseDocument(
+                doc,
+                ParseLevel.Full,
+                false, // Don't re-index on story format change
+            );
+        }
+        for (const doc of unprocessedOpenDocuments) {
+            await deps.validateDocument(doc);
+        }
     }
 
     /**
