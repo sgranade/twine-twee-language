@@ -21,6 +21,7 @@ import {
     scriptLocalKinds,
     SugarCubeParsingState,
     SugarCubeSymbol,
+    SugarCubeSymbolKind,
     WidgetArgsReference,
 } from "./types";
 
@@ -28,19 +29,38 @@ function isInScriptMacro(sugarcubeState: SugarCubeParsingState): boolean {
     return sugarcubeState.unclosedMacros.some((p) => p.name === "script");
 }
 
+/**
+ * Get the symbol kind for a use of a macro.
+ *
+ * @param name Name of the macro.
+ * @param sugarcubeState SugarCube-specific parsing state.
+ */
+export function macroUseKind(
+    name: string,
+    sugarcubeState: SugarCubeParsingState,
+): SugarCubeSymbolKind {
+    return sugarcubeState.isBuiltInMacro(name)
+        ? OSugarCubeSymbolKind.KnownMacro
+        : OSugarCubeSymbolKind.StoryMacro;
+}
+
 // Symbol kinds for script-code names that aren't story variables
 const roleKinds: Partial<Record<ScriptOccurrenceRole, number>> =
     scriptLocalKinds;
 
-// The symbol each template, audio, or story macro script occurrence role
-// stands for, whether the occurrence defines it, and any flags its symbol has
+// The symbol each template, audio or story macro script occurrence role
+// stands for (which can depend on the name), whether the occurrence defines
+// it, and any flags its symbol has
 const roleSymbols: Partial<
     Record<
         ScriptOccurrenceRole,
         {
-            kind: number;
+            kind: number | typeof macroUseKind;
             defines: boolean;
-            flags?: Pick<SugarCubeSymbol, "container" | "childTag">;
+            flags?: Pick<
+                SugarCubeSymbol,
+                "container" | "childTag" | "isAliasTarget"
+            >;
         }
     >
 > = {
@@ -65,6 +85,11 @@ const roleSymbols: Partial<
     "macro-alias-definition": {
         kind: OSugarCubeSymbolKind.StoryMacro,
         defines: true,
+    },
+    "macro-alias-target": {
+        kind: macroUseKind,
+        defines: false,
+        flags: { isAliasTarget: true },
     },
     "macro-child-tag-definition": {
         kind: OSugarCubeSymbolKind.StoryMacro,
@@ -95,7 +120,10 @@ export function createVariableAndPropertyReferences(
             const symbol: SugarCubeSymbol = {
                 contents: v.contents,
                 location: v.location,
-                kind: named.kind,
+                kind:
+                    typeof named.kind === "function"
+                        ? named.kind(v.contents, sugarcubeState)
+                        : named.kind,
                 ...named.flags,
                 ...(v.role === "macro-alias-definition"
                     ? { alias: { target: v.aliasTarget } }

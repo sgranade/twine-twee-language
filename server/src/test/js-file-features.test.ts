@@ -2,6 +2,7 @@ import "mocha";
 import { expect } from "chai";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import {
+    Diagnostic,
     DiagnosticTag,
     Location,
     MarkupContent,
@@ -24,7 +25,10 @@ import {
 import { OChapbookSymbolKind } from "../passage-text-parsers/chapbook/types";
 import { getReferencesToSymbolAt } from "../references";
 import { generateRenames, prepareRename } from "../renames";
-import { generateDiagnostics } from "../validator";
+import {
+    generateDiagnostics,
+    generateScriptFileDiagnostics,
+} from "../validator";
 
 // Essentially e2e tests for how JS vars affect Twee parsing
 
@@ -1188,7 +1192,9 @@ describe(".js File Story Variable References", () => {
             'SimpleAudio.groups.add(":ui", "bgm");\nSimpleAudio.tracks.add("sfx", "s.mp3");\n' +
             'Macro.add("shout", { tags: ["loud"], handler() {} });\n' +
             'Macro.add("conf", { tags: ["confkid"] });\nMacro.add("print", {});\n' +
-            'Macro.add("fold", { tags: null });\nMacro.add("paper", { tags: ["endfold", "endpleat"] });\n';
+            'Macro.add("fold", { tags: null });\nMacro.add("paper", { tags: ["endfold", "endpleat"] });\n' +
+            'Macro.add("base", {});\nMacro.add(["b", "c"], "base");\nMacro.add(name, `base`);\n' +
+            'Macro.add("when", "if");\nMacro.add("crib", "box");\n';
         const passageText =
             "Say ?yolo, then ?yolo again. " +
             '<<cacheaudio "bgm" "a.mp3">><<audio ":ui:not(bgm) bgm sfx" play>><<removeaudiogroup ":ui">>' +
@@ -1202,7 +1208,9 @@ describe(".js File Story Variable References", () => {
             ':: Tidy [widget]\n<<widget "endtidy">>t<</widget>>\n' +
             ":: Shouty\n<<shout>>x<<loud>>y<<endshout>>\n" +
             ':: Configured [widget]\n<<widget "gadget">>g<</widget>>\n' +
-            ":: Uses\n<<conf>>x<<confkid>>y<</conf>><<conf>>z<</conf>><<gadget>><<bare>><<print 1>> <<fold>>x<<endfold>>";
+            ":: Uses\n<<conf>>x<<confkid>>y<</conf>><<conf>>z<</conf>><<gadget>><<bare>><<print 1>> <<fold>>x<<endfold>>\n" +
+            ':: Aliases [script]\nMacro.add("d", \'base\');\nMacro.add("nude", "bare");\n' +
+            ':: Scripted\n<<script>>Macro.add("e", "base");<</script>><<base>><<if 1>>i<</if>>';
         const options = { formatVersion: "2.37.3" };
 
         // Custom macros, some of which are also story macros. They're global.
@@ -1242,8 +1250,9 @@ describe(".js File Story Variable References", () => {
         const at = (doc: TextDocument, text: string) =>
             doc.positionAt(doc.getText().indexOf(text) + 1);
 
-        // Each row is [text in the passage at which to look, definition]
-        for (const [text, expected] of [
+        // Each row is [text at which to look, definition, file the text is in
+        // if not the passage]
+        for (const [text, expected, file = "tw"] of [
             ["?yolo", "file:///s.js: yolo@0:14"],
             [":ui:not", "file:///s.js: :ui@2:24"],
             ['sfx" play', "file:///s.js: sfx@3:24"],
@@ -1270,11 +1279,17 @@ describe(".js File Story Variable References", () => {
                 ["file:///story.tw: Dup@10:3", "file:///story.tw: Dup@12:3"],
             ],
             ["<audio", []],
-        ] as const) {
-            it(`should go from ${JSON.stringify(text)} in a passage to ${expected}`, () => {
+            ["base');", "file:///s.js: base@9:11"],
+            ['base");<', "file:///s.js: base@9:11"],
+            ['base");', "file:///s.js: base@9:11", "js"],
+            ['box");', "file:///story.tw: box@9:10", "js"],
+            ['if");', [], "js"],
+        ] as [string, string | string[], string?][]) {
+            it(`should go from ${JSON.stringify(text)} in the ${file} file to ${expected}`, () => {
                 const { index, tw, script } = build(js, passageText, options);
+                const doc = file === "js" ? script : tw;
 
-                const definition = getDefinitionAt(tw, at(tw, text), index);
+                const definition = getDefinitionAt(doc, at(doc, text), index);
 
                 expect(
                     [definition]
@@ -1366,6 +1381,28 @@ describe(".js File Story Variable References", () => {
                     "file:///story.tw@21:32",
                 ],
             ],
+            ...(
+                [
+                    ["tw", "<base>>"],
+                    ["js", 'base"'],
+                    ["js", 'base");'],
+                ] as const
+            ).map(
+                ([file, text]) =>
+                    [
+                        file,
+                        text,
+                        [
+                            "file:///s.js@10:23",
+                            "file:///s.js@11:17",
+                            "file:///s.js@9:11",
+                            "file:///story.tw@23:16",
+                            "file:///story.tw@26:26",
+                            "file:///story.tw@26:46",
+                        ],
+                    ] as const,
+            ),
+            ["tw", "<if 1", ["file:///s.js@12:19", "file:///story.tw@26:54"]],
         ] as const) {
             it(`should find the references from ${JSON.stringify(text)} in the ${file} file`, () => {
                 const { index, tw, script } = build(js, passageText, options);
@@ -1543,6 +1580,87 @@ describe(".js File Story Variable References", () => {
             expect(await unknownWithTarget('<<widget "a" container>>')).to.eql(
                 [],
             );
+        });
+
+        // Each row is [script code, names reported as unknown macros]
+        for (const [code, expected] of [
+            ['Macro.add("b", "ghost");', ["ghost"]],
+            ['Macro.add(["b", "c"], `ghost`);', ["ghost"]],
+            ['Macro.add(name, "ghost");', ["ghost"]],
+            ['Macro.add("b", "9x");', ["9x"]],
+            ['Macro.add("b", "constructor");', ["constructor"]],
+            // `<<endm>>` and `<<endb>>` can close macros, but aren't macros
+            ['Macro.add("m", { tags: [] }); Macro.add("b", "endm");', ["endm"]],
+            ['Macro.add("b", "endb");', ["endb"]],
+            [
+                'Macro.add("m", { tags: [] }); Macro.add("endm", {}); Macro.add("b", "endm");',
+                [],
+            ],
+            ['Macro.add("b", "if");', []],
+            ['Macro.add("a", {}); Macro.add("b", "a");', []],
+            ['Macro.add("b", "wid");', []],
+            ['Macro.add("b", "bare");', []],
+            ['Macro.add("b", ""); Macro.add("c", `${x}`);', []],
+            [
+                'Macro.has("ghost"); Macro.get("ghost"); Macro.delete("ghost");',
+                [],
+            ],
+        ] as [string, string[]][]) {
+            it(`should report ${JSON.stringify(expected)} as unknown macros with ${code} in a script passage and a .js file`, async () => {
+                const widget = ':: W [widget]\n<<widget "wid">>w<</widget>>';
+                const inPassage = build(
+                    "",
+                    `Hi\n:: S [script]\n${code}\n${widget}`,
+                    options,
+                );
+                const inFile = build(code, `Hi\n${widget}`, options);
+
+                const passageResult = await generateDiagnostics(
+                    inPassage.tw,
+                    inPassage.index,
+                );
+                const fileResult = generateScriptFileDiagnostics(
+                    inFile.script.uri,
+                    inFile.index,
+                );
+
+                const found = (doc: TextDocument, result: Diagnostic[]) =>
+                    result
+                        // `build`'s placeholder ifid gets a diagnostic with no code
+                        .filter((d) => d.code !== undefined)
+                        .map((d) => [d.code, doc.getText(d.range)]);
+                const reports = expected.map((name) => ["unknown-macro", name]);
+                expect(found(inPassage.tw, passageResult)).to.eql(reports);
+                expect(found(inFile.script, fileResult)).to.eql(reports);
+            });
+        }
+
+        it("should report an alias's target but not a closing tag with the same name", async () => {
+            const { index, tw } = build(
+                "",
+                'Hi <<m>>x<<endm>>\n:: S [script]\nMacro.add("m", { tags: [] });\nMacro.add("b", "endm");',
+                options,
+            );
+
+            const result = await generateDiagnostics(tw, index);
+
+            expect(
+                result
+                    .filter((d) => d.code === "unknown-macro")
+                    .map((d) => d.range),
+            ).to.eql([Range.create(7, 16, 7, 20)]);
+        });
+
+        it("should not report an alias's missing target in a passage that disables unknown-macro", async () => {
+            const { index, tw } = build(
+                "",
+                'Hi\n:: S [script tt3-disable unknown-macro]\nMacro.add("b", "ghost");',
+                options,
+            );
+
+            const result = await generateDiagnostics(tw, index);
+
+            expect(result.map((d) => d.code)).not.to.include("unknown-macro");
         });
 
         // Each row is [alias's target, passage after renaming the alias]
@@ -1736,6 +1854,25 @@ describe(".js File Story Variable References", () => {
                 'Macro.add("crease", { tags: null });',
                 "<<crease>>x<<endcrease>>",
             ],
+            // From a use, the definition and an alias's target
+            ...(
+                [
+                    ["tw", "<base>>"],
+                    ["js", 'base"'],
+                    ["js", 'base");'],
+                    ["tw", "base');"],
+                ] as const
+            ).map(
+                ([file, text]) =>
+                    [
+                        file,
+                        text,
+                        "root",
+                        'Macro.add("root", {});\nMacro.add(["b", "c"], "root");\nMacro.add(name, `root`);\n',
+                        ':: Aliases [script]\nMacro.add("d", \'root\');\nMacro.add("nude", "bare");\n' +
+                            ':: Scripted\n<<script>>Macro.add("e", "root");<</script>><<root>>',
+                    ] as const,
+            ),
         ] as const) {
             it(`should rename ${JSON.stringify(text)} to ${newName} in its definition and references from the ${file} file`, () => {
                 const { index, tw, script } = build(js, passageText, options);
@@ -1763,9 +1900,10 @@ describe(".js File Story Variable References", () => {
             });
         }
 
-        // Each row is [text in the passage at which to rename, a new name
-        // SugarCube rejects, text the refusal includes if not just that name]
-        for (const [text, newName, message = newName] of [
+        // Each row is [text at which to rename, a new name SugarCube rejects,
+        // text the refusal includes if not just that name, file the text is
+        // in if not the passage]
+        for (const [text, newName, message = newName, file = "tw"] of [
             ["?yolo", "9x"],
             [":ui:not", "ui"],
             [":ui:not", ":all"],
@@ -1784,13 +1922,16 @@ describe(".js File Story Variable References", () => {
             ["<gadget>>", "*x"],
             ["<say>> and", "loud", "a macro or child tag named `loud`"],
             ["<box>>in", "pleat", "a macro or child tag named `endpleat`"],
-        ] as [string, string, string?][]) {
-            it(`should refuse to rename ${JSON.stringify(text)} to ${JSON.stringify(newName)}`, () => {
-                const { index, tw } = build(js, passageText, options);
+            ['if");', "root", "`<<if>>` is a built-in macro", "js"],
+            ['base");', "9x", "9x", "js"],
+        ] as [string, string, string?, string?][]) {
+            it(`should refuse to rename ${JSON.stringify(text)} to ${JSON.stringify(newName)} in the ${file} file`, () => {
+                const { index, tw, script } = build(js, passageText, options);
+                const doc = file === "js" ? script : tw;
 
                 const result = generateRenames(
-                    tw.uri,
-                    at(tw, text),
+                    doc.uri,
+                    at(doc, text),
                     newName,
                     index,
                     undefined,
@@ -1826,13 +1967,14 @@ describe(".js File Story Variable References", () => {
         ];
         const renamedBox = [
             '<<fresh>>in<</fresh>><<fresh>>out<<endfresh>> [[Dup]]\n:: Widgets [widget]\n<<widget "say">>hi<</widget>>\n<<widget "twice">>a<</widget>>\n<<widget "twice">>b<</widget>>\n<<widget "fresh" container>>',
-            'Macro.add("conf"',
+            'Macro.add("crib", "fresh");',
             '"conf"',
             "    fresh: {container: true}\n",
         ];
         for (const [file, text, range, expected] of [
             ["tw", "<box>>in", Range.create(4, 151, 4, 154), renamedBox],
             ["tw", 'box" container', Range.create(9, 10, 9, 13), renamedBox],
+            ["js", 'box");', Range.create(13, 19, 13, 22), renamedBox],
             ["tw", "<conf>>", Range.create(21, 2, 21, 6), renamedConf],
             ["js", 'conf"', Range.create(5, 11, 5, 15), renamedConf],
             ["tw", "<confkid>>", Range.create(21, 11, 21, 18), renamedConfkid],
@@ -1963,11 +2105,17 @@ describe(".js File Story Variable References", () => {
             expect(Object.keys(edit.changes ?? {})).to.eql([tw.uri]);
         });
 
-        for (const text of ["<print 1", "<bare>>"]) {
-            it(`should not offer to rename ${JSON.stringify(text)}`, () => {
-                const { index, tw } = build(js, passageText, options);
+        for (const [file, text] of [
+            ["tw", "<print 1"],
+            ["tw", "<bare>>"],
+            ["tw", 'bare");'],
+            ["js", 'if");'],
+        ] as const) {
+            it(`should not offer to rename ${JSON.stringify(text)} in the ${file} file`, () => {
+                const { index, tw, script } = build(js, passageText, options);
+                const doc = file === "js" ? script : tw;
 
-                expect(prepareRename(tw.uri, at(tw, text), index)).to.be
+                expect(prepareRename(doc.uri, at(doc, text), index)).to.be
                     .undefined;
             });
         }

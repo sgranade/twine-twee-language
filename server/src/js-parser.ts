@@ -68,6 +68,8 @@ const typeofToSemantic: Record<string, TokenType> = {
  *   has `tags`.
  * - `macro-alias-definition`: a SugarCube story macro name a `Macro.add` call
  *   defines as an alias of another macro.
+ * - `macro-alias-target`: a macro name a `Macro.add` call gives as the
+ *   one copied by an alias.
  * - `macro-child-tag-definition`: a child tag name in a `Macro.add`
  *   definition's `tags`.
  * - `audio-track-definition`, `audio-group-definition`, `playlist-definition`:
@@ -85,6 +87,7 @@ export type ScriptOccurrenceRole =
     | "macro-definition"
     | "container-macro-definition"
     | "macro-alias-definition"
+    | "macro-alias-target"
     | "macro-child-tag-definition"
     | "audio-track-definition"
     | "audio-group-definition"

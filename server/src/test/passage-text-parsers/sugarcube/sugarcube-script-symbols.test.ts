@@ -479,6 +479,7 @@ describe("SugarCube Script Symbols", () => {
         const def = "macro-definition";
         const container = "container-macro-definition";
         const alias = "macro-alias-definition";
+        const target = "macro-alias-target";
         const child = "macro-child-tag-definition";
         // Each row is [code, story macros as [role, name, located text, any
         // readable alias target]]
@@ -487,14 +488,33 @@ describe("SugarCube Script Symbols", () => {
             ["SugarCube.Macro.add(`m`, {});", [[def, "m", "m"]]],
             ['window.SugarCube.Macro.add("m", {});', [[def, "m", "m"]]],
             // An alias inherits any `tags` of the other macro
-            ['Macro.add("b", "a");', [[alias, "b", "b", "a"]]],
+            [
+                'Macro.add("b", "a");',
+                [
+                    [alias, "b", "b", "a"],
+                    [target, "a", "a"],
+                ],
+            ],
             [
                 "Macro.add(['b', 'c'], `a`);",
                 [
                     [alias, "b", "b", "a"],
                     [alias, "c", "c", "a"],
+                    [target, "a", "a"],
                 ],
             ],
+            // The target is a reference whatever the first argument is
+            ['Macro.add(name, "a");', [[target, "a", "a"]]],
+            [
+                'Macro.add("b", "9x");',
+                [
+                    [alias, "b", "b", "9x"],
+                    [target, "9x", "9x"],
+                ],
+            ],
+            ['Macro.add("b", "");', [[alias, "b", "b", ""]]],
+            // The string may not be the second argument
+            ['Macro.add(...names, "a");', []],
             ['Macro.add("b", `${x}`);', [[alias, "b", "b"]]],
             ['Macro.add("b", a);', [[def, "b", "b"]]],
             [

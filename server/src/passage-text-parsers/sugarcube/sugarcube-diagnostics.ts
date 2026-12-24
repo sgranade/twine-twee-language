@@ -30,7 +30,7 @@ import { OSugarCubeSymbolKind } from "./types";
  * @param index Index of the Twine project.
  * @returns List of diagnostic messages.
  */
-export function generateMacroDefinitionDiagnostics(
+function generateMacroDefinitionDiagnostics(
     uri: string,
     index: ProjectIndex,
 ): Diagnostic[] {
@@ -106,28 +106,31 @@ export function generateMacroDefinitionDiagnostics(
 }
 
 /**
- * Generate diagnostics involving macros.
+ * Generate diagnostics involving macros. In script files, the only macro uses
+ * are the targets of aliases (`Macro.add("b", "a")`).
  *
- * @param document Document to validate and generate diagnostics against.
+ * @param uri URI of the document to generate diagnostics for.
  * @param index Index of the Twine project.
  * @returns List of diagnostic messages.
  */
-function generateMacroDiagnostics(
-    document: TextDocument,
+export function generateMacroDiagnostics(
+    uri: string,
     index: ProjectIndex,
 ): Diagnostic[] {
-    const diagnostics = generateMacroDefinitionDiagnostics(document.uri, index);
+    const diagnostics = generateMacroDefinitionDiagnostics(uri, index);
     const macros = allMacros();
 
-    // Unknown macros are story macro uses with no story macro definition
+    // Unknown macros are story macro uses with no story macro definition. A
+    // use can be a closing tag (`<<endname>>`), but an alias's target can't.
     for (const macroRef of index.getReferences(
-        document.uri,
+        uri,
         OSugarCubeSymbolKind.StoryMacro,
     ) ?? []) {
         if (
             macros[macroRef.contents] === undefined &&
             !storyMacroExists(macroRef.contents, index) &&
-            !isStoryMacroEndTag(macroRef.contents, index, macros)
+            (macroRef.isAliasTarget ||
+                !isStoryMacroEndTag(macroRef.contents, index, macros))
         ) {
             diagnostics.push(
                 ...referencesToDiagnostics(
@@ -180,7 +183,7 @@ export function generateDiagnostics(
         }),
     );
     // Check for unrecognized macros
-    diagnostics.push(...generateMacroDiagnostics(document, index));
+    diagnostics.push(...generateMacroDiagnostics(document.uri, index));
 
     return diagnostics;
 }

@@ -66,6 +66,7 @@ import {
 } from "./types";
 import {
     createVariableAndPropertyReferences,
+    macroUseKind,
     reportDeprecatedWidgetArgs,
 } from "./sugarcube-utils";
 import {
@@ -1108,9 +1109,7 @@ function captureMacroRefAndTokens(
             createSymbolFor(
                 macroName,
                 macroIndex,
-                isBuiltInMacro(macroName)
-                    ? OSugarCubeSymbolKind.KnownMacro
-                    : OSugarCubeSymbolKind.StoryMacro,
+                macroUseKind(macroName, sugarcubeState),
                 state.textDocument,
             ),
         );
@@ -1950,6 +1949,7 @@ export function parsePassageText(
         widgetMacroRanges: [],
         widgetArgsReferences: [],
         api: api,
+        isBuiltInMacro: isBuiltInMacro,
     };
 
     if (state.currentPassage?.isScript) {

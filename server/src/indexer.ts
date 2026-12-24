@@ -14,6 +14,7 @@ import { parse, parseScriptFile } from "./parser";
 import { ParseLevel, ParserCallbacks } from "./parser-types";
 import { getStoryFormatParser } from "./passage-text-parsers";
 import {
+    aliasTargetFlag,
     calleeFlag,
     shapeFlags,
     shorthandFlag,
@@ -62,6 +63,7 @@ function collateReferences(symbols: ProjSymbol[]): References[] {
             ...calleeFlag(symbol),
             ...sigilFlag(symbol),
             ...shorthandFlag(symbol),
+            ...aliasTargetFlag(symbol),
             ...shapeFlags(symbol),
         };
         const key = JSON.stringify([symbol.kind, symbol.contents, flags]);

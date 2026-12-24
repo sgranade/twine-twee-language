@@ -118,6 +118,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["widget"];
 
@@ -155,6 +156,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["widget"];
 
@@ -196,6 +198,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["widget"];
 
@@ -230,6 +233,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["if"];
                 const kids: MacroLocationInfo[] = [
@@ -271,6 +275,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["for"];
 
@@ -315,6 +320,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["for"];
 
@@ -372,6 +378,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["for"];
 
@@ -430,6 +437,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["for"];
 
@@ -488,6 +496,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["for"];
 
@@ -525,6 +534,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["for"];
 
@@ -557,6 +567,7 @@ describe("SugarCube Macros", () => {
                     widgetMacroRanges: [],
                     widgetArgsReferences: [],
                     api,
+                    isBuiltInMacro: uut.isBuiltInMacro,
                 };
                 const macro = uut.allMacros()["for"];
 

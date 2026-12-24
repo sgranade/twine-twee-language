@@ -77,6 +77,24 @@ export function shorthandFlag(source: Shorthand): Shorthand {
 }
 
 /**
+ * Tracks whether a reference is the macro an alias copies, such as `a` in
+ * SugarCube's `Macro.add("b", "a")`.
+ */
+export interface AliasTarget {
+    /**
+     * True if the occurrence is an alias's target.
+     */
+    isAliasTarget?: boolean;
+}
+
+/**
+ * Spread-ready `isAliasTarget` flag that's absent unless true.
+ */
+export function aliasTargetFlag(source: AliasTarget): AliasTarget {
+    return source.isAliasTarget ? { isAliasTarget: true } : {};
+}
+
+/**
  * What's known about the shape of an assigned value: if it's opaque (its
  * value could be an object of an unknown shape, roughly equivalent to
  * Typescript's `Any` type), and where it gets its known shape from
@@ -110,10 +128,17 @@ export function shapeFlags(source: ValueShape): ValueShape {
 }
 
 /**
- * A label with additional symbol information (kind, callable, sigiled, shorthand, opaque).
+ * A label with additional symbol information (kind, callable, sigiled, shorthand, alias target, opaque).
  */
 export interface ProjSymbol
-    extends Label, Kind, Callable, Sigiled, Shorthand, ValueShape {}
+    extends
+        Label,
+        Kind,
+        Callable,
+        Sigiled,
+        Shorthand,
+        AliasTarget,
+        ValueShape {}
 
 /**
  * Kind of a Twine symbol.
@@ -128,7 +153,7 @@ export enum TwineSymbolKind {
  * References, which have contents, locations, and information about its contents.
  */
 export interface References
-    extends Kind, Callable, Sigiled, Shorthand, ValueShape {
+    extends Kind, Callable, Sigiled, Shorthand, AliasTarget, ValueShape {
     contents: string;
     locations: Location[];
 }

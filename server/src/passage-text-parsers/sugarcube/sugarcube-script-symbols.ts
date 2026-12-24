@@ -460,12 +460,13 @@ function createRootTracer(
         return { use, names };
     };
 
-    // Story macro names a `Macro.add` call defines w/literals, and the
-    // child tags its definition's `tags` gives. A definition w/`tags` makes
+    // Story macro names a `Macro.add` call defines w/literals, the child tags
+    // its definition's `tags` gives, and the macro it copies if it's an alias. A definition w/`tags` makes
     // the macro a container, unless it's literally `undefined`, which
     // SugarCube ignores. A string definition makes the macro an alias, which
     // inherits the other macro's `tags`. That macro may be defined in another
-    // file, so an alias only gives its name, if it's readable.
+    // file, so an alias only gives its name, if it's readable. That name is
+    // also a use of the macro, whatever name the alias has.
     const macroCall = (
         node: acorn.CallExpression,
     ):
@@ -495,12 +496,24 @@ function createRootTracer(
             (definition?.type === "Literal" &&
                 typeof definition.value === "string");
         if (isAlias) {
-            const aliasTarget = staticKeyName(definition, true)?.name;
-            return literalNames(nameArg, isMacroName).map((name) => ({
-                role: "macro-alias-definition",
-                name,
-                aliasTarget,
-            }));
+            // After a spread, the string may not be the second argument
+            if (nameArg.type === "SpreadElement") return [];
+            const targetName = staticKeyName(definition, true);
+            return [
+                ...literalNames(nameArg, isMacroName).map((name) => ({
+                    role: "macro-alias-definition" as ScriptOccurrenceRole,
+                    name,
+                    aliasTarget: targetName?.name,
+                })),
+                ...(targetName?.name
+                    ? [
+                          {
+                              role: "macro-alias-target" as ScriptOccurrenceRole,
+                              name: targetName,
+                          },
+                      ]
+                    : []),
+            ];
         }
         const isContainer =
             tags !== undefined &&
@@ -1133,8 +1146,8 @@ export function createSugarCubeScriptExtractor({
 
 /**
  * Find the template names that `Template` calls give as literals, the audio
- * IDs that `SimpleAudio` calls do, and the story macro names that `Macro.add`
- * calls do.
+ * IDs that `SimpleAudio` calls do, and the macro names that `Macro.add` calls
+ * define or alias.
  *
  * @param ast Parsed code.
  * @param tracer Root helpers for the code.

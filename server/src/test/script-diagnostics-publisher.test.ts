@@ -169,6 +169,25 @@ describe("Script Diagnostics Publisher", () => {
             expect(withoutWidget).to.eql({ [uri]: [] });
         });
 
+        it("should report and clear an alias's missing target as a widget comes and goes", () => {
+            const h = sugarCubeHarness();
+            h.indexTwee(":: W [widget]\n");
+            h.indexFile('Macro.add("b", "m");');
+            const missing = h.shownCodes();
+
+            h.indexTwee(widgetM);
+            h.publisher.publishAll();
+            const withWidget = h.shownCodes();
+            h.indexTwee(":: W [widget]\n");
+            h.publisher.publishAll();
+            const withoutWidget = h.shownCodes();
+
+            const unknown = { [uri]: [DiagnosticCodes.SugarCubeUnknownMacro] };
+            expect(missing).to.eql(unknown);
+            expect(withWidget).to.eql({ [uri]: [] });
+            expect(withoutWidget).to.eql(unknown);
+        });
+
         it("should keep definition errors in every publish while editing", () => {
             const h = sugarCubeHarness();
             h.indexTwee(widgetM);

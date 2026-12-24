@@ -6,7 +6,7 @@ import { generateCompletions } from "./sugarcube-completions";
 import { getDefinitionAt } from "./sugarcube-definitions";
 import {
     generateDiagnostics,
-    generateMacroDefinitionDiagnostics,
+    generateMacroDiagnostics,
 } from "./sugarcube-diagnostics";
 import { generateHover } from "./sugarcube-hover";
 import { getReferencesToSymbolAt, isRenamableAt } from "./sugarcube-references";
@@ -67,7 +67,7 @@ export function getSugarCubeParser(
             ),
         completesLinks: true,
         generateDiagnostics: generateDiagnostics,
-        generateScriptFileDiagnostics: generateMacroDefinitionDiagnostics,
+        generateScriptFileDiagnostics: generateMacroDiagnostics,
         generateHover: (document, position, deferred, index) =>
             generateHover(document, position, deferred, index, api),
         getDefinitionAt: getDefinitionAt,
