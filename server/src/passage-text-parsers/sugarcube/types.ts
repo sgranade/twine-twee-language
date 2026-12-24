@@ -48,12 +48,22 @@ export const scriptLocalKinds = {
 export interface SugarCubeSymbol extends ProjSymbol {
     /**
      * Whether the symbol corresponds to a container macro or to a story
-     * macro that may be one.
+     * macro that may be one. An alias's symbol doesn't say; look it up with
+     * `macroContainment`.
      */
     container?: boolean;
     /**
-     * Whether the symbol is a child tag as named by a `Macro.add`
-     * definition's `tags`, which macros can share.
+     * What the symbol copies if it's an alias (`Macro.add("b", "a")`).
+     */
+    alias?: {
+        /**
+         * Name of the macro it copies, or undefined if it's unreadable.
+         */
+        target: string | undefined;
+    };
+    /**
+     * Whether the symbol is a child tag a `Macro.add` definition's `tags`
+     * names, which macros can share.
      */
     childTag?: boolean;
 }

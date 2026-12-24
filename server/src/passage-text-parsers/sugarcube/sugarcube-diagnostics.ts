@@ -19,11 +19,8 @@ import {
     storyDataObjects,
 } from "./sugarcube-api";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
-import {
-    isChildTag,
-    isStoryMacroEndTag,
-    storyMacroExists,
-} from "./sugarcube-story-macros";
+import { isStoryMacroEndTag } from "./sugarcube-macro-containment";
+import { isChildTag, storyMacroExists } from "./sugarcube-story-macros";
 import { OSugarCubeSymbolKind } from "./types";
 
 /**
@@ -130,7 +127,7 @@ function generateMacroDiagnostics(
         if (
             macros[macroRef.contents] === undefined &&
             !storyMacroExists(macroRef.contents, index) &&
-            !isStoryMacroEndTag(macroRef.contents, index)
+            !isStoryMacroEndTag(macroRef.contents, index, macros)
         ) {
             diagnostics.push(
                 ...referencesToDiagnostics(

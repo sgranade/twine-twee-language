@@ -62,6 +62,10 @@ const roleSymbols: Partial<
         defines: true,
         flags: { container: true },
     },
+    "macro-alias-definition": {
+        kind: OSugarCubeSymbolKind.StoryMacro,
+        defines: true,
+    },
     "macro-child-tag-definition": {
         kind: OSugarCubeSymbolKind.StoryMacro,
         defines: true,
@@ -93,6 +97,9 @@ export function createVariableAndPropertyReferences(
                 location: v.location,
                 kind: named.kind,
                 ...named.flags,
+                ...(v.role === "macro-alias-definition"
+                    ? { alias: { target: v.aliasTarget } }
+                    : {}),
             };
             if (named.defines) state.callbacks.onSymbolDefinition(symbol);
             else state.callbacks.onSymbolReference(symbol);

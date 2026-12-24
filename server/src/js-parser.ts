@@ -65,7 +65,9 @@ const typeofToSemantic: Record<string, TokenType> = {
  *   is passed.
  * - `macro-definition`, `container-macro-definition`: a SugarCube story
  *   macro name a `Macro.add` call defines, as a container if its definition
- *   has `tags` or it's an alias of another macro, which may have them.
+ *   has `tags`.
+ * - `macro-alias-definition`: a SugarCube story macro name a `Macro.add` call
+ *   defines as an alias of another macro.
  * - `macro-child-tag-definition`: a child tag name in a `Macro.add`
  *   definition's `tags`.
  * - `audio-track-definition`, `audio-group-definition`, `playlist-definition`:
@@ -82,6 +84,7 @@ export type ScriptOccurrenceRole =
     | "template-reference"
     | "macro-definition"
     | "container-macro-definition"
+    | "macro-alias-definition"
     | "macro-child-tag-definition"
     | "audio-track-definition"
     | "audio-group-definition"
@@ -97,6 +100,11 @@ export interface JSVariableLabel extends Label, Sigiled, Shorthand, ValueShape {
      * What the variable is if it isn't a story variable.
      */
     role?: ScriptOccurrenceRole;
+    /**
+     * Name of the macro that a `macro-alias-definition` copies, if it's
+     * readable.
+     */
+    aliasTarget?: string;
     /**
      * Whether the variable is being assigned to.
      */
@@ -214,6 +222,8 @@ export interface ScriptVariableOccurrence extends ValueShape {
     sigilOutsideRange?: boolean;
     shorthand?: boolean;
     role?: ScriptOccurrenceRole;
+    /** Name of the macro that a `macro-alias-definition` copies, if it's readable. */
+    aliasTarget?: string;
 }
 
 /**
@@ -2178,6 +2188,9 @@ export function tokenizeJavaScript(
                 ...shorthandFlag(variable),
                 ...shapeFlags(variable),
                 ...(variable.role ? { role: variable.role } : {}),
+                ...(variable.aliasTarget !== undefined
+                    ? { aliasTarget: variable.aliasTarget }
+                    : {}),
             });
         }
         for (const property of properties) {

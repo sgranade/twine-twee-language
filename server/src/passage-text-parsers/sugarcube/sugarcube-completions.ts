@@ -59,13 +59,13 @@ import {
 import {
     OSugarCubeSymbolKind,
     SugarCubeParserAPI,
-    SugarCubeSymbol,
     SugarCubeSymbolKind,
 } from "./types";
 import { MacroParse } from "./sc2/sc2-lexer-parser";
 import { desugar } from "./sc2/sc2-twinescript";
 import { Arg, ArgType, argumentTokenToT3LTArg } from "./sc2/t3lt-parameters";
 import * as SC2Patterns from "./sc2/sc2-patterns";
+import { macroContainment } from "./sugarcube-macro-containment";
 import { isChildTag } from "./sugarcube-story-macros";
 
 // Right now we can't tell if we're in a macro (TwineScript) or passage
@@ -382,13 +382,17 @@ function generateMacroNameCompletions(
             ? rangeOf(nameStart, close?.end ?? nameEnd, document)
             : undefined;
 
+    const macros = api.allMacros();
+    const isContainer = (name: string) =>
+        macroContainment(name, index, macros) === "container";
+
     const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
     // The list builder drops duplicates in case of overlaps between known
     // macros (via T3LT definition files) and macro definitions (from
     // <<widget>> macros)
     return rangedCompletions(document, nameStart, nameEnd, [
         // Known macros the project's SugarCube version offers
-        ...Object.values(api.allMacros())
+        ...Object.values(macros)
             .filter(
                 (info) =>
                     info.name.startsWith(partialMacroName) &&
@@ -398,7 +402,7 @@ function generateMacroNameCompletions(
             .map((info) =>
                 macroCandidate(
                     info.name,
-                    info.container ?? false,
+                    isContainer(info.name),
                     Boolean(info.arguments),
                     snippetRange,
                 ),
@@ -414,7 +418,7 @@ function generateMacroNameCompletions(
             .map((def) =>
                 macroCandidate(
                     def.contents,
-                    (def as SugarCubeSymbol).container ?? false,
+                    isContainer(def.contents),
                     false,
                     snippetRange,
                 ),

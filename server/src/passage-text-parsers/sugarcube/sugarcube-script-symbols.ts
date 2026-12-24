@@ -464,11 +464,17 @@ function createRootTracer(
     // child tags its definition's `tags` gives. A definition w/`tags` makes
     // the macro a container, unless it's literally `undefined`, which
     // SugarCube ignores. A string definition makes the macro an alias, which
-    // we count as a container, too, since it inherits the other macro's
-    // `tags` and we can't tell if that one has any.
+    // inherits the other macro's `tags`. That macro may be defined in another
+    // file, so an alias only gives its name, if it's readable.
     const macroCall = (
         node: acorn.CallExpression,
-    ): { role: ScriptOccurrenceRole; name: StaticName }[] | undefined => {
+    ):
+        | {
+              role: ScriptOccurrenceRole;
+              name: StaticName;
+              aliasTarget?: string;
+          }[]
+        | undefined => {
         if (
             node.callee.type !== "MemberExpression" ||
             memberName(node.callee)?.name !== "add" ||
@@ -488,10 +494,17 @@ function createRootTracer(
             definition?.type === "TemplateLiteral" ||
             (definition?.type === "Literal" &&
                 typeof definition.value === "string");
+        if (isAlias) {
+            const aliasTarget = staticKeyName(definition, true)?.name;
+            return literalNames(nameArg, isMacroName).map((name) => ({
+                role: "macro-alias-definition",
+                name,
+                aliasTarget,
+            }));
+        }
         const isContainer =
-            isAlias ||
-            (tags !== undefined &&
-                !(tags.type === "Identifier" && tags.name === "undefined"));
+            tags !== undefined &&
+            !(tags.type === "Identifier" && tags.name === "undefined");
         return [
             ...literalNames(nameArg, isMacroName).map((name) => ({
                 role: (isContainer
@@ -1138,11 +1151,11 @@ function findApiCallNames(
         const template = templateCall(node);
         if (template)
             names.push(...roleOccurrences(template.names, template.use));
-        for (const { role, name } of [
-            ...(audioCall(node) ?? []),
-            ...(macroCall(node) ?? []),
-        ])
+        for (const { role, name } of audioCall(node) ?? [])
             names.push(...roleOccurrences([name], role));
+        for (const { role, name, aliasTarget } of macroCall(node) ?? [])
+            for (const occurrence of roleOccurrences([name], role))
+                names.push({ ...occurrence, aliasTarget });
     });
     return names;
 }

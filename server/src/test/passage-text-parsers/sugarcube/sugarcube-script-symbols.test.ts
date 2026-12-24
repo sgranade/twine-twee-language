@@ -67,7 +67,8 @@ function extract(
                     state.textDocument.offsetAt(v.location.range.end),
                 ),
             ]),
-        // Story macros as [role, name, located text]
+        // Story macros as [role, name, located text], plus an alias's target
+        // if it's readable
         macros: result.variables
             .filter((v) => v.role?.includes("macro-"))
             .map((v) => [
@@ -77,6 +78,7 @@ function extract(
                     state.textDocument.offsetAt(v.location.range.start),
                     state.textDocument.offsetAt(v.location.range.end),
                 ),
+                ...(v.aliasTarget !== undefined ? [v.aliasTarget] : []),
             ]),
         // Properties as [prefix, contents, assigned, located text]
         located: result.properties.map((p) => [
@@ -476,17 +478,25 @@ describe("SugarCube Script Symbols", () => {
     describe("Macro Object", () => {
         const def = "macro-definition";
         const container = "container-macro-definition";
+        const alias = "macro-alias-definition";
         const child = "macro-child-tag-definition";
-        // Each row is [code, story macros as [role, name, located text]]
+        // Each row is [code, story macros as [role, name, located text, any
+        // readable alias target]]
         for (const [code, macros] of [
             ['Macro.add("m", { handler() {} });', [[def, "m", "m"]]],
             ["SugarCube.Macro.add(`m`, {});", [[def, "m", "m"]]],
             ['window.SugarCube.Macro.add("m", {});', [[def, "m", "m"]]],
             // An alias inherits any `tags` of the other macro
-            ['Macro.add("b", "a");', [[container, "b", "b"]]],
-            ["Macro.add('b', `a`);", [[container, "b", "b"]]],
+            ['Macro.add("b", "a");', [[alias, "b", "b", "a"]]],
+            [
+                "Macro.add(['b', 'c'], `a`);",
+                [
+                    [alias, "b", "b", "a"],
+                    [alias, "c", "c", "a"],
+                ],
+            ],
+            ['Macro.add("b", `${x}`);', [[alias, "b", "b"]]],
             ['Macro.add("b", a);', [[def, "b", "b"]]],
-
             [
                 'Macro.add(["a", name, "b-c"], {});',
                 [

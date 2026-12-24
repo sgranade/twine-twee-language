@@ -190,6 +190,16 @@ export function isBuiltInMacro(name: string): boolean {
     return hasOwnProperty(macros, name);
 }
 
+/**
+ * Is a macro a built-in container, whatever a T3LT config file that redeclares
+ * it says?
+ *
+ * @param name Macro name.
+ */
+export function isBuiltInContainer(name: string): boolean {
+    return isBuiltInMacro(name) && macros[name].container === true;
+}
+
 // Built-in macros that have `parents` because they only work inside another
 // macro, but that SugarCube defines as macros rather than child tags
 const parentedNonChildTags: ReadonlySet<string> = new Set([

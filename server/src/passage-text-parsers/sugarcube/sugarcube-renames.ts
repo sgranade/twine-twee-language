@@ -17,13 +17,13 @@ import {
     audioIdKindOf,
     isAudioId,
 } from "./sugarcube-audio";
-import { isBuiltInMacro, isCustomMacro } from "./macros";
+import { allMacros, isBuiltInMacro, isCustomMacro } from "./macros";
 import { getReferencesToSymbolAt } from "./sugarcube-references";
 import { isTemplateName } from "./sugarcube-templates";
+import { isStoryMacroEndTag } from "./sugarcube-macro-containment";
 import {
     isMacroName,
     isOnlyChildTag,
-    isStoryMacroEndTag,
     storyMacroExists,
 } from "./sugarcube-story-macros";
 import { OSugarCubeSymbolKind } from "./types";
@@ -56,7 +56,7 @@ function closingTagLocations(
     const endName = `end${name}`;
     return {
         slash: locationsOf(OSugarCubeSymbolKind.StoryMacroClose, name),
-        end: isStoryMacroEndTag(endName, index)
+        end: isStoryMacroEndTag(endName, index, allMacros())
             ? locationsOf(OSugarCubeSymbolKind.StoryMacro, endName)
             : [],
     };
@@ -81,7 +81,7 @@ function refuseStoryMacroRename(
 ): RenameRefusal | undefined {
     const refuse = (why: string) =>
         refuseRename(`Can't rename \`${oldName}\` to \`${newName}\`: ${why}.`);
-    if (isStoryMacroEndTag(oldName, index)) {
+    if (isStoryMacroEndTag(oldName, index, allMacros())) {
         const openingName = oldName.slice(3);
         return refuse(
             `\`<<${oldName}>>\` closes \`<<${openingName}>>\`; rename \`${openingName}\` instead`,

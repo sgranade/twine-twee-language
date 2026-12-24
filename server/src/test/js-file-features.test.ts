@@ -10,6 +10,7 @@ import {
     WorkspaceEdit,
 } from "vscode-languageserver";
 
+import { generateCompletions } from "../completions";
 import { getDefinitionAt } from "../definition";
 import { generateHover } from "../hover";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
@@ -1417,6 +1418,144 @@ describe(".js File Story Variable References", () => {
                     expect(codes).to.eql(expected);
                 });
             }
+        }
+
+        // Whether `<<b>>` is a container. Each row is [.js file, T3LT config's
+        // macros as [name, container?], whether completing `<<b` closes it,
+        // whether `<<endb>>` is an unknown macro]
+        for (const [js, configured, closes, warns] of [
+            // Built-in targets
+            ['Macro.add("b", "set");', [], false, true],
+            ['Macro.add("b", "if");', [], true, false],
+            // Story macro targets, including another alias
+            ['Macro.add("a", {}); Macro.add("b", "a");', [], false, true],
+            [
+                'Macro.add("a", { tags: [] }); Macro.add("b", "a");',
+                [],
+                true,
+                false,
+            ],
+            ['Macro.add("b", "a"); Macro.add("a", "set");', [], false, true],
+            ['Macro.add("b", "a"); Macro.add("a", "if");', [], true, false],
+            // A definition we can't read isn't a container
+            ['Macro.add("a", def); Macro.add("b", "a");', [], false, true],
+            // Unknown targets: undefined, unreadable, only a child tag, and
+            // cycles
+            ['Macro.add("b", "a");', [], false, false],
+            ['Macro.add("b", `${x}`);', [], false, false],
+            [
+                'Macro.add("m", { tags: ["a"] }); Macro.add("b", "a");',
+                [],
+                false,
+                false,
+            ],
+            ['Macro.add("b", "b");', [], false, false],
+            ['Macro.add("b", "a"); Macro.add("a", "b");', [], false, false],
+            // Any definition can make a macro a container
+            [
+                'Macro.add("a", {}); Macro.add("a", { tags: [] }); Macro.add("b", "a");',
+                [],
+                true,
+                false,
+            ],
+            ['Macro.add("b", "set"); Macro.add("b", "if");', [], true, false],
+            // So can a config, for the target or the alias itself
+            ['Macro.add("b", "a");', [["a", true]], true, false],
+            ['Macro.add("b", "a");', [["a"]], false, true],
+            [
+                'Macro.add("a", def); Macro.add("b", "a");',
+                [["a", true]],
+                true,
+                false,
+            ],
+            ['Macro.add("b", "set");', [["b", true]], true, false],
+            ['Macro.add("b", "if");', [["b"]], true, false],
+            // A config can't stop a built-in macro being a container
+            ['Macro.add("b", "if");', [["if"]], true, false],
+        ] as [string, [string, boolean?][], boolean, boolean][]) {
+            it(`should ${closes ? "" : "not "}close a completed <<b>> and ${warns ? "" : "not "}report <<endb>> with ${js} and a config of ${JSON.stringify(configured)}`, async () => {
+                setCustomMacrosAndEnums(configUri, {
+                    macros: configured.map(([name, container]) => ({
+                        name,
+                        container,
+                    })),
+                    enums: {},
+                });
+                const { index, tw } = build(js, "<<b>>x<<endb>> <<b", options);
+
+                const diagnostics = await generateDiagnostics(tw, index);
+                const completions = await generateCompletions(
+                    tw,
+                    tw.positionAt(tw.getText().lastIndexOf("<<b") + 3),
+                    index,
+                    true,
+                );
+
+                const item = completions?.items.find((i) => i.label === "b");
+                expect(item).to.not.be.undefined;
+                expect(item?.textEdit?.newText).to.equal(
+                    closes ? "b>>${0}<</b>>" : undefined,
+                );
+                expect(
+                    diagnostics
+                        .filter((d) => d.code === "unknown-macro")
+                        .map((d) => tw.getText(d.range)),
+                ).to.eql(warns ? ["endb"] : []);
+            });
+        }
+
+        it("should follow a change to an alias's target in another file without reparsing the alias", async () => {
+            const { index, tw } = build(
+                'Macro.add("b", "a");',
+                "<<b>>x<<endb>>",
+                options,
+            );
+            const unknownWithTarget = async (widget: string) => {
+                updateProjectIndex(
+                    TextDocument.create(
+                        "file:///widgets.tw",
+                        "twee3",
+                        1,
+                        `:: More Widgets [widget]\n${widget}hi<</widget>>\n`,
+                    ),
+                    ParseLevel.Full,
+                    index,
+                );
+                return (await generateDiagnostics(tw, index))
+                    .filter((d) => d.code === "unknown-macro")
+                    .map((d) => tw.getText(d.range));
+            };
+
+            expect(await unknownWithTarget('<<widget "a">>')).to.eql(["endb"]);
+            expect(await unknownWithTarget('<<widget "a" container>>')).to.eql(
+                [],
+            );
+        });
+
+        // Each row is [alias's target, passage after renaming the alias]
+        for (const [target, expected] of [
+            ["set", "<<c>>x<<endb>>"],
+            ["if", "<<c>>x<<endc>>"],
+            ["ghost", "<<c>>x<<endc>>"],
+        ]) {
+            it(`should rename an alias of ${target} so that <<b>>x<<endb>> becomes ${expected}`, () => {
+                const { index, tw } = build(
+                    `Macro.add("b", "${target}");`,
+                    "<<b>>x<<endb>>",
+                    options,
+                );
+
+                const edit = generateRenames(
+                    tw.uri,
+                    at(tw, "<b>>"),
+                    "c",
+                    index,
+                ) as WorkspaceEdit;
+
+                expect(
+                    TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
+                ).to.contain(expected);
+            });
         }
 
         it("should leave a widget's definition out of its references when asked", () => {
