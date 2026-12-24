@@ -35,6 +35,8 @@ export interface WorkspaceFileTrackerDeps {
     openTweeUris(): string[];
     /** Load changed T3LT config files, forget deleted ones, and report the changed macros. */
     updateMacroConfigs(changed: string[], deleted: string[]): Promise<void>;
+    /** The file containing StoryData was deleted and removed from the index. */
+    storyDataDeleted(): void;
     logError(message: string): void;
     indexScriptFile(document: TextDocument, role: ScriptFileRole): void;
     readDocument(uri: string): Promise<TextDocument | undefined>;
@@ -304,12 +306,14 @@ export class WorkspaceFileTracker {
         if (!this.deps.index.hasDocument(uri)) return;
 
         const pending = this.pendingPostDeleteWork;
-        if (this.deps.index.getStoryDataUri() === uri) pending.storyData = true;
+        const hadStoryData = this.deps.index.getStoryDataUri() === uri;
+        if (hadStoryData) pending.storyData = true;
         if (this.scriptRoles?.delete(uri)) pending.scriptFiles = true;
         // We'll remove it from the index immediately (so it can't be found by
         // e.g. variable location requests) and schedule follow-up work for later.
         this.tweeFiles?.delete(uri);
         this.deps.index.removeDocument(uri);
+        if (hadStoryData) this.deps.storyDataDeleted();
         pending.any = true;
         // Schedule post-delete follow-ups
         this.scheduleFileEventFlush();

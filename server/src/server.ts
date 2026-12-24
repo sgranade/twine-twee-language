@@ -39,7 +39,6 @@ import {
     ReadFileRequest,
     StatFileRequest,
     StoryFormat,
-    storyFormatsDiffer,
 } from "@tt3/shared";
 import { getCodeActionsAt } from "./code-actions";
 import { generateCompletions } from "./completions";
@@ -92,6 +91,8 @@ const reportException: ExceptionReporter = (error, context) =>
 
 const storyFormatAnnouncer = new StoryFormatAnnouncer({
     getStoryFormat: () => projectIndex.getStoryData()?.storyFormat,
+    getStoryDataUri: () =>
+        projectIndex.getStoryData() && projectIndex.getStoryDataUri(),
     announce: (format) => onStoryFormatChange(format),
     reindexWorkspace: () => indexingQueue.indexWorkspace(),
 });
@@ -145,6 +146,8 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     sendDecorationRanges: (uri) => sendDecorationRanges(uri),
     // If re-indexing finds a changed story format, announce immediately
     onStoryFormatChange: (format) => storyFormatAnnouncer.announceNow(format),
+    onStoryFormatUnchanged: () => storyFormatAnnouncer.formatUnchangedByIndex(),
+    onStoryFormatMissing: () => storyFormatAnnouncer.formatMissingFromIndex(),
     reindexTweeFiles: () => fileTracker.reindexTweeFiles(),
     updateMacroConfigs: (changed) => macroConfigLoader.update(changed),
     fileSetsResolved: (files) => fileTracker.setFileSets(files),
@@ -168,6 +171,7 @@ const fileTracker: WorkspaceFileTracker = new WorkspaceFileTracker({
     openTweeUris: () => openTweeDocuments().map((doc) => doc.uri),
     updateMacroConfigs: (changed, deleted) =>
         macroConfigLoader.update(changed, deleted),
+    storyDataDeleted: () => storyFormatAnnouncer.formatMayHaveChanged(),
     indexScriptFile,
     readDocument: async (uri) => documents.get(uri) ?? (await fetchFile(uri)),
     scriptFilesChanged: (uris) => {
@@ -535,7 +539,7 @@ async function readMacroConfigs(): Promise<ConfigFileText[]> {
  *
  * @param document Document to process.
  * @param parseLevel What level of parsing to do.
- * @param reindexOnStoryFormatChange If true and the story format changes, re-index the workspace after a debounce. If false, just announce a story format change.
+ * @param reindexOnStoryFormatChange If true and the story format changes or returns after being missing, re-index the workspace after a debounce. If false, just announce a story format change.
  */
 async function parseTextDocument(
     document: TextDocument,
@@ -556,20 +560,14 @@ async function parseTextDocument(
     );
 
     const newStoryTitle = projectIndex.getStoryTitle();
-    const newStoryFormat = projectIndex.getStoryData()?.storyFormat;
     if (newStoryTitle && newStoryTitle !== storyTitle) {
         onStoryTitleChange(newStoryTitle);
     }
-    if (
-        newStoryFormat?.format &&
-        storyFormatsDiffer(newStoryFormat, storyFormat)
-    ) {
-        if (reindexOnStoryFormatChange) {
-            storyFormatAnnouncer.formatEdited();
-        } else {
-            storyFormatAnnouncer.announceNow(newStoryFormat);
-        }
-    }
+    storyFormatAnnouncer.documentParsed(
+        document.uri,
+        storyFormat,
+        reindexOnStoryFormatChange,
+    );
 
     // Request a refresh of semantic tokens since we've potentially changed them
     connection.languages.semanticTokens.refresh();

@@ -35,8 +35,13 @@ export interface IndexingQueueDeps {
     ): Promise<void>;
     validateDocument(document: TextDocument): Promise<void>;
     sendDecorationRanges(uri: string): void;
+    /** A workspace index found a format that's different from the one in the index when it began looking. */
     onStoryFormatChange(format: StoryFormat): void;
-    /** Request every Twee file, open or not, be re-indexed. */
+    /** A workspace index found the format that was already in the index and is about to parse with it. */
+    onStoryFormatUnchanged(): void;
+    /** A workspace index found no format. May be called more than once per index. */
+    onStoryFormatMissing(): void;
+    /** Request indexing of every Twee file, open or not. */
     reindexTweeFiles(): void;
     /** Load T3LT config files and report the changed macros. */
     updateMacroConfigs(changed: string[]): Promise<void>;
@@ -186,6 +191,10 @@ export class IndexingQueue {
         } catch (err) {
             deps.logError(`Workspace indexing stopped early: ${stackOf(err)}`);
         }
+        // Indexing may have failed before it could look for a format
+        if (deps.index.getStoryData()?.storyFormat === undefined) {
+            deps.onStoryFormatMissing();
+        }
 
         deps.indexingComplete();
     }
@@ -232,11 +241,13 @@ export class IndexingQueue {
             }
         }
         const newStoryFormat = deps.index.getStoryData()?.storyFormat;
-        if (
-            newStoryFormat !== undefined &&
-            storyFormatsDiffer(newStoryFormat, oldStoryFormat)
-        ) {
+        if (newStoryFormat === undefined) {
+            // Say so before parsing, in case the format returns partway through
+            deps.onStoryFormatMissing();
+        } else if (storyFormatsDiffer(newStoryFormat, oldStoryFormat)) {
             deps.onStoryFormatChange(newStoryFormat);
+        } else {
+            deps.onStoryFormatUnchanged();
         }
 
         // Parsing depends on the custom macros, so load them first. They may have

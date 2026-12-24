@@ -34,6 +34,8 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         validateDocument: async (d) => void calls.push(`validate:${d.uri}`),
         sendDecorationRanges: (uri) => void calls.push(`decor:${uri}`),
         onStoryFormatChange: () => {},
+        onStoryFormatUnchanged: () => {},
+        onStoryFormatMissing: () => {},
         reindexTweeFiles: () => void calls.push("reindexTwee"),
         updateMacroConfigs: async (changed) =>
             void calls.push(`macros:${changed}`),
@@ -102,6 +104,21 @@ describe("Indexing Queue", () => {
             /^error:Workspace indexing stopped early: Error: boom\n\s+at /,
         );
         expect(reading.calls[2]).to.equal("complete");
+    });
+
+    it("should report a missing story format even if finding files fails", async () => {
+        let missing = 0;
+        const { queue } = build({
+            findProjectFiles: async () => {
+                throw new Error("boom");
+            },
+            onStoryFormatMissing: () => missing++,
+        });
+
+        queue.indexWorkspace();
+        await queue.run();
+
+        expect(missing).to.equal(1);
     });
 
     it("should index and validate every other file if one fails to parse", async () => {
