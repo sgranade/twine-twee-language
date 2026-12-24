@@ -2670,7 +2670,7 @@ describe("SugarCube Parser", () => {
             });
         }
 
-        it("should capture a reference for a known macro", () => {
+        it("should capture a custom macro's use as a story macro reference", () => {
             const header = ":: Passage\n";
             const passage = "Macro: <<testy>>";
             const callbacks = new MockCallbacks();
@@ -2701,7 +2701,7 @@ describe("SugarCube Parser", () => {
                     "fake-uri",
                     Range.create(1, 9, 1, 14),
                 ),
-                kind: OSugarCubeSymbolKind.KnownMacro,
+                kind: OSugarCubeSymbolKind.StoryMacro,
             });
         });
 
@@ -3561,7 +3561,7 @@ describe("SugarCube Parser", () => {
                             "fake-uri",
                             Range.create(1, 12, 1, 13),
                         ),
-                        kind: OSugarCubeSymbolKind.KnownMacro,
+                        kind: OSugarCubeSymbolKind.StoryMacro,
                     },
                 ]);
             });
@@ -3615,7 +3615,7 @@ describe("SugarCube Parser", () => {
                             "fake-uri",
                             Range.create(1, 12, 1, 13),
                         ),
-                        kind: OSugarCubeSymbolKind.KnownMacro,
+                        kind: OSugarCubeSymbolKind.StoryMacro,
                     },
                     {
                         contents: "$testy",

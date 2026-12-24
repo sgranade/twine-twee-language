@@ -27,6 +27,7 @@ import {
 } from "../types";
 import {
     allMacros,
+    isBuiltInMacro,
     MacroInfo,
     MacroParent,
     parseArgsAsTwineScript,
@@ -1107,14 +1108,15 @@ function captureMacroRefAndTokens(
             createSymbolFor(
                 macroName,
                 macroIndex,
-                macroInfo !== undefined
+                isBuiltInMacro(macroName)
                     ? OSugarCubeSymbolKind.KnownMacro
                     : OSugarCubeSymbolKind.StoryMacro,
                 state.textDocument,
             ),
         );
-    } else if (macroInfo === undefined && macroNameWithEnd.startsWith("/")) {
-        // Record a story macro's `<</name>>` so's renaming it can rewrite it
+    } else if (!isBuiltInMacro(macroName) && macroNameWithEnd.startsWith("/")) {
+        // Record a (possible) story macro's `<</name>>` so's renaming it
+        // can rewrite it
         state.callbacks.onSymbolReference(
             createSymbolFor(
                 macroName,

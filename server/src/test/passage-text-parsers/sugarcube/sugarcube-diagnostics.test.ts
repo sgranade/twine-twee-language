@@ -544,7 +544,7 @@ describe("SugarCube Diagnostics", () => {
 
         // Each row is [macro used, widget definitions as [name, container?,
         // uri], whether it warns as an unknown macro]
-        for (const [used, defs, warns] of [
+        const endTagRows: [string, [string, boolean, string][], boolean][] = [
             ["endw", [["w", true, "other-uri"]], false],
             ["endw", [["w", true, "fake-uri"]], false],
             ["endw", [["w", false, "other-uri"]], true],
@@ -565,7 +565,8 @@ describe("SugarCube Diagnostics", () => {
                 ],
                 false,
             ],
-        ] as const) {
+        ];
+        for (const [used, defs, warns] of endTagRows) {
             it(`should ${warns ? "" : "not "}warn on <<${used}>> with widgets ${JSON.stringify(defs)}`, () => {
                 const doc = buildDocument({
                     uri: "fake-uri",

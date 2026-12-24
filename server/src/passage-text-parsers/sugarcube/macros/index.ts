@@ -1,3 +1,4 @@
+import { hasOwnProperty } from "../../../utilities";
 import { EnumRecord } from "../types";
 import {
     audioMacro,
@@ -178,6 +179,25 @@ export function allMacros(): Readonly<Record<string, MacroInfo>> {
  */
 export function allBuiltInMacros(): Readonly<Record<string, MacroInfo>> {
     return { ...macros };
+}
+
+/**
+ * Is a macro built in to SugarCube?
+ *
+ * @param name Macro name.
+ */
+export function isBuiltInMacro(name: string): boolean {
+    return hasOwnProperty(macros, name);
+}
+
+/**
+ * Is a macro a custom one (declared by a T3LT config file)? A built-in
+ * macro that a config file redeclares is still built-in.
+ *
+ * @param name Macro name.
+ */
+export function isCustomMacro(name: string): boolean {
+    return !isBuiltInMacro(name) && hasOwnProperty(getAllCustomMacros(), name);
 }
 
 /**

@@ -9,10 +9,10 @@ import type { MacroInfo } from "./macros/types";
  * Kind of a SugarCube symbol.
  */
 export const OSugarCubeSymbolKind = {
-    KnownMacro: TwineSymbolKind._end + 1, // Built-in or T3LT-configured macro
+    KnownMacro: TwineSymbolKind._end + 1, // Built-in macro
     // Story macro definition (`<<widget>>` or `Macro.add`), or use of any
-    // other non-built-in/T3LT macro (which may be a story macro defined
-    // elsewhere; if there's no def, it's an unknown macro)
+    // macro that isn't built-in, including a custom macro that a T3LT config
+    // file declares (one w/no definition or declaration is an unknown macro)
     StoryMacro: TwineSymbolKind._end + 2,
     Variable: TwineSymbolKind._end + 3,
     // Additional symbol for a variable being set (the
@@ -27,7 +27,7 @@ export const OSugarCubeSymbolKind = {
     AudioTrack: TwineSymbolKind._end + 11, // `<<cacheaudio>>` or `SimpleAudio.tracks.add` ID
     AudioGroup: TwineSymbolKind._end + 12, // `<<createaudiogroup>>` or `SimpleAudio.groups.add` ID
     Playlist: TwineSymbolKind._end + 13, // `<<createplaylist>>` or `SimpleAudio.lists.add` ID
-    // `<</name>>` closing a macro that isn't built-in or configured.
+    // `<</name>>` closing a macro that isn't built-in.
     StoryMacroClose: TwineSymbolKind._end + 14,
 };
 export type SugarCubeSymbolKind =

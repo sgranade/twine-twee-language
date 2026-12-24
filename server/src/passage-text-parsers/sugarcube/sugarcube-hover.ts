@@ -34,7 +34,12 @@ export function generateHover(
             },
         };
     }
-    if (refs !== undefined && refs.kind === OSugarCubeSymbolKind.KnownMacro) {
+    // Custom macros have descriptions too, and their uses are recorded as
+    // `StoryMacro`
+    if (
+        refs?.kind === OSugarCubeSymbolKind.KnownMacro ||
+        refs?.kind === OSugarCubeSymbolKind.StoryMacro
+    ) {
         const macro = api.allMacros()[refs.contents];
         if (macro?.description !== undefined) {
             // Note that `parseEnums()` is parsing custom macro enums

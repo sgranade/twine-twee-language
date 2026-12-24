@@ -15,9 +15,13 @@ import { generateHover } from "../hover";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
 import { ParseLevel } from "../parser-types";
 import { Index, ScriptFileRole } from "../project-index";
+import {
+    removeCustomMacroDocument,
+    setCustomMacrosAndEnums,
+} from "../passage-text-parsers/sugarcube/macros";
 import { OChapbookSymbolKind } from "../passage-text-parsers/chapbook/types";
 import { getReferencesToSymbolAt } from "../references";
-import { generateRenames } from "../renames";
+import { generateRenames, prepareRename } from "../renames";
 import { generateDiagnostics } from "../validator";
 
 // Essentially e2e tests for how JS vars affect Twee parsing
@@ -1180,7 +1184,8 @@ describe(".js File Story Variable References", () => {
         const js =
             'Template.add("yolo", "YOLO");\nTemplate.has("yolo");\n' +
             'SimpleAudio.groups.add(":ui", "bgm");\nSimpleAudio.tracks.add("sfx", "s.mp3");\n' +
-            'Macro.add("shout", { tags: ["loud"], handler() {} });\n';
+            'Macro.add("shout", { tags: ["loud"], handler() {} });\n' +
+            'Macro.add("conf", { tags: ["confkid"] });\nMacro.add("print", {});\n';
         const passageText =
             "Say ?yolo, then ?yolo again. " +
             '<<cacheaudio "bgm" "a.mp3">><<audio ":ui:not(bgm) bgm sfx" play>><<removeaudiogroup ":ui">>' +
@@ -1192,8 +1197,32 @@ describe(".js File Story Variable References", () => {
             '<<widget "box" container>>_contents<</widget>>\n' +
             ":: Dup\nfirst\n:: Dup\nsecond\n" +
             ':: Tidy [widget]\n<<widget "endtidy">>t<</widget>>\n' +
-            ":: Shouty\n<<shout>>x<<loud>>y<<endshout>>";
+            ":: Shouty\n<<shout>>x<<loud>>y<<endshout>>\n" +
+            ':: Configured [widget]\n<<widget "gadget">>g<</widget>>\n' +
+            ":: Uses\n<<conf>>x<<confkid>>y<</conf>><<conf>>z<</conf>><<gadget>><<bare>><<print 1>>";
         const options = { formatVersion: "2.37.3" };
+
+        // Custom macros, some of which are also story macros. They're global.
+        const configUri = "file:///t3lt.twee-config.json";
+        beforeEach(() => {
+            setCustomMacrosAndEnums(configUri, {
+                macros: [
+                    {
+                        name: "conf",
+                        container: true,
+                        description: "Conf docs",
+                    },
+                    { name: "confkid", parents: ["conf"] },
+                    { name: "gadget" },
+                    { name: "bare", description: "Bare docs" },
+                    { name: "print" },
+                    { name: "zed" },
+                ],
+                enums: {},
+            });
+        });
+        afterEach(() => removeCustomMacroDocument(configUri));
+
         // Position just inside the first occurrence of some text
         const at = (doc: TextDocument, text: string) =>
             doc.positionAt(doc.getText().indexOf(text) + 1);
@@ -1215,6 +1244,11 @@ describe(".js File Story Variable References", () => {
             ["<box>>", "file:///story.tw: box@9:10"],
             ["<shout>>", "file:///s.js: shout@4:11"],
             ["<loud>>", "file:///s.js: loud@4:29"],
+            ["<conf>>", "file:///s.js: conf@5:11"],
+            ["<confkid>>", "file:///s.js: confkid@5:28"],
+            ["<gadget>>", "file:///story.tw: gadget@19:10"],
+            ["<bare>>", []],
+            ["<print 1", []],
             ["/box>>", []],
             [
                 "[Dup]]",
@@ -1289,6 +1323,34 @@ describe(".js File Story Variable References", () => {
                     "file:///story.tw@8:10",
                 ],
             ],
+            [
+                "tw",
+                "<conf>>",
+                [
+                    "file:///s.js@5:11",
+                    "file:///story.tw@21:2",
+                    "file:///story.tw@21:32",
+                ],
+            ],
+            [
+                "tw",
+                "<confkid>>",
+                ["file:///s.js@5:28", "file:///story.tw@21:11"],
+            ],
+            [
+                "tw",
+                "<gadget>>",
+                ["file:///story.tw@19:10", "file:///story.tw@21:50"],
+            ],
+            [
+                "js",
+                'conf"',
+                [
+                    "file:///s.js@5:11",
+                    "file:///story.tw@21:2",
+                    "file:///story.tw@21:32",
+                ],
+            ],
         ] as const) {
             it(`should find the references from ${JSON.stringify(text)} in the ${file} file`, () => {
                 const { index, tw, script } = build(js, passageText, options);
@@ -1312,7 +1374,7 @@ describe(".js File Story Variable References", () => {
             });
         }
 
-        it("should not report a Macro.add container's uses, child tags, or <<endname>> as unknown macros", async () => {
+        it("should not report custom macros, or a Macro.add container's uses, child tags or <<endname>>, as unknown macros", async () => {
             const { index, tw } = build(js, passageText, options);
 
             const codes = (await generateDiagnostics(tw, index)).map(
@@ -1457,6 +1519,13 @@ describe(".js File Story Variable References", () => {
                 'Template.add("yolo", "YOLO");',
                 '<<greet>> and <<greet>><<twice>><<box>>in<</box>><<box>>out<<endbox>> [[Dup]]\n:: Widgets [widget]\n<<widget "greet">>hi<</widget>>',
             ],
+            [
+                // Only the T3LT config has a macro with the new name
+                "<say>> and",
+                "zed",
+                'Template.add("yolo", "YOLO");',
+                "<<zed>> and <<zed>>",
+            ],
         ] as const) {
             it(`should rename ${JSON.stringify(text)} to ${newName} in its definition and references`, () => {
                 const { index, tw, script } = build(js, passageText, options);
@@ -1496,6 +1565,8 @@ describe(".js File Story Variable References", () => {
             ["<audio", "sound"],
             ["<endbox>>", "endcrate"],
             ["<box>>in", "tidy"],
+            ["<say>> and", "conf"],
+            ["<bare>>", "naked"],
         ] as const) {
             it(`should refuse to rename ${JSON.stringify(text)} to ${JSON.stringify(newName)}`, () => {
                 const { index, tw } = build(js, passageText, options);
@@ -1512,13 +1583,72 @@ describe(".js File Story Variable References", () => {
             });
         }
 
+        // Each row is [file, text in it at which to rename a macro that's both
+        // a custom macro and a story macro, renamable range]
+        for (const [file, text, range] of [
+            ["tw", "<conf>>", Range.create(21, 2, 21, 6)],
+            ["js", 'conf"', Range.create(5, 11, 5, 15)],
+            ["tw", "<confkid>>", Range.create(21, 11, 21, 18)],
+            ["js", 'confkid"', Range.create(5, 28, 5, 35)],
+            ["tw", "<gadget>>", Range.create(21, 50, 21, 56)],
+            ["tw", 'gadget">>', Range.create(19, 10, 19, 16)],
+        ] as const) {
+            it(`should point to the T3LT config when renaming from ${JSON.stringify(text)} in the ${file} file`, () => {
+                const { index, tw, script } = build(js, passageText, options);
+                const doc = file === "js" ? script : tw;
+
+                const prepared = prepareRename(doc.uri, at(doc, text), index);
+                const result = generateRenames(
+                    doc.uri,
+                    at(doc, text),
+                    "fresh",
+                    index,
+                );
+
+                expect(prepared).to.eql(range);
+                expect(result).to.be.instanceOf(ResponseError);
+                expect((result as ResponseError).message).to.include(
+                    "T3LT config",
+                );
+            });
+        }
+
+        for (const text of ["<print 1", "<bare>>"]) {
+            it(`should not offer to rename ${JSON.stringify(text)}`, () => {
+                const { index, tw } = build(js, passageText, options);
+
+                expect(prepareRename(tw.uri, at(tw, text), index)).to.be
+                    .undefined;
+            });
+        }
+
+        it("should rename a container and its closing tags once the T3LT config no longer declares it", () => {
+            const { index, tw } = build(js, passageText, options);
+            removeCustomMacroDocument(configUri);
+
+            const edit = generateRenames(
+                tw.uri,
+                at(tw, "<conf>>"),
+                "fresh",
+                index,
+            ) as WorkspaceEdit;
+
+            expect(
+                TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
+            ).to.contain(
+                "<<fresh>>x<<confkid>>y<</fresh>><<fresh>>z<</fresh>>",
+            );
+        });
+
         // Each row is [text in the passage at which to hover, hover text]
         for (const [text, expected] of [
             ["?yolo", "template `yolo`"],
             ["bgm sfx", "audio track `bgm`"],
             [":ui:not", "audio group `:ui`"],
+            ["<conf>>", "Conf docs"],
+            ["<bare>>", "Bare docs"],
         ] as const) {
-            it(`should name ${expected} when hovering over ${JSON.stringify(text)}`, async () => {
+            it(`should show ${expected} when hovering over ${JSON.stringify(text)}`, async () => {
                 const { index, tw } = build(js, passageText, options);
 
                 const hover = await generateHover(tw, at(tw, text), index);

@@ -17,7 +17,7 @@ import {
     audioIdKindOf,
     isAudioId,
 } from "./sugarcube-audio";
-import { allBuiltInMacros, allMacros } from "./macros";
+import { isBuiltInMacro, isCustomMacro } from "./macros";
 import { getReferencesToSymbolAt } from "./sugarcube-references";
 import { isTemplateName } from "./sugarcube-templates";
 import {
@@ -63,8 +63,10 @@ function closingTagLocations(
 
 /**
  * Refuse renaming a story macro to a name SugarCube's `<<widget>>` or
- * `Macro.add` wouldn't take,
- * or renaming from an `<<endname>>` closing tag.
+ * `Macro.add` wouldn't take, renaming from an `<<endname>>` closing tag, or
+ * renaming a macro that a T3LT config file also declares, since the config
+ * would still have the old name. The new name can be one that only a config
+ * declares, so that the config can be changed first.
  *
  * @param oldName The story macro's current name.
  * @param newName New name for the story macro.
@@ -84,16 +86,19 @@ function refuseStoryMacroRename(
             `\`<<${oldName}>>\` closes \`<<${openingName}>>\`; rename \`${openingName}\` instead`,
         );
     }
+    if (isCustomMacro(oldName)) {
+        const also = storyMacroExists(oldName, index) ? "also " : "";
+        return refuse(
+            `a T3LT config file ${also}declares \`<<${oldName}>>\`; rename it there first`,
+        );
+    }
     if (!isMacroName(newName)) {
         return refuse(
             "a macro name starts with a letter and has only letters, digits, `_` and `-`",
         );
     }
-    if (allBuiltInMacros()[newName] !== undefined) {
+    if (isBuiltInMacro(newName)) {
         return refuse(`\`<<${newName}>>\` is a built-in macro`);
-    }
-    if (allMacros()[newName] !== undefined) {
-        return refuse(`\`<<${newName}>>\` is a configured custom macro`);
     }
     if (newName !== oldName && storyMacroExists(newName, index)) {
         return refuse(`a macro named \`${newName}\` already exists`);
@@ -186,7 +191,7 @@ export function generateRenames(
     }
     if (symbol.kind === OSugarCubeSymbolKind.KnownMacro) {
         return refuseRename(
-            `Can't rename \`${symbol.contents}\` to \`${newName}\`: \`<<${symbol.contents}>>\` is a built-in or configured macro.`,
+            `Can't rename \`${symbol.contents}\` to \`${newName}\`: \`<<${symbol.contents}>>\` is a built-in macro.`,
         );
     }
     if (symbol.kind === OSugarCubeSymbolKind.StoryMacro) {
