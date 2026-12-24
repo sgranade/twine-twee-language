@@ -46,19 +46,35 @@ export function setCustomMacrosAndEnums(
 
     customMacroAndEnumCache[uri] = macrosAndEnums;
 
-    const allEnums = getAllCustomMacroEnums();
     // If the macro enums have changed, re-parse all custom macros
-    for (const macro of enumsChanged
-        ? Object.values(getAllCustomMacros())
-        : customMacroAndEnumCache[uri].macros) {
+    resolveParameters(
+        enumsChanged ? allDocumentsMacros() : macrosAndEnums.macros,
+    );
+}
+
+/**
+ * Get every document's custom macros, including ones overridden by a macro with the
+ * same name in another document.
+ */
+function allDocumentsMacros(): MacroInfo[] {
+    return Object.values(customMacroAndEnumCache).flatMap((m) => m.macros);
+}
+
+/**
+ * Parse custom macros' parameters using the current enums.
+ */
+function resolveParameters(macros: MacroInfo[]) {
+    const allEnums = getAllCustomMacroEnums();
+    for (const macro of macros) {
         if (Array.isArray(macro.arguments)) {
             const parsedArguments = parseMacroParameters(
                 macro.arguments,
                 allEnums,
             );
-            if (!(parsedArguments instanceof Error)) {
-                macro.parsedArguments = parsedArguments;
-            }
+            // Parameters that no longer parse (say, because an enum they use
+            // went away) don't get to keep their old meaning
+            if (parsedArguments instanceof Error) delete macro.parsedArguments;
+            else macro.parsedArguments = parsedArguments;
         }
     }
 }
@@ -69,13 +85,7 @@ export function setCustomMacrosAndEnums(
  * @returns All custom macros as an object with the macros' names as the keys.
  */
 export function getAllCustomMacros(): Readonly<Record<string, MacroInfo>> {
-    const m = [];
-
-    for (const macrosAndEnums of Object.values(customMacroAndEnumCache)) {
-        m.push(...macrosAndEnums.macros);
-    }
-
-    return Object.fromEntries(m.map((el) => [el.name, el]));
+    return Object.fromEntries(allDocumentsMacros().map((el) => [el.name, el]));
 }
 
 /**
@@ -94,12 +104,17 @@ export function getAllCustomMacroEnums(): Readonly<EnumRecord> {
 }
 
 /**
- * Remove custom macros defined in a document.
+ * Remove custom macros and enums defined in a document.
  *
- * @param uri Document URI to remove custom macros for.
+ * @param uri Document URI to remove custom macros and enums for.
  */
 export function removeDocument(uri: string) {
+    const removed = customMacroAndEnumCache[uri];
     delete customMacroAndEnumCache[uri];
+    // Other documents' macros may have used the enums
+    if (removed !== undefined && Object.keys(removed.enums).length > 0) {
+        resolveParameters(allDocumentsMacros());
+    }
 }
 
 /**

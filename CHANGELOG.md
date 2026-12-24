@@ -103,6 +103,8 @@ Four big changes:
     - They no longer miss variables like `$_variable` or `_$variable` or properties after an API object's name like `Save.browser`.
     - Member-less API objects now show up in completions, as do properties on the `SugarCube` object.
     - Only offers closing macros after `<</`.
+- SugarCube: Creating, changing or deleting a T3LT config file (`*.twee-config.{json,yaml,yml}`) now updates diagnostics across the whole project.
+- SugarCube: Twee files that aren't open when the extension starts are now always checked against the project's T3LT config files.
 - Chapbook: Passage names and tags with special characters like `$` now complete properly.
 
 ## [1.1.5] - 2026 04 12

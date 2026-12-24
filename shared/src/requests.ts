@@ -3,7 +3,7 @@
 import { RequestType, RequestType0, URI } from "vscode-languageserver-protocol";
 
 /**
- * The project's files (per role) that the server indexes.
+ * The resolved file sets (per role) that the server indexes.
  *
  * @typeParam U How a file is identified. Defaults to a URI string.
  */
@@ -17,7 +17,7 @@ export interface ProjectFiles<U = URI> {
 }
 
 /**
- * Request from the server that the client find project files.
+ * Request from the server that the client resolve the project's file sets.
  */
 export const FindProjectFilesRequest: RequestType0<ProjectFiles, unknown> =
     new RequestType0("twee3/findProjectFiles");

@@ -32,9 +32,9 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import {
     CustomMessages,
     DecorationRangeInfo,
-    DiagnosticCodes,
     FindFilesRequest,
     FindProjectFilesRequest,
+    isSugarCube,
     ReadFileRequest,
     StatFileRequest,
     StoryFormat,
@@ -43,11 +43,11 @@ import {
 import { getCodeActionsAt } from "./code-actions";
 import { generateCompletions } from "./completions";
 import { getDefinitionAt } from "./definition";
-import { createDiagnosticFromRange } from "./diagnostics";
 import { describeException, ExceptionReporter } from "./exceptions";
 import { generateHover } from "./hover";
 import { updateProjectIndex, updateScriptFileIndex } from "./indexer";
 import { IndexingQueue } from "./indexing-queue";
+import { MacroConfigLoader } from "./macro-config-loader";
 import { ParseLevel } from "./parser-types";
 import { Index, ScriptFileRole } from "./project-index";
 import { getReferencesToSymbolAt } from "./references";
@@ -68,10 +68,6 @@ import {
     WorkspaceFileTracker,
 } from "./workspace-file-tracker";
 import { getSugarCubeMacroInfo } from "./passage-text-parsers/sugarcube";
-import {
-    setCustomMacrosAndEnums,
-    tweeConfigFileToMacrosAndEnums,
-} from "./passage-text-parsers/sugarcube/macros";
 
 const connection: Connection = createConnection(ProposedFeatures.all);
 
@@ -107,6 +103,14 @@ const scriptDiagnostics = new ScriptDiagnosticsPublisher({
 const indexScriptFile = (doc: TextDocument, role: ScriptFileRole) =>
     scriptDiagnostics.indexScriptFile(doc, role);
 
+const macroConfigLoader = new MacroConfigLoader({
+    readFile: (uri, langId) => fetchFile(uri, langId),
+    sendDiagnostics: (uri, diagnostics) =>
+        void connection.sendDiagnostics({ uri, diagnostics }),
+    macrosChanged: () => onSCMacroChanges(),
+    logError: (message) => connection.console.error(message),
+});
+
 const indexingQueue: IndexingQueue = new IndexingQueue({
     index: projectIndex,
     getOpenDocument: (uri) => documents.get(uri),
@@ -139,9 +143,8 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     sendDecorationRanges: (uri) => sendDecorationRanges(uri),
     // If re-indexing finds a changed story format, announce immediately
     onStoryFormatChange: (format) => storyFormatAnnouncer.announceNow(format),
-    processAllOpenDocuments: () => processAllOpenDocuments(),
-    parseMacroFile: (uri) => parseT3LTMacroFile(uri),
-    onMacroChanges: () => onSCMacroChanges(),
+    reindexTweeFiles: () => fileTracker.reindexTweeFiles(),
+    updateMacroConfigs: (changed) => macroConfigLoader.update(changed),
     fileSetsResolved: (files) => fileTracker.setFileSets(files),
     refreshDiagnostics: () => refreshDiagnostics(),
     indexingStarted: () =>
@@ -160,8 +163,9 @@ const fileTracker: WorkspaceFileTracker = new WorkspaceFileTracker({
     queue: indexingQueue,
     findProjectFiles: () => connection.sendRequest(FindProjectFilesRequest),
     isOpen: (uri) => documents.get(uri) !== undefined,
-    parseMacroFile: (uri) => parseT3LTMacroFile(uri),
-    onMacroChanges: () => onSCMacroChanges(),
+    openTweeUris: () => openTweeDocuments().map((doc) => doc.uri),
+    updateMacroConfigs: (changed, deleted) =>
+        macroConfigLoader.update(changed, deleted),
     indexScriptFile,
     readDocument: async (uri) => documents.get(uri) ?? (await fetchFile(uri)),
     scriptFilesChanged: (uris) => {
@@ -500,7 +504,7 @@ async function fetchFile(
  *
  * @param document Document to process.
  * @param parseLevel What level of parsing to do.
- * @param reindexOnStoryFormatChange If true and the story format changes, re-index all project files after a debounce. If false, just announce a story format change.
+ * @param reindexOnStoryFormatChange If true and the story format changes, re-index the workspace after a debounce. If false, just announce a story format change.
  */
 async function parseTextDocument(
     document: TextDocument,
@@ -558,7 +562,7 @@ function onSCMacroChanges() {
 function onStoryFormatChange(format: StoryFormat) {
     connection.sendNotification(CustomMessages.UpdatedStoryFormat, format);
     // If the story format is SugarCube 2, we need to look for macro definition files
-    if (format.format.toLowerCase() === "sugarcube") {
+    if (isSugarCube(format)) {
         indexingQueue.indexSugarCubeMacros();
     }
 }
@@ -586,40 +590,6 @@ function sendDecorationRanges(uri: string) {
 }
 
 /**
- * Parse a T3LT custom macro file.
- *
- * The macro file should be either a YAML or JSON file.
- *
- * @param uri URI to the macro file.
- */
-async function parseT3LTMacroFile(uri: string) {
-    const isYaml = /\.ya?ml$/.test(uri);
-    const doc = await fetchFile(uri, isYaml ? "yaml" : "json");
-    if (doc !== undefined) {
-        const parsedResults = tweeConfigFileToMacrosAndEnums(
-            doc.getText(),
-            isYaml,
-        );
-        if (parsedResults.macrosAndEnums !== undefined) {
-            setCustomMacrosAndEnums(uri, parsedResults.macrosAndEnums);
-        }
-        if (parsedResults.errors.length) {
-            const diagnostics = [
-                createDiagnosticFromRange(
-                    DiagnosticCodes.SugarCubeMacroFileError,
-                    Range.create(0, 0, 1, 0),
-                    `Problems with the configuration file: ${parsedResults.errors.join("\n")}`,
-                ),
-            ];
-            connection.sendDiagnostics({
-                uri: uri,
-                diagnostics: diagnostics,
-            });
-        }
-    }
-}
-
-/**
  * Wrap a request handler so it first handles any pending `.js` script indexing.
  * @param handler Handler to wrap.
  * @returns Wrapped handler.
@@ -636,24 +606,6 @@ function withFreshScripts<P, R>(handler: (params: P) => R): (params: P) => R {
  */
 function openTweeDocuments(): TextDocument[] {
     return documents.all().filter((doc) => !projectIndex.isScriptFile(doc.uri));
-}
-
-/**
- * Process all open documents that we're tracking.
- *
- * Used when there's a change (such as re-indexing or changing validation
- * options) that could affect parsing.
- */
-async function processAllOpenDocuments() {
-    // Parse everything before validating, since validation can depend on the result of parsing all docs
-    for (const doc of openTweeDocuments()) {
-        await parseTextDocument(doc, ParseLevel.Full, true);
-    }
-
-    await refreshDiagnostics();
-
-    // Request that the client re-do diagnostics since we've re-processed
-    connection.languages.diagnostics.refresh();
 }
 
 /**

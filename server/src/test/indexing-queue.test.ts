@@ -34,9 +34,9 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         validateDocument: async (d) => void calls.push(`validate:${d.uri}`),
         sendDecorationRanges: (uri) => void calls.push(`decor:${uri}`),
         onStoryFormatChange: () => {},
-        processAllOpenDocuments: async () => void calls.push("processAll"),
-        parseMacroFile: async (uri) => void calls.push(`macro:${uri}`),
-        onMacroChanges: () => void calls.push("macroChanges"),
+        reindexTweeFiles: () => void calls.push("reindexTwee"),
+        updateMacroConfigs: async (changed) =>
+            void calls.push(`macros:${changed}`),
         fileSetsResolved: () => {},
         refreshDiagnostics: async () => {},
         indexingStarted: () => void calls.push("started"),
@@ -233,12 +233,99 @@ describe("Indexing Queue", () => {
 
         expect(calls).to.eql([
             "parse:file:///c.tw:true",
+            "parse:file:///d.tw:true",
             "validate:file:///c.tw",
             "decor:file:///c.tw",
-            "parse:file:///d.tw:true",
             "validate:file:///d.tw",
             "decor:file:///d.tw",
             "revalidate",
+        ]);
+    });
+
+    it("should index a file again if it's requested again partway through a batch", async () => {
+        const { queue, calls } = build({
+            validateDocument: async (d) => {
+                calls.push(`validate:${d.uri}`);
+                // Both files have been parsed by now
+                if (calls.length === 3) queue.indexFile("file:///c.tw");
+            },
+            sendDecorationRanges: () => {},
+        });
+
+        queue.indexFile("file:///c.tw");
+        queue.indexFile("file:///d.tw");
+        await queue.run();
+        const firstBatch = calls.splice(0);
+        clock.tick(100);
+        await queue.run();
+
+        expect(firstBatch).to.eql([
+            "parse:file:///c.tw:true",
+            "parse:file:///d.tw:true",
+            "validate:file:///c.tw",
+            "validate:file:///d.tw",
+        ]);
+        expect(calls).to.eql([
+            "parse:file:///c.tw:true",
+            "validate:file:///c.tw",
+        ]);
+    });
+
+    it("should index the workspace again if that's requested partway through indexing it", async () => {
+        const { queue, calls } = build({
+            indexingStarted: () => {
+                calls.push("started");
+                if (calls.length === 1) queue.indexWorkspace();
+            },
+        });
+
+        queue.indexWorkspace();
+        for (let i = 0; i < 3; i++) {
+            await queue.run();
+            clock.tick(100);
+        }
+
+        expect(calls.filter((c) => c === "started")).to.have.length(2);
+    });
+
+    it("should load macro configs, then reindex Twee files", async () => {
+        const { queue, calls } = build({
+            findFiles: async () => ["file:///m.twee-config.json"],
+        });
+
+        queue.indexSugarCubeMacros();
+        await queue.run();
+
+        expect(calls).to.eql([
+            "macros:file:///m.twee-config.json",
+            "reindexTwee",
+        ]);
+    });
+
+    it("should load requested macro configs before a workspace index parses anything", async () => {
+        const { queue, calls } = build({
+            findFiles: async () => ["file:///m.twee-config.json"],
+        });
+
+        // The story format doesn't change, as when an open StoryData document
+        // was parsed before the queue ran
+        queue.indexSugarCubeMacros();
+        queue.indexWorkspace();
+        for (let i = 0; i < 3; i++) {
+            await queue.run();
+            clock.tick(100);
+        }
+
+        expect(calls).to.eql([
+            "started",
+            "story:file:///a.tw",
+            "story:file:///b.tw",
+            "macros:file:///m.twee-config.json",
+            "parse:file:///a.tw:false",
+            "parse:file:///b.tw:false",
+            "validate:file:///a.tw",
+            "validate:file:///b.tw",
+            "complete",
         ]);
     });
 

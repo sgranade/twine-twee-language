@@ -1,7 +1,12 @@
 import JSZip from "jszip";
 import { URI, Utils } from "vscode-uri";
 
-import { StoryFormat, storyFormatsDiffer } from "@tt3/shared";
+import {
+    isChapbook,
+    isSugarCube,
+    StoryFormat,
+    storyFormatsDiffer,
+} from "@tt3/shared";
 import { currentConfig } from "./config";
 import { WorkspaceProvider } from "./workspace-provider";
 
@@ -197,8 +202,7 @@ export function storyFormatSupportsDownloading(
     if (!/^\d+(\.\d+)*$/.test(storyFormat.formatVersion)) {
         return StoryFormatDownloadSupport.BadVersionFormat;
     }
-    const name = storyFormat.format.toLowerCase();
-    if (name !== "chapbook" && name !== "sugarcube") {
+    if (!isChapbook(storyFormat) && !isSugarCube(storyFormat)) {
         return StoryFormatDownloadSupport.StoryFormatNotSupported;
     }
     return StoryFormatDownloadSupport.OK;
@@ -386,10 +390,9 @@ export async function downloadStoryFormat(
         return new Error("Story format downloads require a format version");
     }
 
-    const formatName = storyFormat.format.toLowerCase();
-    if (formatName === "chapbook") {
+    if (isChapbook(storyFormat)) {
         return await downloadChapbookFormat(storyFormat.formatVersion);
-    } else if (formatName === "sugarcube") {
+    } else if (isSugarCube(storyFormat)) {
         return await downloadSugarCubeFormat(storyFormat.formatVersion);
     }
 

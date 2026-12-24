@@ -19,7 +19,7 @@ export interface IndexingQueueDeps {
     getAllOpenDocuments(): TextDocument[];
     /** Read a document (open buffer or file) via the client. */
     readDocument(uri: string): Promise<TextDocument | undefined>;
-    /** Ask the client for the project's files (Twee, story script files, included script files). */
+    /** Ask the client for the resolved file sets (Twee files, story script files, included scripts). */
     findProjectFiles(): Promise<ProjectFiles>;
     /** Ask the client for files matching a glob. */
     findFiles(glob: string): Promise<string[]>;
@@ -35,9 +35,10 @@ export interface IndexingQueueDeps {
     validateDocument(document: TextDocument): Promise<void>;
     sendDecorationRanges(uri: string): void;
     onStoryFormatChange(format: StoryFormat): void;
-    processAllOpenDocuments(): Promise<void>;
-    parseMacroFile(uri: string): Promise<void>;
-    onMacroChanges(): void;
+    /** Request every Twee file, open or not, be re-indexed. */
+    reindexTweeFiles(): void;
+    /** Load T3LT config files and report the changed macros. */
+    updateMacroConfigs(changed: string[]): Promise<void>;
     /* Callback for resolved file sets from findProjectFiles() */
     fileSetsResolved(files: ProjectFiles): void;
     /** Re-publish diagnostics for open Twee documents and all script files. */
@@ -114,22 +115,11 @@ export class IndexingQueue {
                 this.requestedFileIndexes.clear(); // since we're indexing everything
                 await this.indexAllTweeFiles();
             } else if (this.requestedFileIndexes.size > 0) {
-                for (const uri of this.requestedFileIndexes) {
-                    const doc = await this.deps.readDocument(uri);
-                    if (doc !== undefined) {
-                        await this.deps.parseDocument(
-                            doc,
-                            ParseLevel.Full,
-                            true, // Re-index on story format changes
-                        );
-                        await this.deps.validateDocument(doc);
-                        this.deps.sendDecorationRanges(doc.uri);
-                    }
-                }
-                this.requestedFileIndexes.clear();
-                await this.deps.refreshDiagnostics();
+                await this.indexRequestedFiles();
             } else if (this.sugarcubeMacroIndexRequested) {
-                await this.indexT3LTMacroFiles();
+                if (await this.indexT3LTMacroFiles()) {
+                    this.deps.reindexTweeFiles();
+                }
             }
         } finally {
             this.lastTime = Date.now();
@@ -138,10 +128,44 @@ export class IndexingQueue {
     }
 
     /**
+     * Index the individually-requested files.
+     */
+    private async indexRequestedFiles(): Promise<void> {
+        const { deps } = this;
+        // Take the whole batch now so that a file requested again while we're
+        // working through it gets indexed again
+        const uris = [...this.requestedFileIndexes];
+        this.requestedFileIndexes.clear();
+
+        // Parse everything before validating, since validation can depend on
+        // the other files. Files are re-read so as not to hold them in memory.
+        for (const uri of uris) {
+            const doc = await deps.readDocument(uri);
+            if (doc !== undefined) {
+                await deps.parseDocument(
+                    doc,
+                    ParseLevel.Full,
+                    true, // Re-index on story format changes
+                );
+            }
+        }
+        for (const uri of uris) {
+            const doc = await deps.readDocument(uri);
+            if (doc !== undefined) {
+                await deps.validateDocument(doc);
+                deps.sendDecorationRanges(doc.uri);
+            }
+        }
+        await deps.refreshDiagnostics();
+    }
+
+    /**
      * Index all Twee files in an opened project, as reported by the client.
      */
     private async indexAllTweeFiles(): Promise<void> {
         const { deps } = this;
+        // Clear this now so a request made while we're indexing isn't lost
+        this.workspaceIndexRequested = false;
         await deps.indexingStarted();
 
         // Remove all indexed files that aren't in our document store,
@@ -163,7 +187,6 @@ export class IndexingQueue {
         }
 
         deps.indexingComplete();
-        this.workspaceIndexRequested = false;
     }
 
     /**
@@ -213,12 +236,13 @@ export class IndexingQueue {
             storyFormatsDiffer(newStoryFormat, oldStoryFormat)
         ) {
             deps.onStoryFormatChange(newStoryFormat);
+        }
 
-            // The story format change may set up other processing
-            // we need before we do a full indexing.
-            if (this.sugarcubeMacroIndexRequested) {
-                await this.indexT3LTMacroFiles();
-            }
+        // Parsing depends on the custom macros, so load them first. They may have
+        // been requested by the story format change, or before we started.
+        const macrosRequested = this.sugarcubeMacroIndexRequested;
+        if (macrosRequested) {
+            await this.indexT3LTMacroFiles();
         }
 
         for (const uri of tweeFileUris) {
@@ -231,6 +255,10 @@ export class IndexingQueue {
                 );
             }
         }
+
+        // If parsing announced a story format and so requested the macros again
+        // (as when there's more than one StoryData), we've already loaded them
+        if (macrosRequested) this.sugarcubeMacroIndexRequested = false;
 
         // Index script files (which aren't validated) after parsing twee files
         for (const [uri, role] of scriptRoles) {
@@ -267,28 +295,27 @@ export class IndexingQueue {
     }
 
     /**
-     * Index all T3LT SC2 macro files in a workspace
+     * Index all T3LT SC2 macro files in a workspace.
+     *
+     * This doesn't re-parse any Twee files.
+     *
+     * @returns Whether the macro files were indexed.
      */
-    private async indexT3LTMacroFiles(): Promise<void> {
+    private async indexT3LTMacroFiles(): Promise<boolean> {
         const { deps } = this;
+        this.sugarcubeMacroIndexRequested = false;
+        let configUris: string[];
         try {
-            const sc2MacroFileUris = await deps.findFiles(
+            configUris = await deps.findFiles(
                 "**/*.twee-config.{json,yaml,yml}",
             );
-            for (const uri of sc2MacroFileUris) {
-                await deps.parseMacroFile(uri);
-            }
-
-            // Once we're done, we need to re-validate any open documents
-            await deps.processAllOpenDocuments();
-
-            deps.onMacroChanges();
         } catch (err) {
             deps.logError(
                 `Client couldn't find SugarCube 2 macro files: ${err}`,
             );
+            return false;
         }
-
-        this.sugarcubeMacroIndexRequested = false;
+        await deps.updateMacroConfigs(configUris);
+        return true;
     }
 }

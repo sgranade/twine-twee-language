@@ -1,6 +1,6 @@
 import { TextDocument } from "vscode-languageserver-textdocument";
 
-import { ProjectFiles } from "@tt3/shared";
+import { isSugarCube, ProjectFiles } from "@tt3/shared";
 import { IndexingQueue } from "./indexing-queue";
 import {
     Index,
@@ -22,14 +22,19 @@ export const maxScriptFileBytes = maxScriptFileMegs * 1024 * 1024;
  * Everything the tracker needs from the outside world.
  */
 export interface WorkspaceFileTrackerDeps {
-    index: Pick<Index, "getStoryDataUri" | "hasDocument" | "removeDocument">;
+    index: Pick<
+        Index,
+        "getStoryData" | "getStoryDataUri" | "hasDocument" | "removeDocument"
+    >;
     queue: Pick<IndexingQueue, "indexFile" | "indexWorkspace">;
     /** Ask the client for the project's resolved file sets. */
     findProjectFiles(): Promise<ProjectFiles>;
     /** Does the editor have the document open? */
     isOpen(uri: string): boolean;
-    parseMacroFile(uri: string): Promise<void>;
-    onMacroChanges(): void;
+    /** Get the open Twee documents, including ones outside the resolved file sets. */
+    openTweeUris(): string[];
+    /** Load changed T3LT config files, forget deleted ones, and report the changed macros. */
+    updateMacroConfigs(changed: string[], deleted: string[]): Promise<void>;
     logError(message: string): void;
     indexScriptFile(document: TextDocument, role: ScriptFileRole): void;
     readDocument(uri: string): Promise<TextDocument | undefined>;
@@ -76,6 +81,8 @@ export class WorkspaceFileTracker {
     private scriptRoles: Map<string, ScriptFileRole> | undefined;
     private scriptTimer: ReturnType<typeof setTimeout> | undefined;
     private pendingCreates = new Set<string>();
+    /** T3LT config files that have changed, with the latest kind of change */
+    private pendingConfigs = new Map<string, WatchedFileChange["kind"]>();
     private pendingPostDeleteWork = noPendingPostDeleteWork();
     private fileEventTimer: ReturnType<typeof setTimeout> | undefined;
     private resolveChain: Promise<unknown> = Promise.resolve();
@@ -138,8 +145,8 @@ export class WorkspaceFileTracker {
         const scriptChanges: WatchedFileChange[] = [];
         for (const change of changes) {
             if (/\.twee-config\.(json|ya?ml)$/.test(change.uri)) {
-                void this.deps.parseMacroFile(change.uri);
-                this.deps.onMacroChanges();
+                this.pendingConfigs.set(change.uri, change.kind);
+                this.scheduleFileEventFlush();
             } else if (change.kind === "created") {
                 this.pendingCreates.add(change.uri);
                 this.scheduleFileEventFlush();
@@ -170,6 +177,20 @@ export class WorkspaceFileTracker {
                 this.deps.queue.indexFile(change.uri);
             }
         }
+    }
+
+    /**
+     * Queue every Twee file to be indexed, open or not.
+     *
+     * If the file sets haven't been resolved yet, only open documents are queued,
+     * as the first workspace index has yet to parse the rest.
+     */
+    reindexTweeFiles(): void {
+        const uris = new Set([
+            ...(this.tweeFiles ?? []),
+            ...this.deps.openTweeUris(),
+        ]);
+        for (const uri of uris) this.deps.queue.indexFile(uri);
     }
 
     /**
@@ -360,10 +381,35 @@ export class WorkspaceFileTracker {
     }
 
     /**
-     * Act on the creates and post-delete work since the last flush.
+     * Update the custom macros for changed T3LT config files, then reindex the
+     * Twee files that may use them.
+     */
+    private async applyConfigChanges(
+        configs: Map<string, WatchedFileChange["kind"]>,
+    ): Promise<void> {
+        const uris = [...configs.keys()];
+        await this.deps.updateMacroConfigs(
+            uris.filter((uri) => configs.get(uri) !== "deleted"),
+            uris.filter((uri) => configs.get(uri) === "deleted"),
+        );
+        // Only SugarCube has custom macros
+        if (isSugarCube(this.deps.index.getStoryData()?.storyFormat)) {
+            this.reindexTweeFiles();
+        }
+    }
+
+    /**
+     * Act on the config changes, creates, and post-delete work since the last flush.
      */
     private flushFileEvents(): Promise<void> {
         this.fileEventTimer = undefined;
+        if (this.pendingConfigs.size > 0) {
+            const configs = this.pendingConfigs;
+            this.pendingConfigs = new Map();
+            // Everything below that parses, including a workspace index, first
+            // resolves the file sets and so waits for this to be done
+            void this.serializeResolve(() => this.applyConfigChanges(configs));
+        }
         const created = [...this.pendingCreates];
         this.pendingCreates.clear();
         const postDeleteWork = this.pendingPostDeleteWork;
@@ -447,7 +493,7 @@ export class WorkspaceFileTracker {
             return true;
         } catch (err) {
             // A re-index would cause the same failing request, so skip it
-            this.deps.logError(`Couldn't resolve the project's files: ${err}`);
+            this.deps.logError(`Couldn't resolve the file sets: ${err}`);
             return false;
         }
     }

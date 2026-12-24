@@ -1,4 +1,4 @@
-import { StoryFormat } from "@tt3/shared";
+import { isChapbook, isSugarCube, StoryFormat } from "@tt3/shared";
 import { getChapbookParser } from "./chapbook";
 import { getSugarCubeParser } from "./sugarcube";
 import type { StoryFormatParser } from "./types";
@@ -12,11 +12,10 @@ import type { StoryFormatParser } from "./types";
 export function getStoryFormatParser(
     format: StoryFormat | undefined,
 ): StoryFormatParser | undefined {
-    const formatName = format?.format.toLowerCase();
-    if (formatName === "chapbook") {
+    if (isChapbook(format)) {
         return getChapbookParser(format?.formatVersion);
     }
-    if (formatName === "sugarcube") {
+    if (isSugarCube(format)) {
         return getSugarCubeParser(format?.formatVersion);
     }
     return undefined;

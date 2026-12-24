@@ -23,6 +23,20 @@ export interface StoryFormat {
 }
 
 /**
+ * Is a story format Chapbook, ignoring the name's case?
+ */
+export function isChapbook(format: StoryFormat | undefined): boolean {
+    return format?.format.toLowerCase() === "chapbook";
+}
+
+/**
+ * Is a story format SugarCube, ignoring the name's case?
+ */
+export function isSugarCube(format: StoryFormat | undefined): boolean {
+    return format?.format.toLowerCase() === "sugarcube";
+}
+
+/**
  * Do two story formats differ?
  *
  * Format names are compared ignoring case; versions must match exactly.

@@ -7,7 +7,10 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { DiagnosticCodes, ProjectFiles } from "@tt3/shared";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
 import { IndexingQueue } from "../indexing-queue";
+import { MacroConfigLoader } from "../macro-config-loader";
 import { ParseLevel } from "../parser-types";
+import { getSugarCubeMacroInfo } from "../passage-text-parsers/sugarcube";
+import { removeCustomMacroDocument } from "../passage-text-parsers/sugarcube/macros";
 import { Index } from "../project-index";
 import { generateRenames } from "../renames";
 import { generateDiagnostics } from "../validator";
@@ -42,8 +45,9 @@ function build(
             includedScripts: [],
         }),
         isOpen: () => false,
-        parseMacroFile: async (uri) => void calls.push(`macro:${uri}`),
-        onMacroChanges: () => void calls.push("macroChanges"),
+        openTweeUris: () => [],
+        updateMacroConfigs: async (changed, deleted) =>
+            void calls.push(`macros:${changed}:${deleted}`),
         logError: (message) => void calls.push(`error:${message}`),
         indexScriptFile: (doc) => void calls.push(`script:${doc.uri}`),
         readDocument: async (uri) => twee(uri, ""),
@@ -90,6 +94,10 @@ function harness(
     const counts = { resolves: 0, workspaceIndexes: 0, revalidations: 0 };
     const missingPassageHistory: number[] = [];
     const errors: string[] = [];
+    /** Names in each macro list sent to the client. */
+    const macroLists: string[][] = [];
+    /** Files parsed in full, in order. */
+    const parsed: string[] = [];
     /** On-disk sizes that override the length of a file's text. */
     const sizes = new Map<string, number>();
     const logs: string[] = [];
@@ -126,26 +134,42 @@ function harness(
             (text === undefined ? undefined : twee(uri, text))
         );
     };
+    const configLoader = new MacroConfigLoader({
+        readFile: async (uri) => {
+            const text = files.get(uri);
+            return text === undefined ? undefined : twee(uri, text);
+        },
+        sendDiagnostics: (uri, sent) => void diagnostics.set(uri, sent),
+        macrosChanged: () =>
+            void macroLists.push(getSugarCubeMacroInfo().map((m) => m.name)),
+        logError: (message) => void errors.push(message),
+    });
+    const updateMacroConfigs = (changed: string[], deleted?: string[]) =>
+        configLoader.update(changed, deleted);
     let tracker: uut.WorkspaceFileTracker;
-    const queue = new IndexingQueue({
+    const queue: IndexingQueue = new IndexingQueue({
         index,
         getOpenDocument: (uri) => openDocs.get(uri),
         getAllOpenDocuments: () => [...openDocs.values()],
         readDocument,
         findProjectFiles: () => tracker.fetchScannableFileSets(),
-        findFiles: async () => [],
+        findFiles: async () =>
+            [...files.keys()].filter((uri) => uri.includes(".twee-config.")),
         indexStoryData: (doc) =>
             updateProjectIndex(doc, ParseLevel.StoryData, index),
         indexScriptFile: (doc, role) =>
             updateScriptFileIndex(doc, role, ParseLevel.Full, index),
-        parseDocument: async (doc, level) =>
-            updateProjectIndex(doc, level, index),
+        parseDocument: async (doc, level) => {
+            parsed.push(doc.uri);
+            updateProjectIndex(doc, level, index);
+        },
         validateDocument: validate,
         sendDecorationRanges: noop,
-        onStoryFormatChange: noop,
-        processAllOpenDocuments: async () => {},
-        parseMacroFile: async () => {},
-        onMacroChanges: noop,
+        onStoryFormatChange: ({ format }) => {
+            if (format === "SugarCube") queue.indexSugarCubeMacros();
+        },
+        reindexTweeFiles: () => tracker.reindexTweeFiles(),
+        updateMacroConfigs,
         fileSetsResolved: (sets) => tracker.setFileSets(sets),
         refreshDiagnostics,
         indexingStarted: () => void counts.workspaceIndexes++,
@@ -157,8 +181,9 @@ function harness(
         queue,
         findProjectFiles: countedResolve,
         isOpen: (uri) => openDocs.has(uri),
-        parseMacroFile: async () => {},
-        onMacroChanges: noop,
+        openTweeUris: () =>
+            [...openDocs.keys()].filter((uri) => !index.isScriptFile(uri)),
+        updateMacroConfigs,
         logError: (message) => void errors.push(message),
         indexScriptFile: (doc, role) =>
             updateScriptFileIndex(doc, role, ParseLevel.Full, index),
@@ -187,7 +212,17 @@ function harness(
         counts.workspaceIndexes = 0;
         counts.revalidations = 0;
         missingPassageHistory.length = 0;
+        macroLists.length = 0;
+        parsed.length = 0;
     };
+    /** Send watched-file events, then wait out the debounce and the queue. */
+    const change = async (...changes: uut.WatchedFileChange[]) => {
+        await tracker.handleWatchedFileChanges(changes);
+        await fakeClock.tickAsync(uut.fileEventDebounceMs);
+        await drain();
+    };
+    const messages = (uri: string) =>
+        (diagnostics.get(uri) ?? []).map((d) => d.message);
     const neverSet = (uri: string) =>
         (diagnostics.get(uri) ?? []).filter(
             (d) => d.code === DiagnosticCodes.VariableNeverSet,
@@ -198,8 +233,13 @@ function harness(
         ).length;
     return {
         tracker,
+        queue,
         index,
         files,
+        change,
+        messages,
+        macroLists,
+        parsed,
         openDocs,
         counts,
         errors,
@@ -544,17 +584,198 @@ describe("Workspace File Tracker", () => {
         });
     });
 
-    it("should reparse a changed macro config file", async () => {
-        const { tracker, calls } = build();
+    describe("T3LT Config Files", () => {
+        const configUri = "file:///a.twee-config.json";
+        const otherConfigUri = "file:///b.twee-config.json";
+        const config = (macros: object, enums: object = {}) =>
+            JSON.stringify({ "sugarcube-2": { macros, enums } });
+        const takes = (parameter: string) =>
+            config({ m: { parameters: [parameter] } });
+        const story = (body: string, format = "SugarCube") =>
+            `:: StoryData\n{"ifid": "9F187C0A-AE64-465A-8B13-B30BCE7FE8D3", "format": "${format}", "format-version": "2.36.1"}\n\n:: Start\n${body}\n`;
+        const notANumber = "Argument is not a number";
+        const useM = ':: Other\n<<m "a">>\n';
 
-        await tracker.handleWatchedFileChanges([
-            { uri: "file:///x.twee-config.json", kind: "changed" },
-        ]);
+        /** One open and one closed file that both use `<<m "a">>`. */
+        const startWith = async (
+            configs: Record<string, string>,
+            other = useM,
+        ) => {
+            const text = story('<<m "a">>');
+            const h = harness(
+                { [storyUri]: text, [otherUri]: other, ...configs },
+                { open: { [storyUri]: text } },
+            );
+            await h.start();
+            return h;
+        };
 
-        expect(calls).to.eql([
-            "macro:file:///x.twee-config.json",
-            "macroChanges",
-        ]);
+        // Custom macros are global
+        afterEach(() => {
+            removeCustomMacroDocument(configUri);
+            removeCustomMacroDocument(otherConfigUri);
+        });
+
+        it("should finish updating the macros before reindexing every Twee file", async () => {
+            const { tracker, calls, queued, index } = build({
+                openTweeUris: () => [storyUri, "file:///open.txt"],
+                updateMacroConfigs: async (changed, deleted) => {
+                    await Promise.resolve();
+                    calls.push(
+                        `macros:${changed}:${deleted}, ${queued.length} queued`,
+                    );
+                },
+            });
+            index.setStoryData(
+                {
+                    ifid: "x",
+                    storyFormat: {
+                        format: "SugarCube",
+                        formatVersion: "2.36.1",
+                    },
+                },
+                storyUri,
+            );
+
+            await tracker.handleWatchedFileChanges([
+                { uri: configUri, kind: "changed" },
+                { uri: otherConfigUri, kind: "deleted" },
+            ]);
+            await fakeClock.tickAsync(uut.fileEventDebounceMs);
+
+            expect(calls).to.eql([
+                `macros:${configUri}:${otherConfigUri}, 0 queued`,
+            ]);
+            expect(queued).to.eql([storyUri, otherUri, "file:///open.txt"]);
+        });
+
+        it("should update argument diagnostics in open and closed files when a config changes", async () => {
+            const h = await startWith({ [configUri]: takes("text") });
+            expect(h.messages(storyUri)).to.eql([]);
+            expect(h.messages(otherUri)).to.eql([]);
+
+            h.files.set(configUri, takes("number"));
+            await h.change({ uri: configUri, kind: "changed" });
+
+            expect(h.messages(storyUri).join()).to.include(notANumber);
+            expect(h.messages(otherUri).join()).to.include(notANumber);
+        });
+
+        it("should update container and <<endname>> handling when a config changes", async () => {
+            const h = await startWith(
+                { [configUri]: config({ m: {} }) },
+                ":: Other\n<<m>>x<<endm>>\n",
+            );
+            const unknown = "Unrecognized macro";
+            expect(h.messages(otherUri)).to.include(unknown);
+
+            h.files.set(configUri, config({ m: { container: true } }));
+            await h.change({ uri: configUri, kind: "changed" });
+
+            expect(h.messages(otherUri)).to.eql([
+                "<<endm>> is deprecated; use <</m>> instead",
+            ]);
+            expect(h.messages(storyUri)).to.have.length(1); // Now it's unclosed
+        });
+
+        it("should reparse and send the macro list when a config is created or deleted", async () => {
+            const h = await startWith({});
+            const unknown = h.messages(otherUri);
+            expect(unknown).to.eql(["Unrecognized macro"]);
+
+            h.files.set(configUri, takes("text"));
+            await h.change({ uri: configUri, kind: "created" });
+            expect(h.messages(storyUri)).to.eql([]);
+            expect(h.messages(otherUri)).to.eql([]);
+            expect(h.macroLists).to.have.length(1);
+            expect(h.macroLists[0]).to.include("m");
+
+            h.files.delete(configUri);
+            await h.change({ uri: configUri, kind: "deleted" });
+            expect(h.messages(storyUri)).to.eql(unknown);
+            expect(h.messages(otherUri)).to.eql(unknown);
+            expect(h.macroLists).to.have.length(2);
+            expect(h.macroLists[1]).not.to.include("m");
+        });
+
+        it("should reparse uses of an enum when the config that has it is deleted", async () => {
+            const h = await startWith({
+                [configUri]: takes("%num%"),
+                [otherConfigUri]: config({}, { num: "number" }),
+            });
+            expect(h.messages(otherUri).join()).to.include(notANumber);
+
+            h.files.delete(otherConfigUri);
+            await h.change({ uri: otherConfigUri, kind: "deleted" });
+
+            expect(h.messages(otherUri).join()).not.to.include(notANumber);
+        });
+
+        it("should reparse once, with the latest contents, for a burst of config events", async () => {
+            const h = await startWith({ [configUri]: takes("text") });
+
+            h.files.set(configUri, "{");
+            await h.tracker.handleWatchedFileChanges([
+                { uri: configUri, kind: "deleted" },
+            ]);
+            await fakeClock.tickAsync(uut.fileEventDebounceMs - 1);
+            h.files.set(otherConfigUri, config({}));
+            h.files.set(configUri, takes("number"));
+            await h.change(
+                { uri: configUri, kind: "created" },
+                { uri: otherConfigUri, kind: "created" },
+            );
+
+            expect(h.macroLists).to.have.length(1);
+            expect(h.parsed).to.eql([storyUri, otherUri]);
+            expect(h.messages(otherUri).join()).to.include(notANumber);
+        });
+
+        it("should reparse nothing in a Chapbook project", async () => {
+            const h = harness({
+                [storyUri]: story("Hi", "Chapbook"),
+                [configUri]: takes("text"),
+            });
+            await h.start();
+
+            await h.change({ uri: configUri, kind: "changed" });
+
+            expect(h.parsed).to.eql([]);
+        });
+
+        // With StoryData open, the format is known before the queue first runs,
+        // so the macros are requested separately from the workspace index
+        const startupOrders: [string, (queue: IndexingQueue) => void][] = [
+            ["with", (queue) => queue.indexWorkspace()],
+            ["without", () => {}],
+        ];
+        for (const [how, alsoRequest] of startupOrders) {
+            it(`should parse closed files with the configs loaded when StoryData is open at startup, ${how} a second workspace index`, async () => {
+                const text = story("Hi");
+                const h = harness(
+                    {
+                        [storyUri]: text,
+                        [otherUri]: useM,
+                        [configUri]: takes("number"),
+                    },
+                    { open: { [storyUri]: text } },
+                );
+                updateProjectIndex(
+                    h.openDocs.get(storyUri)!,
+                    ParseLevel.Full,
+                    h.index,
+                );
+
+                h.queue.indexWorkspace();
+                await h.drain();
+                expect(h.parsed).to.eql([storyUri, otherUri]);
+                h.queue.indexSugarCubeMacros();
+                alsoRequest(h.queue);
+                await h.drain();
+
+                expect(h.messages(otherUri).join()).to.include(notANumber);
+            });
+        }
     });
 
     describe("Script Files on Disk", () => {
