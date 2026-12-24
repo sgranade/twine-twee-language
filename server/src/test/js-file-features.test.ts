@@ -1385,6 +1385,40 @@ describe(".js File Story Variable References", () => {
             expect(codes).not.to.include("unknown-macro");
         });
 
+        // Every JavaScript object has properties with these names. Each row
+        // is [.js file, passage text for the name, codes reported on it]
+        for (const name of [
+            "constructor",
+            "toString",
+            "valueOf",
+            "hasOwnProperty",
+        ]) {
+            for (const [js, passageText, expected] of [
+                ["", `<<${name}>>`, ["unknown-macro"]],
+                ["", `<<${name} 1>>`, ["unknown-macro"]],
+                ["", `<<end${name}>>`, ["unknown-macro"]],
+                ["", `<</${name}>>`, []],
+                [`Macro.add("${name}", {});`, `<<${name} 1>>`, []],
+                [
+                    `Macro.add("${name}", { tags: [] });`,
+                    `<<${name}>>x<</${name}>>`,
+                    [],
+                ],
+            ] as const) {
+                it(`should report ${expected[0] ?? "nothing"} on ${passageText} with ${js || "no definition"}`, async () => {
+                    const { index, tw } = build(js, passageText);
+
+                    const result = await generateDiagnostics(tw, index);
+
+                    // `build`'s placeholder ifid gets a diagnostic with no code
+                    const codes = result
+                        .map((d) => d.code)
+                        .filter((code) => code !== undefined);
+                    expect(codes).to.eql(expected);
+                });
+            }
+        }
+
         it("should leave a widget's definition out of its references when asked", () => {
             const { index, tw } = build(js, passageText, options);
 

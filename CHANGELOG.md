@@ -96,6 +96,7 @@ Four big changes:
 - SugarCube: No longer incorrectly reports `<<endname>>` closing a container widget as an unknown macro.
 - SugarCube: Now lets strings in macro arguments span multiple lines.
 - SugarCube: Now parses image markup in `<style>` blocks.
+- SugarCube: A macro named after a built-in JavaScript object property, like `<<constructor>>` or `<<toString>>`, no longer crashes the extension's language server.
 - SugarCube: A bunch of fixes to completions:
     - Now includes story variables and properties only assigned to in e.g. `<<set>>` macros.
     - They no longer miss variables like `$_variable` or `_$variable` or properties after an API object's name like `Save.browser`.

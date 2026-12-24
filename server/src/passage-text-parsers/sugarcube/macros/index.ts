@@ -167,10 +167,18 @@ export {
  * Get all known SugarCube macros.
  *
  * This includes custom macros defined by T3LT macro def files.
+ *
+ * The result has no prototype, so looking up a name like `constructor`, which
+ * a story can use for its own macro, doesn't find an inherited property.
+ * Copying it with `{ ...allMacros() }` loses that.
  * @returns Macros.
  */
 export function allMacros(): Readonly<Record<string, MacroInfo>> {
-    return { ...macros, ...getAllCustomMacros() };
+    return Object.assign(
+        Object.create(null) as Record<string, MacroInfo>,
+        macros,
+        getAllCustomMacros(),
+    );
 }
 
 /**
