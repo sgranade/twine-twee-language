@@ -1,8 +1,12 @@
 import { TextDocument } from "vscode-languageserver-textdocument";
 
-import { ProjectFiles, StoryFormat, storyFormatsDiffer } from "@tt3/shared";
+import {
+    isSugarCube,
+    ProjectFiles,
+    StoryFormat,
+    storyFormatsDiffer,
+} from "@tt3/shared";
 import { stackOf } from "./exceptions";
-import { macroConfigGlob } from "./macro-config-loader";
 import { ParseLevel } from "./parser-types";
 import {
     Index,
@@ -22,8 +26,6 @@ export interface IndexingQueueDeps {
     readDocument(uri: string): Promise<TextDocument | undefined>;
     /** Ask the client for the resolved file sets (Twee files, story script files, included scripts). */
     findProjectFiles(): Promise<ProjectFiles>;
-    /** Ask the client for files matching a glob. */
-    findFiles(glob: string): Promise<string[]>;
     /** Index a story-data-only pass over a document. */
     indexStoryData(document: TextDocument): void;
     /** Index the story variables in a local `.js` file. */
@@ -43,8 +45,12 @@ export interface IndexingQueueDeps {
     onStoryFormatMissing(): void;
     /** Request indexing of every Twee file, open or not. */
     reindexTweeFiles(): void;
-    /** Load T3LT config files and report the changed macros. */
-    updateMacroConfigs(changed: string[]): Promise<void>;
+    /**
+     * Load every T3LT config file, forget ones that no longer exist and report
+     * the changed macros. Returns False if the files couldn't be found, in
+     * which case nothing changed.
+     */
+    loadAllMacroConfigs(): Promise<boolean>;
     /* Callback for resolved file sets from findProjectFiles() */
     fileSetsResolved(files: ProjectFiles): void;
     /** Re-publish diagnostics for open Twee documents and all script files. */
@@ -250,10 +256,11 @@ export class IndexingQueue {
             deps.onStoryFormatUnchanged();
         }
 
-        // Parsing depends on the custom macros, so load them first. They may have
-        // been requested by the story format change, or before we started.
-        const macrosRequested = this.sugarcubeMacroIndexRequested;
-        if (macrosRequested) {
+        // Parsing depends on the custom macros, so load them first. Do so even if
+        // no one's requested them, to catch up with any file events we missed.
+        const loadMacros =
+            this.sugarcubeMacroIndexRequested || isSugarCube(newStoryFormat);
+        if (loadMacros) {
             await this.indexT3LTMacroFiles();
         }
 
@@ -270,7 +277,7 @@ export class IndexingQueue {
 
         // If parsing announced a story format and so requested the macros again
         // (as when there's more than one StoryData), we've already loaded them
-        if (macrosRequested) this.sugarcubeMacroIndexRequested = false;
+        if (loadMacros) this.sugarcubeMacroIndexRequested = false;
 
         // Index script files (which aren't validated) after parsing twee files
         for (const [uri, role] of scriptRoles) {
@@ -314,18 +321,7 @@ export class IndexingQueue {
      * @returns Whether the macro files were indexed.
      */
     private async indexT3LTMacroFiles(): Promise<boolean> {
-        const { deps } = this;
         this.sugarcubeMacroIndexRequested = false;
-        let configUris: string[];
-        try {
-            configUris = await deps.findFiles(macroConfigGlob);
-        } catch (err) {
-            deps.logError(
-                `Client couldn't find SugarCube 2 macro files: ${err}`,
-            );
-            return false;
-        }
-        await deps.updateMacroConfigs(configUris);
-        return true;
+        return await this.deps.loadAllMacroConfigs();
     }
 }

@@ -25,7 +25,6 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
             storyScriptFiles: [],
             includedScripts: [],
         }),
-        findFiles: async () => [],
         indexStoryData: (d) => void calls.push(`story:${d.uri}`),
         indexScriptFile: (d, role) =>
             void calls.push(`script:${role}:${d.uri}`),
@@ -37,8 +36,10 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         onStoryFormatUnchanged: () => {},
         onStoryFormatMissing: () => {},
         reindexTweeFiles: () => void calls.push("reindexTwee"),
-        updateMacroConfigs: async (changed) =>
-            void calls.push(`macros:${changed}`),
+        loadAllMacroConfigs: async () => {
+            calls.push("macros");
+            return true;
+        },
         fileSetsResolved: () => {},
         refreshDiagnostics: async () => {},
         indexingStarted: () => void calls.push("started"),
@@ -306,23 +307,16 @@ describe("Indexing Queue", () => {
     });
 
     it("should load macro configs, then reindex Twee files", async () => {
-        const { queue, calls } = build({
-            findFiles: async () => ["file:///m.twee-config.json"],
-        });
+        const { queue, calls } = build();
 
         queue.indexSugarCubeMacros();
         await queue.run();
 
-        expect(calls).to.eql([
-            "macros:file:///m.twee-config.json",
-            "reindexTwee",
-        ]);
+        expect(calls).to.eql(["macros", "reindexTwee"]);
     });
 
     it("should load requested macro configs before a workspace index parses anything", async () => {
-        const { queue, calls } = build({
-            findFiles: async () => ["file:///m.twee-config.json"],
-        });
+        const { queue, calls } = build();
 
         // The story format doesn't change, as when an open StoryData document
         // was parsed before the queue ran
@@ -337,7 +331,7 @@ describe("Indexing Queue", () => {
             "started",
             "story:file:///a.tw",
             "story:file:///b.tw",
-            "macros:file:///m.twee-config.json",
+            "macros",
             "parse:file:///a.tw:false",
             "parse:file:///b.tw:false",
             "validate:file:///a.tw",
@@ -345,6 +339,40 @@ describe("Indexing Queue", () => {
             "complete",
         ]);
     });
+
+    for (const [format, loads] of [
+        ["SugarCube", 1],
+        ["Chapbook", 0],
+    ] as const) {
+        const pluralS = loads === 1 ? "" : "s";
+        it(`should load macro configs ${loads} time${pluralS} in a workspace index when the format is still ${format}`, async () => {
+            const { queue, calls, index } = build({
+                // Keep StoryData, as if it were open
+                getOpenDocument: (uri) => buildDocument({ uri }),
+            });
+            index.setStoryData(
+                {
+                    ifid: "x",
+                    storyFormat: { format, formatVersion: "2.0.0" },
+                },
+                "file:///a.tw",
+            );
+
+            queue.indexWorkspace();
+            for (let i = 0; i < 3; i++) {
+                await queue.run();
+                clock.tick(100);
+            }
+
+            expect(calls.filter((c) => c === "macros")).to.have.length(loads);
+            if (loads > 0) {
+                expect(calls.indexOf("macros")).to.be.lessThan(
+                    calls.indexOf("parse:file:///a.tw:false"),
+                );
+            }
+            expect(calls).not.to.include("reindexTwee");
+        });
+    }
 
     it("should wait the minimum time between runs", async () => {
         const { queue, calls } = build();

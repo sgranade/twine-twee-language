@@ -107,6 +107,7 @@ const indexScriptFile = (doc: TextDocument, role: ScriptFileRole) =>
     scriptDiagnostics.indexScriptFile(doc, role);
 
 const macroConfigLoader = new MacroConfigLoader({
+    findMacroConfigs: () => findMacroConfigs(),
     readFile: (uri, langId) => fetchFile(uri, langId),
     sendDiagnostics: (uri, diagnostics) =>
         void connection.sendDiagnostics({ uri, diagnostics }),
@@ -120,7 +121,6 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     getAllOpenDocuments: () => documents.all(),
     readDocument: (uri) => readDocument(uri),
     findProjectFiles: () => fileTracker.fetchScannableFileSets(),
-    findFiles: (glob) => connection.sendRequest(FindFilesRequest, glob),
     indexStoryData: (doc) =>
         updateProjectIndex(
             doc,
@@ -148,8 +148,8 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     onStoryFormatChange: (format) => storyFormatAnnouncer.announceNow(format),
     onStoryFormatUnchanged: () => storyFormatAnnouncer.formatUnchangedByIndex(),
     onStoryFormatMissing: () => storyFormatAnnouncer.formatMissingFromIndex(),
-    reindexTweeFiles: () => fileTracker.reindexTweeFiles(),
-    updateMacroConfigs: (changed) => macroConfigLoader.update(changed),
+    reindexTweeFiles: () => void fileTracker.reindexTweeFiles(),
+    loadAllMacroConfigs: () => macroConfigLoader.loadAll(),
     fileSetsResolved: (files) => fileTracker.setFileSets(files),
     refreshDiagnostics: () => refreshDiagnostics(),
     indexingStarted: () =>
@@ -171,6 +171,8 @@ const fileTracker: WorkspaceFileTracker = new WorkspaceFileTracker({
     openTweeUris: () => openTweeDocuments().map((doc) => doc.uri),
     updateMacroConfigs: (changed, deleted) =>
         macroConfigLoader.update(changed, deleted),
+    knownMacroConfigs: () => macroConfigLoader.getKnownUris(),
+    findMacroConfigs: () => findMacroConfigs(),
     storyDataDeleted: () => storyFormatAnnouncer.formatMayHaveChanged(),
     indexScriptFile,
     readDocument: async (uri) => documents.get(uri) ?? (await fetchFile(uri)),
@@ -507,13 +509,17 @@ async function fetchFile(
 }
 
 /**
+ * Find every T3LT config file in the workspace.
+ */
+function findMacroConfigs(): Promise<string[]> {
+    return connection.sendRequest(FindFilesRequest, macroConfigGlob);
+}
+
+/**
  * Get the current text of every T3LT config file, including unsaved edits.
  */
 async function readMacroConfigs(): Promise<ConfigFileText[]> {
-    const uris = await connection.sendRequest(
-        FindFilesRequest,
-        macroConfigGlob,
-    );
+    const uris = await findMacroConfigs();
     return Promise.all(
         uris.map(async (uri) => {
             try {

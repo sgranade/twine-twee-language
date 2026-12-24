@@ -24,7 +24,12 @@ export const maxScriptFileBytes = maxScriptFileMegs * 1024 * 1024;
 export interface WorkspaceFileTrackerDeps {
     index: Pick<
         Index,
-        "getStoryData" | "getStoryDataUri" | "hasDocument" | "removeDocument"
+        | "getIndexedUris"
+        | "getScriptFileUris"
+        | "getStoryData"
+        | "getStoryDataUri"
+        | "hasDocument"
+        | "removeDocument"
     >;
     queue: Pick<IndexingQueue, "indexFile" | "indexWorkspace">;
     /** Ask the client for the project's resolved file sets. */
@@ -35,6 +40,10 @@ export interface WorkspaceFileTrackerDeps {
     openTweeUris(): string[];
     /** Load changed T3LT config files, forget deleted ones, and report the changed macros. */
     updateMacroConfigs(changed: string[], deleted: string[]): Promise<void>;
+    /** Get every T3LT config file we've tried to load and that hasn't been deleted since. */
+    knownMacroConfigs(): string[];
+    /** Ask the client for every T3LT config file in the workspace. */
+    findMacroConfigs(): Promise<string[]>;
     /** The file containing StoryData was deleted and removed from the index. */
     storyDataDeleted(): void;
     logError(message: string): void;
@@ -51,7 +60,9 @@ export interface WorkspaceFileTrackerDeps {
 }
 
 /**
- * A change to a watched file.
+ * A change to a watched file or folder.
+ *
+ * A change to a folder may be the only sign that the files in it changed.
  */
 export interface WatchedFileChange {
     uri: string;
@@ -68,6 +79,13 @@ interface PendingPostDeleteWork {
     scriptFiles: boolean;
     /** Something was removed from the index (requires re-validation of open Twee docs). */
     any: boolean;
+}
+
+/**
+ * Is a URI the same as another, or inside it if that's a folder?
+ */
+function isAtOrIn(uri: string, fileOrFolder: string): boolean {
+    return uri === fileOrFolder || uri.startsWith(fileOrFolder + "/");
 }
 
 function noPendingPostDeleteWork(): PendingPostDeleteWork {
@@ -87,6 +105,8 @@ export class WorkspaceFileTracker {
     private pendingConfigs = new Map<string, WatchedFileChange["kind"]>();
     private pendingPostDeleteWork = noPendingPostDeleteWork();
     private fileEventTimer: ReturnType<typeof setTimeout> | undefined;
+    /** Files and folders deleted since the running file set resolve began, or undefined if there isn't one */
+    private deletedDuringResolve: string[] | undefined;
     private resolveChain: Promise<unknown> = Promise.resolve();
     /** Cache of oversized `.js` files from the previous resolve */
     private oversizedScripts = new Set<string>();
@@ -145,15 +165,18 @@ export class WorkspaceFileTracker {
     ): Promise<void> {
         const tweeChanges: WatchedFileChange[] = [];
         const scriptChanges: WatchedFileChange[] = [];
+        // Finding the known files is slow enough to do only once per burst of deletions
+        let knownFiles: Set<string> | undefined;
         for (const change of changes) {
-            if (/\.twee-config\.(json|ya?ml)$/.test(change.uri)) {
+            if (change.kind === "deleted") {
+                knownFiles ??= this.knownTweeAndScriptFiles();
+                this.handleDeleted(change.uri, knownFiles);
+            } else if (/\.twee-config\.(json|ya?ml)$/.test(change.uri)) {
                 this.pendingConfigs.set(change.uri, change.kind);
                 this.scheduleFileEventFlush();
             } else if (change.kind === "created") {
                 this.pendingCreates.add(change.uri);
                 this.scheduleFileEventFlush();
-            } else if (change.kind === "deleted") {
-                this.handleDeleted(change.uri);
             } else if (change.uri.endsWith(".js")) {
                 scriptChanges.push(change);
             } else {
@@ -185,14 +208,20 @@ export class WorkspaceFileTracker {
      * Queue every Twee file to be indexed, open or not.
      *
      * If the file sets haven't been resolved yet, only open documents are queued,
-     * as the first workspace index has yet to parse the rest.
+     * as the first workspace index has yet to parse the rest. Open documents
+     * that aren't indexed are skipped, since their files were deleted.
+     *
+     * @returns Whether any files were queued.
      */
-    reindexTweeFiles(): void {
+    reindexTweeFiles(): boolean {
         const uris = new Set([
             ...(this.tweeFiles ?? []),
-            ...this.deps.openTweeUris(),
+            ...this.deps
+                .openTweeUris()
+                .filter((uri) => this.deps.index.hasDocument(uri)),
         ]);
         for (const uri of uris) this.deps.queue.indexFile(uri);
+        return uris.size > 0;
     }
 
     /**
@@ -250,6 +279,23 @@ export class WorkspaceFileTracker {
     }
 
     private async findScannableProjectFiles(): Promise<ProjectFiles> {
+        const deleted: string[] = [];
+        this.deletedDuringResolve = deleted;
+        try {
+            return await this.findExistingScannableFiles(deleted);
+        } finally {
+            this.deletedDuringResolve = undefined;
+        }
+    }
+
+    /**
+     * Find the project's files (minus too-large script files and deleted files).
+     *
+     * @param deleted Files and folders deleted so far. May grow while we're searching.
+     */
+    private async findExistingScannableFiles(
+        deleted: readonly string[],
+    ): Promise<ProjectFiles> {
         const files = await this.deps.findProjectFiles();
         const scripts = [...files.storyScriptFiles, ...files.includedScripts];
         const oversized = new Set<string>();
@@ -262,14 +308,13 @@ export class WorkspaceFileTracker {
         for (const uri of scripts.filter((u) => oversized.has(u))) {
             this.reportOversized(uri);
         }
+        // The search may have found files before they were deleted
+        const exists = (uri: string) => !deleted.some((d) => isAtOrIn(uri, d));
+        const isScannable = (uri: string) => !oversized.has(uri) && exists(uri);
         return {
-            tweeFiles: files.tweeFiles,
-            storyScriptFiles: files.storyScriptFiles.filter(
-                (uri) => !oversized.has(uri),
-            ),
-            includedScripts: files.includedScripts.filter(
-                (uri) => !oversized.has(uri),
-            ),
+            tweeFiles: files.tweeFiles.filter(exists),
+            storyScriptFiles: files.storyScriptFiles.filter(isScannable),
+            includedScripts: files.includedScripts.filter(isScannable),
         };
     }
 
@@ -300,11 +345,49 @@ export class WorkspaceFileTracker {
     }
 
     /**
-     * Handle a deleted file.
+     * Get every Twee and `.js` file we know about.
+     *
+     * The index isn't enough, as a workspace index temporarily removes closed files from it.
      */
-    private handleDeleted(uri: string): void {
-        if (!this.deps.index.hasDocument(uri)) return;
+    private knownTweeAndScriptFiles(): Set<string> {
+        return new Set([
+            ...this.deps.index.getIndexedUris(),
+            ...this.deps.index.getScriptFileUris(),
+            ...(this.tweeFiles ?? []),
+            ...(this.scriptRoles?.keys() ?? []),
+        ]);
+    }
 
+    /**
+     * Handle a deleted file or folder.
+     *
+     * @param deletedUri URI of the file or folder.
+     * @param knownFiles Known Twee and `.js` files. Deleted ones are removed from it.
+     */
+    private handleDeleted(deletedUri: string, knownFiles: Set<string>): void {
+        this.deletedDuringResolve?.push(deletedUri);
+        const configs = [
+            ...this.deps.knownMacroConfigs(),
+            ...this.pendingConfigs.keys(),
+        ];
+        for (const uri of configs) {
+            if (isAtOrIn(uri, deletedUri)) {
+                this.pendingConfigs.set(uri, "deleted");
+                this.scheduleFileEventFlush();
+            }
+        }
+        for (const uri of knownFiles) {
+            if (isAtOrIn(uri, deletedUri)) {
+                knownFiles.delete(uri);
+                this.forgetDeletedFile(uri);
+            }
+        }
+    }
+
+    /**
+     * Forget a deleted Twee or `.js` file.
+     */
+    private forgetDeletedFile(uri: string): void {
         const pending = this.pendingPostDeleteWork;
         const hadStoryData = this.deps.index.getStoryDataUri() === uri;
         if (hadStoryData) pending.storyData = true;
@@ -385,63 +468,90 @@ export class WorkspaceFileTracker {
     }
 
     /**
-     * Update the custom macros for changed T3LT config files, then reindex the
-     * Twee files that may use them.
+     * Find the T3LT config files among created files and folders.
+     */
+    private async findCreatedConfigs(created: string[]): Promise<string[]> {
+        try {
+            const configs = await this.deps.findMacroConfigs();
+            return configs.filter((config) =>
+                created.some((uri) => isAtOrIn(config, uri)),
+            );
+        } catch (err) {
+            this.deps.logError(`Couldn't find T3LT config files: ${err}`);
+            return [];
+        }
+    }
+
+    /**
+     * Update the custom macros for changed T3LT config files.
+     *
+     * @returns Whether Twee files may need reindexing.
      */
     private async applyConfigChanges(
         configs: Map<string, WatchedFileChange["kind"]>,
-    ): Promise<void> {
+    ): Promise<boolean> {
+        if (configs.size === 0) return false;
         const uris = [...configs.keys()];
         await this.deps.updateMacroConfigs(
             uris.filter((uri) => configs.get(uri) !== "deleted"),
             uris.filter((uri) => configs.get(uri) === "deleted"),
         );
         // Only SugarCube has custom macros
-        if (isSugarCube(this.deps.index.getStoryData()?.storyFormat)) {
-            this.reindexTweeFiles();
-        }
+        return isSugarCube(this.deps.index.getStoryData()?.storyFormat);
     }
 
     /**
-     * Act on the config changes, creates, and post-delete work since the last flush.
+     * Act on the config changes, creates and post-delete work since the last flush.
      */
     private flushFileEvents(): Promise<void> {
         this.fileEventTimer = undefined;
-        if (this.pendingConfigs.size > 0) {
-            const configs = this.pendingConfigs;
-            this.pendingConfigs = new Map();
-            // Everything below that parses, including a workspace index, first
-            // resolves the file sets and so waits for this to be done
-            void this.serializeResolve(() => this.applyConfigChanges(configs));
-        }
+        const configs = this.pendingConfigs;
+        this.pendingConfigs = new Map();
         const created = [...this.pendingCreates];
         this.pendingCreates.clear();
         const postDeleteWork = this.pendingPostDeleteWork;
         this.pendingPostDeleteWork = noPendingPostDeleteWork();
         if (postDeleteWork.storyData) {
             // A workspace index re-resolves, re-registers and revalidates
-            // everything so we don't care if there's pending post-delete work
+            // everything so we don't care if there's other pending work. It
+            // first resolves the file sets and so waits its turn behind the
+            // config changes.
+            const configsApplied = this.serializeResolve(async () => {
+                if (await this.applyConfigChanges(configs)) {
+                    this.reindexTweeFiles();
+                }
+            });
             this.deps.queue.indexWorkspace();
-            return Promise.resolve();
+            return configsApplied;
         }
         return this.serializeResolve(async () => {
             let reregister = postDeleteWork.scriptFiles;
             let revalidate = postDeleteWork.any;
             let tweeQueued = false;
             const previous = this.scriptRoles;
-            if (created.length > 0 && (await this.fetchFileSets())) {
+            const resolved = created.length > 0 && (await this.fetchFileSets());
+            if (created.length > 0) {
+                // Any of them could be a folder, even one named like a file
+                for (const uri of await this.findCreatedConfigs(created)) {
+                    configs.set(uri, "created");
+                }
+            }
+            // Update the macros before anything's parsed
+            const reindexAll = await this.applyConfigChanges(configs);
+            if (resolved) {
                 if (previous !== undefined) {
                     const change = await this.applyScriptSetChange(previous);
                     reregister ||= change.membershipChanged;
                     revalidate ||= change.indexChanged;
                 }
-                for (const uri of created) {
-                    if (this.isTrackedTweeFile(uri)) {
+                for (const uri of this.tweeFiles ?? []) {
+                    if (created.some((c) => isAtOrIn(uri, c))) {
                         this.deps.queue.indexFile(uri);
                         tweeQueued = true;
                     }
                 }
             }
+            if (reindexAll && this.reindexTweeFiles()) tweeQueued = true;
             if (reregister) {
                 this.deps.scriptFilesChanged([
                     ...(this.scriptRoles?.keys() ?? []),

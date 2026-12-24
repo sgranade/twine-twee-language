@@ -55,6 +55,8 @@ function build(
         openTweeUris: () => [],
         updateMacroConfigs: async (changed, deleted) =>
             void calls.push(`macros:${changed}:${deleted}`),
+        knownMacroConfigs: () => [],
+        findMacroConfigs: async () => [],
         storyDataDeleted: () => {},
         logError: (message) => void calls.push(`error:${message}`),
         indexScriptFile: (doc) => void calls.push(`script:${doc.uri}`),
@@ -99,7 +101,12 @@ function harness(
     );
     const index = new Index();
     const diagnostics = new Map<string, Diagnostic[]>();
-    const counts = { resolves: 0, workspaceIndexes: 0, revalidations: 0 };
+    const counts = {
+        resolves: 0,
+        configSearches: 0,
+        workspaceIndexes: 0,
+        revalidations: 0,
+    };
     const missingPassageHistory: number[] = [];
     const errors: string[] = [];
     /** Names in each macro list sent to the client. */
@@ -146,7 +153,12 @@ function harness(
             (text === undefined ? undefined : twee(uri, text))
         );
     };
+    const findMacroConfigs = async () => {
+        counts.configSearches++;
+        return [...files.keys()].filter((uri) => uri.includes(".twee-config."));
+    };
     const configLoader = new MacroConfigLoader({
+        findMacroConfigs,
         readFile: async (uri) => {
             const text = files.get(uri);
             return text === undefined ? undefined : twee(uri, text);
@@ -156,8 +168,6 @@ function harness(
             void macroLists.push(getSugarCubeMacroInfo().map((m) => m.name)),
         logError: (message) => void errors.push(message),
     });
-    const updateMacroConfigs = (changed: string[], deleted?: string[]) =>
-        configLoader.update(changed, deleted);
     let tracker: uut.WorkspaceFileTracker;
     const announcer = new StoryFormatAnnouncer({
         getStoryFormat: () => index.getStoryData()?.storyFormat,
@@ -183,8 +193,6 @@ function harness(
         getAllOpenDocuments: () => [...openDocs.values()],
         readDocument,
         findProjectFiles: () => tracker.fetchScannableFileSets(),
-        findFiles: async () =>
-            [...files.keys()].filter((uri) => uri.includes(".twee-config.")),
         indexStoryData: (doc) =>
             updateProjectIndex(doc, ParseLevel.StoryData, index),
         indexScriptFile: (doc, role) =>
@@ -200,7 +208,7 @@ function harness(
         onStoryFormatUnchanged: () => announcer.formatUnchangedByIndex(),
         onStoryFormatMissing: () => announcer.formatMissingFromIndex(),
         reindexTweeFiles: () => tracker.reindexTweeFiles(),
-        updateMacroConfigs,
+        loadAllMacroConfigs: () => configLoader.loadAll(),
         fileSetsResolved: (sets) => tracker.setFileSets(sets),
         refreshDiagnostics,
         indexingStarted: () => void counts.workspaceIndexes++,
@@ -214,7 +222,10 @@ function harness(
         isOpen: (uri) => openDocs.has(uri),
         openTweeUris: () =>
             [...openDocs.keys()].filter((uri) => !index.isScriptFile(uri)),
-        updateMacroConfigs,
+        updateMacroConfigs: (changed, deleted) =>
+            configLoader.update(changed, deleted),
+        knownMacroConfigs: () => configLoader.getKnownUris(),
+        findMacroConfigs,
         storyDataDeleted: () => announcer.formatMayHaveChanged(),
         logError: (message) => void errors.push(message),
         indexScriptFile: (doc, role) =>
@@ -242,6 +253,7 @@ function harness(
         await drain();
         await refreshDiagnostics();
         counts.resolves = 0;
+        counts.configSearches = 0;
         counts.workspaceIndexes = 0;
         counts.revalidations = 0;
         missingPassageHistory.length = 0;
@@ -661,6 +673,7 @@ describe("Workspace File Tracker", () => {
         it("should finish updating the macros before reindexing every Twee file", async () => {
             const { tracker, calls, queued, index } = build({
                 openTweeUris: () => [storyUri, "file:///open.txt"],
+                knownMacroConfigs: () => [configUri, otherConfigUri],
                 updateMacroConfigs: async (changed, deleted) => {
                     await Promise.resolve();
                     calls.push(
@@ -668,6 +681,11 @@ describe("Workspace File Tracker", () => {
                     );
                 },
             });
+            updateProjectIndex(
+                twee("file:///open.txt", ":: Open\n"),
+                ParseLevel.Full,
+                index,
+            );
             index.setStoryData(
                 {
                     ifid: "x",
@@ -839,6 +857,30 @@ describe("Workspace File Tracker", () => {
 
             expect(h.parsed).to.eql([]);
         });
+
+        for (const storyDataOpen of [true, false]) {
+            it(`should catch up with configs on a workspace index, parsing once, with StoryData ${storyDataOpen ? "open" : "closed"}`, async () => {
+                const text = story('<<m "a">>');
+                const h = harness(
+                    {
+                        [storyUri]: text,
+                        [otherUri]: useM,
+                        [configUri]: takes("text"),
+                    },
+                    { open: storyDataOpen ? { [storyUri]: text } : {} },
+                );
+                await h.start();
+
+                // No events, as when files.watcherExclude hides them
+                h.files.delete(configUri);
+                h.queue.indexWorkspace();
+                await h.drain();
+
+                expect(h.messages(otherUri)).to.eql(["Unrecognized macro"]);
+                expect(h.parsed).to.eql([storyUri, otherUri]);
+                expect(h.macroLists).to.have.length(1);
+            });
+        }
 
         // With StoryData open, the format is known before the queue first runs,
         // so the macros are requested separately from the workspace index
@@ -1199,6 +1241,347 @@ describe("Workspace File Tracker", () => {
 
             expect(indexedNames(h)).to.eql(["$gold", "m"]);
             expect(h.counts.workspaceIndexes).to.eql(2);
+        });
+    });
+
+    describe("Folders", () => {
+        const storyData =
+            ':: StoryData\n{"ifid": "9F187C0A-AE64-465A-8B13-B30BCE7FE8D3", "format": "SugarCube", "format-version": "2.36.1"}\n';
+        const linksToNext = storyData + "\n:: Start\n[[Next]]\n";
+        const usesM = storyData + '\n:: Start\n<<m "a">>\n';
+        const config = '{"sugarcube-2": {"macros": {"m": {}}}}';
+        const configName = "c.twee-config.json";
+        const deleted = (uri: string) => ({ uri, kind: "deleted" as const });
+        const created = (uri: string) => ({ uri, kind: "created" as const });
+        type Harness = ReturnType<typeof harness>;
+
+        const startWith = async (
+            disk: Record<string, string>,
+            scripts: string[] = [],
+        ) => {
+            const h = harness(disk, {
+                open:
+                    storyUri in disk
+                        ? { [storyUri]: disk[storyUri] }
+                        : undefined,
+            });
+            h.scripts.story.push(...scripts);
+            await h.start();
+            return h;
+        };
+        /** Delete a folder's files from disk without sending events. */
+        const removeFolder = (h: Harness, folder: string) => {
+            for (const uri of [...h.files.keys()]) {
+                if (uri.startsWith(folder + "/")) h.files.delete(uri);
+            }
+        };
+        /** Rename a folder on disk without sending events. */
+        const renameFolder = (h: Harness, from: string, to: string) => {
+            for (const [uri, text] of [...h.files]) {
+                if (!uri.startsWith(from + "/")) continue;
+                h.files.delete(uri);
+                h.files.set(to + uri.slice(from.length), text);
+            }
+        };
+
+        // Custom macros are global
+        afterEach(() => {
+            for (const folder of ["a", "a/sub", "b"]) {
+                removeCustomMacroDocument(`file:///${folder}/${configName}`);
+            }
+        });
+
+        it("should forget a deleted folder's Twee and .js files, but not a similarly-named folder's", async () => {
+            const story = linksToNext + "<<print $gold>>\n";
+            const h = await startWith(
+                {
+                    [storyUri]: story,
+                    "file:///a/sub/next.tw": nextText,
+                    "file:///a/s.js": setsGold,
+                    "file:///ab/other.tw": ":: Other\n",
+                },
+                ["file:///a/s.js"],
+            );
+            expect(h.missingPassages(storyUri)).to.eql(0);
+            expect(h.neverSet(storyUri)).to.eql(0);
+
+            removeFolder(h, "file:///a");
+            await h.change(deleted("file:///a"));
+
+            expect(h.index.getIndexedUris()).to.have.members([
+                storyUri,
+                "file:///ab/other.tw",
+            ]);
+            expect(h.missingPassages(storyUri)).to.eql(1);
+            expect(h.neverSet(storyUri)).to.eql(1);
+            expect(h.registrations).to.eql([[]]);
+            expect(h.counts.revalidations).to.eql(1);
+        });
+
+        it("should reindex the workspace once when a folder holding StoryData is deleted", async () => {
+            const h = await startWith({
+                "file:///a/story.tw": linksToNext,
+                "file:///a/more.tw": ":: More\n",
+                [otherUri]: nextText,
+            });
+
+            removeFolder(h, "file:///a");
+            await h.change(deleted("file:///a"));
+
+            expect(h.counts.workspaceIndexes).to.eql(1);
+            expect(h.index.getStoryData()).to.be.undefined;
+            expect(h.index.getIndexedUris()).to.eql([otherUri]);
+        });
+
+        it("should drop a deleted folder's T3LT configs and reparse once", async () => {
+            const h = await startWith({
+                [storyUri]: usesM,
+                [`file:///a/${configName}`]: config,
+                [`file:///a/sub/${configName}`]: "{", // Never parses
+            });
+            expect(h.messages(storyUri)).to.eql([]);
+            expect(h.messages(`file:///a/sub/${configName}`)).to.have.length(1);
+
+            removeFolder(h, "file:///a");
+            await h.change(deleted("file:///a"));
+
+            expect(h.messages(storyUri)).to.eql(["Unrecognized macro"]);
+            expect(h.messages(`file:///a/sub/${configName}`)).to.eql([]);
+            expect(h.macroLists).to.have.length(1);
+            expect(h.macroLists[0]).not.to.include("m");
+            expect(h.parsed).to.eql([storyUri]);
+        });
+
+        it("should handle a deletion reported for a folder and its files once", async () => {
+            const uris = ["file:///a/next.tw", `file:///a/${configName}`];
+            const h = await startWith({
+                [storyUri]: linksToNext,
+                [uris[0]]: nextText,
+                [uris[1]]: config,
+            });
+
+            removeFolder(h, "file:///a");
+            await h.change(deleted("file:///a"), ...uris.map(deleted));
+            await h.change(...uris.map(deleted)); // Late events
+
+            expect(h.missingPassages(storyUri)).to.eql(1);
+            expect(h.macroLists).to.have.length(1);
+            expect(h.parsed).to.eql([storyUri]);
+            expect(h.counts.revalidations).to.eql(1);
+        });
+
+        it("should forget a folder deleted during a workspace index", async () => {
+            const scriptInFolder = "file:///a/s.js";
+            const h = await startWith(
+                {
+                    [storyUri]: linksToNext,
+                    "file:///a/next.tw": nextText,
+                    [scriptInFolder]: setsGold,
+                },
+                [scriptInFolder],
+            );
+            let scriptWasIndexed: boolean | undefined;
+            h.hooks.afterParse = (uri) => {
+                if (uri !== storyUri) return;
+                h.hooks.afterParse = () => {};
+                scriptWasIndexed = h.index.hasDocument(scriptInFolder);
+                removeFolder(h, "file:///a");
+                void h.tracker.handleWatchedFileChanges([deleted("file:///a")]);
+            };
+
+            h.queue.indexWorkspace();
+            await h.drain();
+            await fakeClock.tickAsync(uut.fileEventDebounceMs);
+            h.parsed.length = 0;
+            h.tracker.reindexTweeFiles();
+            await h.drain();
+
+            expect(scriptWasIndexed).to.be.false;
+            expect(h.index.getIndexedUris()).to.eql([storyUri]);
+            expect(h.registrations).to.eql([[]]);
+            expect(h.parsed).to.eql([storyUri]);
+            expect(h.missingPassages(storyUri)).to.eql(1);
+        });
+
+        it("should forget a folder deleted while its files are being searched for", async () => {
+            const nextUri = "file:///a/next.tw";
+            const scriptInFolder = "file:///a/s.js";
+            let whileSearching = () => {};
+            const h = harness(
+                {
+                    [storyUri]: linksToNext,
+                    [nextUri]: nextText,
+                    [scriptInFolder]: setsGold,
+                },
+                {
+                    open: { [storyUri]: linksToNext },
+                    findProjectFiles: async () => {
+                        const found = {
+                            tweeFiles: [storyUri, nextUri],
+                            storyScriptFiles: [scriptInFolder],
+                            includedScripts: [],
+                        };
+                        whileSearching();
+                        return found;
+                    },
+                },
+            );
+            await h.start();
+            whileSearching = () => {
+                whileSearching = () => {};
+                removeFolder(h, "file:///a");
+                void h.tracker.handleWatchedFileChanges([deleted("file:///a")]);
+            };
+
+            h.queue.indexWorkspace();
+            await h.drain();
+            await fakeClock.tickAsync(uut.fileEventDebounceMs);
+            const queued = sinon.spy(h.queue, "indexFile");
+            h.tracker.reindexTweeFiles();
+
+            expect(h.registrations).to.eql([[]]);
+            expect(queued.args).to.eql([[storyUri]]);
+        });
+
+        it("should not bring back a deleted folder's open file when its config is dropped", async () => {
+            const nextUri = "file:///a/next.tw";
+            const h = await startWith({
+                [storyUri]: linksToNext,
+                [nextUri]: nextText,
+                [`file:///a/${configName}`]: config,
+            });
+            h.openDocs.set(nextUri, twee(nextUri, nextText));
+
+            removeFolder(h, "file:///a");
+            await h.change(deleted("file:///a"));
+
+            expect(h.index.hasDocument(nextUri)).to.be.false;
+            expect(h.missingPassages(storyUri)).to.eql(1);
+        });
+
+        it("should do nothing when a deleted path matches no known file", async () => {
+            const h = await startWith({ [storyUri]: linksToNext });
+
+            await h.change(
+                deleted("file:///elsewhere"),
+                deleted("file:///picture.png"),
+                deleted("file:///unknown.tw"),
+                deleted(`file:///unknown/${configName}`),
+            );
+
+            expect(h.counts).to.eql({
+                resolves: 0,
+                configSearches: 0,
+                workspaceIndexes: 0,
+                revalidations: 0,
+            });
+            expect(h.parsed).to.eql([]);
+            expect(h.macroLists).to.eql([]);
+        });
+
+        // Library folders are often named like scripts
+        for (const folder of ["file:///a", "file:///lib.js"]) {
+            it(`should index and load a created folder's files when only ${folder} is reported`, async () => {
+                const text =
+                    storyData +
+                    '\n:: Start\n[[Next]]\n<<print $gold>><<m "a">>\n';
+                const h = await startWith({ [storyUri]: text });
+                expect(h.messages(storyUri)).to.have.length(3);
+
+                h.files.set(`${folder}/sub/next.tw`, nextText);
+                h.files.set(`${folder}/s.js`, setsGold);
+                h.files.set(`${folder}/${configName}`, config);
+                h.scripts.story.push(`${folder}/s.js`);
+                await h.change(created(folder));
+                removeCustomMacroDocument(`${folder}/${configName}`);
+
+                expect(h.messages(storyUri)).to.eql([]);
+                expect(h.registrations).to.eql([[`${folder}/s.js`]]);
+                expect(h.macroLists).to.have.length(1);
+                expect(h.counts.resolves).to.eql(1);
+                expect(h.parsed).to.have.members([
+                    storyUri,
+                    `${folder}/sub/next.tw`,
+                ]);
+                expect(h.parsed).to.have.length(2);
+            });
+        }
+
+        it("should not load configs outside a created folder", async () => {
+            const h = await startWith({ [storyUri]: usesM });
+
+            h.files.set(`file:///b/${configName}`, config);
+            await h.change(created("file:///a"));
+
+            expect(h.macroLists).to.eql([]);
+            expect(h.parsed).to.eql([]);
+        });
+
+        it("should still load a created folder's configs if resolving the file sets fails", async () => {
+            let fail = false;
+            const h = harness(
+                { [storyUri]: usesM },
+                {
+                    findProjectFiles: async () => {
+                        if (fail) throw new Error("boom");
+                        return {
+                            tweeFiles: [storyUri],
+                            storyScriptFiles: [],
+                            includedScripts: [],
+                        };
+                    },
+                },
+            );
+            await h.start();
+            fail = true;
+
+            h.files.set(`file:///a/${configName}`, config);
+            await h.change(created("file:///a"));
+
+            expect(h.messages(storyUri)).to.eql([]);
+        });
+
+        it("should move a renamed folder's files without showing broken links", async () => {
+            const text = storyData + '\n:: Start\n[[Next]]\n<<m "a">>\n';
+            const h = await startWith({
+                [storyUri]: text,
+                "file:///a/next.tw": nextText,
+                [`file:///a/${configName}`]: config,
+            });
+
+            renameFolder(h, "file:///a", "file:///b");
+            await h.change(created("file:///b"), deleted("file:///a"));
+
+            expect(h.index.getPassages("file:///a/next.tw")).to.be.undefined;
+            expect(
+                h.index
+                    .getPassages("file:///b/next.tw")
+                    ?.map((p) => p.name.contents),
+            ).to.eql(["Next"]);
+            expect(h.messages(storyUri)).to.eql([]);
+            expect(h.missingPassageHistory).to.eql([0]);
+            expect(h.macroLists).to.have.length(1);
+            expect(h.parsed).to.have.length(2);
+
+            // The macro is known under the new URI only
+            h.files.delete(`file:///b/${configName}`);
+            await h.change(deleted(`file:///b/${configName}`));
+            expect(h.messages(storyUri)).to.eql(["Unrecognized macro"]);
+        });
+
+        it("should reindex once when a folder holding StoryData and a config is renamed", async () => {
+            const h = await startWith({
+                "file:///a/story.tw": usesM,
+                [`file:///a/${configName}`]: config,
+            });
+
+            renameFolder(h, "file:///a", "file:///b");
+            await h.change(deleted("file:///a"), created("file:///b"));
+
+            expect(h.counts.workspaceIndexes).to.eql(1);
+            expect(h.index.getStoryDataUri()).to.eql("file:///b/story.tw");
+            expect(h.messages("file:///b/story.tw")).to.eql([]);
+            expect(h.parsed).to.eql(["file:///b/story.tw"]);
         });
     });
 

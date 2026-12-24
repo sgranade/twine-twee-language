@@ -20,7 +20,9 @@ function build() {
     const errors: string[] = [];
     /** Custom macros' names each time we're told the macros changed. */
     const reported: string[][] = [];
+    const search = { find: async () => [...files.keys()] };
     const loader = new uut.MacroConfigLoader({
+        findMacroConfigs: () => search.find(),
         readFile: async (fileUri, langId) => {
             const text = files.get(fileUri);
             if (text === "unreadable") throw new Error("boom");
@@ -39,7 +41,7 @@ function build() {
             ),
         logError: (message) => void errors.push(message),
     });
-    return { loader, files, shown, errors, reported };
+    return { loader, files, shown, errors, reported, search };
 }
 
 describe("Macro Config Loader", () => {
@@ -110,5 +112,59 @@ describe("Macro Config Loader", () => {
 
         expect(errors).to.eql([`Couldn't load ${uri}: Error: boom`]);
         expect(reported).to.eql([["y"]]);
+    });
+
+    describe("Loading Every Config", () => {
+        const yaml = "sugarcube-2:\n  macros:\n    y: {}\n";
+
+        it("should drop configs that no longer exist along with their errors", async () => {
+            const { loader, files, shown, reported } = build();
+            files.set(uri, "{"); // Never parses, so has no macros
+            files.set(yamlUri, yaml);
+            await loader.loadAll();
+            expect(shown.get(uri)).to.have.length(1);
+            expect(reported).to.eql([["y"]]);
+
+            files.delete(uri);
+            await loader.loadAll();
+            expect(shown.get(uri)).to.eql([]);
+            expect(loader.getKnownUris()).to.eql([yamlUri]);
+
+            files.delete(yamlUri);
+            await loader.loadAll();
+            expect(allMacros()).not.to.include.keys("y");
+            expect(reported).to.eql([["y"], ["y"], []]);
+        });
+
+        it("should drop nothing if the search fails", async () => {
+            const { loader, files, errors, reported, search } = build();
+            files.set(uri, goodJson);
+            await loader.loadAll();
+
+            search.find = async () => {
+                throw new Error("boom");
+            };
+            const loaded = await loader.loadAll();
+
+            expect(loaded).to.be.false;
+            expect(allMacros()).to.include.keys("m");
+            expect(errors).to.have.length(1);
+            expect(reported).to.have.length(1);
+        });
+
+        it("should keep a config that's created while the search is running", async () => {
+            const { loader, files, search } = build();
+            search.find = async () => {
+                files.set(uri, goodJson);
+                void loader.update([uri]);
+                await Promise.resolve();
+                return []; // The search missed it
+            };
+
+            await loader.loadAll();
+            await loader.update([]);
+
+            expect(allMacros()).to.include.keys("m");
+        });
     });
 });

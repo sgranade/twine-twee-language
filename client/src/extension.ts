@@ -44,6 +44,7 @@ import { Configuration, CustomCommands } from "./constants";
 import { signalContextEvent } from "./context";
 import { setEditorDecorationRanges, updateDecoration } from "./decorations";
 import { resolveFileSets } from "./file-sets";
+import { watchFoldersAndDeletions } from "./folder-watcher";
 import { reloadRunningGame, viewCompiledGame } from "./game-view";
 import {
     cachedStoryFormat,
@@ -510,18 +511,26 @@ export function startClient(context: vscode.ExtensionContext) {
         },
     };
 
+    const folderWatcher = watchFoldersAndDeletions(
+        vscode.workspace.createFileSystemWatcher("**", false, true, false),
+        (uri) => workspaceProvider.fs.stat(uri),
+    );
+    context.subscriptions.push(folderWatcher);
+
     // Options to control the language client
     const clientOptions: LanguageClientOptions = {
         documentSelector: [{ scheme: "file", pattern: "**/*.{tw,twee}" }],
         synchronize: {
             // Notify the server about file changes to SugarCube 2 macro
-            // definition files, Twee files, and JavaScript files
+            // definition files, Twee files, and JavaScript files, and to
+            // folders that may hold them
             fileEvents: [
                 vscode.workspace.createFileSystemWatcher(
                     "**/*.twee-config.{json,yaml,yml}",
                 ),
                 vscode.workspace.createFileSystemWatcher("**/*.{tw,twee}"),
                 vscode.workspace.createFileSystemWatcher("**/*.js"),
+                folderWatcher,
             ],
         },
         middleware: {
