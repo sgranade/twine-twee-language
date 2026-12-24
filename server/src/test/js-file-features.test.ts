@@ -15,6 +15,7 @@ import { getDefinitionAt } from "../definition";
 import { generateHover } from "../hover";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
 import { ParseLevel } from "../parser-types";
+import { ConfigFileText } from "../passage-text-parsers/types";
 import { Index, ScriptFileRole } from "../project-index";
 import {
     removeCustomMacroDocument,
@@ -1224,6 +1225,18 @@ describe(".js File Story Variable References", () => {
             });
         });
         afterEach(() => removeCustomMacroDocument(configUri));
+        const configs: ConfigFileText[] = [
+            {
+                uri: configUri,
+                version: null,
+                text: '{"sugarcube-2": {"macros": {"conf": {"container": true, "children": ["confkid"]}, "confkid": {}, "gadget": {}, "bare": {}, "print": {}, "zed": {}}}}',
+            },
+            {
+                uri: "file:///lists.twee-config.yml",
+                version: null,
+                text: "sugarcube-2:\n  macros:\n    other: # conf\n      children: [conf, gadget, twice]\n    box: {container: true}\n",
+            },
+        ];
 
         // Position just inside the first occurrence of some text
         const at = (doc: TextDocument, text: string) =>
@@ -1733,6 +1746,9 @@ describe(".js File Story Variable References", () => {
                     at(doc, text),
                     newName,
                     index,
+                    undefined,
+                    undefined,
+                    configs,
                 ) as WorkspaceEdit;
 
                 expect(
@@ -1765,6 +1781,7 @@ describe(".js File Story Variable References", () => {
             ["<box>>in", "tidy"],
             ["<say>> and", "conf"],
             ["<bare>>", "naked"],
+            ["<gadget>>", "*x"],
             ["<say>> and", "loud", "a macro or child tag named `loud`"],
             ["<box>>in", "pleat", "a macro or child tag named `endpleat`"],
         ] as [string, string, string?][]) {
@@ -1776,6 +1793,9 @@ describe(".js File Story Variable References", () => {
                     at(tw, text),
                     newName,
                     index,
+                    undefined,
+                    undefined,
+                    configs,
                 );
 
                 expect(result).to.be.instanceOf(ResponseError);
@@ -1784,34 +1804,164 @@ describe(".js File Story Variable References", () => {
         }
 
         // Each row is [file, text in it at which to rename a macro that's both
-        // a custom macro and a story macro, renamable range]
-        for (const [file, text, range] of [
-            ["tw", "<conf>>", Range.create(21, 2, 21, 6)],
-            ["js", 'conf"', Range.create(5, 11, 5, 15)],
-            ["tw", "<confkid>>", Range.create(21, 11, 21, 18)],
-            ["js", 'confkid"', Range.create(5, 28, 5, 35)],
-            ["tw", "<gadget>>", Range.create(21, 50, 21, 56)],
-            ["tw", 'gadget">>', Range.create(19, 10, 19, 16)],
+        // a custom macro and a story macro, renamable range, text the passage,
+        // the .js file and the two configs then contain]
+        const renamedConf = [
+            "<<fresh>>x<<confkid>>y<</fresh>><<fresh>>z<</fresh>>",
+            'Macro.add("fresh", { tags: ["confkid"] });',
+            '{"fresh": {"container": true, "children": ["confkid"]}',
+            "other: # conf\n      children: [fresh, gadget,",
+        ];
+        const renamedConfkid = [
+            "<<conf>>x<<fresh>>y<</conf>>",
+            'Macro.add("conf", { tags: ["fresh"] });',
+            '{"conf": {"container": true, "children": ["fresh"]}, "fresh": {}',
+            "children: [conf, gadget,",
+        ];
+        const renamedGadget = [
+            '<<widget "fresh">>g<</widget>>\n:: Uses\n<<conf>>x<<confkid>>y<</conf>><<conf>>z<</conf>><<fresh>>',
+            'Macro.add("conf"',
+            '"fresh": {}, "bare"',
+            "children: [conf, fresh,",
+        ];
+        const renamedBox = [
+            '<<fresh>>in<</fresh>><<fresh>>out<<endfresh>> [[Dup]]\n:: Widgets [widget]\n<<widget "say">>hi<</widget>>\n<<widget "twice">>a<</widget>>\n<<widget "twice">>b<</widget>>\n<<widget "fresh" container>>',
+            'Macro.add("conf"',
+            '"conf"',
+            "    fresh: {container: true}\n",
+        ];
+        for (const [file, text, range, expected] of [
+            ["tw", "<box>>in", Range.create(4, 151, 4, 154), renamedBox],
+            ["tw", 'box" container', Range.create(9, 10, 9, 13), renamedBox],
+            ["tw", "<conf>>", Range.create(21, 2, 21, 6), renamedConf],
+            ["js", 'conf"', Range.create(5, 11, 5, 15), renamedConf],
+            ["tw", "<confkid>>", Range.create(21, 11, 21, 18), renamedConfkid],
+            ["js", 'confkid"', Range.create(5, 28, 5, 35), renamedConfkid],
+            ["tw", "<gadget>>", Range.create(21, 50, 21, 56), renamedGadget],
+            ["tw", 'gadget">>', Range.create(19, 10, 19, 16), renamedGadget],
         ] as const) {
-            it(`should point to the T3LT config when renaming from ${JSON.stringify(text)} in the ${file} file`, () => {
+            it(`should rename in the story and the T3LT configs from ${JSON.stringify(text)} in the ${file} file`, () => {
                 const { index, tw, script } = build(js, passageText, options);
                 const doc = file === "js" ? script : tw;
 
                 const prepared = prepareRename(doc.uri, at(doc, text), index);
-                const result = generateRenames(
+                const edit = generateRenames(
                     doc.uri,
                     at(doc, text),
                     "fresh",
                     index,
-                );
+                    undefined,
+                    undefined,
+                    configs,
+                ) as WorkspaceEdit;
 
                 expect(prepared).to.eql(range);
-                expect(result).to.be.instanceOf(ResponseError);
-                expect((result as ResponseError).message).to.include(
-                    "T3LT config",
+                const docs = [
+                    tw,
+                    script,
+                    ...configs.map((c) =>
+                        TextDocument.create(c.uri, "yaml", 1, c.text!),
+                    ),
+                ];
+                docs.forEach((d, i) =>
+                    expect(
+                        TextDocument.applyEdits(d, edit.changes?.[d.uri] ?? []),
+                    ).to.contain(expected[i]),
                 );
             });
         }
+
+        // Each row is [description, configs' macros as YAML (undefined if the
+        // file can't be read), new name, what the refusal says]
+        for (const [what, texts, newName, expected] of [
+            [
+                "one config declares both names",
+                ["{gadget: {}, fresh: {}}"],
+                "fresh",
+                ["c0.twee-config.yaml", "both"],
+            ],
+            [
+                "two configs declare one name each",
+                ["{gadget: {}}", "{k: {name: fresh}}"],
+                "fresh",
+                ["c0.twee-config.yaml", "c1.twee-config.yaml"],
+            ],
+            [
+                "a config can't be read",
+                ["{gadget: {}}", undefined],
+                "fresh",
+                ["c1.twee-config.yaml", "read"],
+            ],
+            [
+                "a config that has the old name can't be parsed",
+                ["{gadget: {"],
+                "fresh",
+                ["c0.twee-config.yaml", "syntax"],
+            ],
+            [
+                "a config declares the old name and one that can't be parsed has the new one",
+                ["{gadget: {}}", "{fresh: {"],
+                "fresh",
+                ["c1.twee-config.yaml", "may declare `fresh`", "syntax"],
+            ],
+            [
+                "the old name comes from a YAML merge",
+                ["{a: &a {children: [gadget]}, b: {<<: *a}}"],
+                "fresh",
+                ["c0.twee-config.yaml", "merge or alias"],
+            ],
+            [
+                "the new name is another macro's key",
+                ["{gadget: {}, fresh: {name: x}}"],
+                "fresh",
+                ["c0.twee-config.yaml", "key"],
+            ],
+        ] as [string, (string | undefined)[], string, string[]][]) {
+            it(`should refuse to rename when ${what}`, () => {
+                const { index, tw } = build(js, passageText, options);
+
+                const result = generateRenames(
+                    tw.uri,
+                    at(tw, "<gadget>>"),
+                    newName,
+                    index,
+                    undefined,
+                    undefined,
+                    texts.map((macros, i) => ({
+                        uri: `file:///c${i}.twee-config.yaml`,
+                        text: macros && `sugarcube-2: {macros: ${macros}}`,
+                        version: null,
+                    })),
+                );
+
+                expect(result).to.be.instanceOf(ResponseError);
+                for (const text of expected) {
+                    expect((result as ResponseError).message).to.include(text);
+                }
+            });
+        }
+
+        it("should rename when no config declares the old name and one that can't be parsed has the new one", () => {
+            const { index, tw } = build(js, passageText, options);
+
+            const edit = generateRenames(
+                tw.uri,
+                at(tw, "<gadget>>"),
+                "fresh",
+                index,
+                undefined,
+                undefined,
+                [
+                    {
+                        uri: "file:///c.twee-config.yaml",
+                        text: "sugarcube-2: {macros: {fresh: {",
+                        version: null,
+                    },
+                ],
+            ) as WorkspaceEdit;
+
+            expect(Object.keys(edit.changes ?? {})).to.eql([tw.uri]);
+        });
 
         for (const text of ["<print 1", "<bare>>"]) {
             it(`should not offer to rename ${JSON.stringify(text)}`, () => {
@@ -1821,24 +1971,6 @@ describe(".js File Story Variable References", () => {
                     .undefined;
             });
         }
-
-        it("should rename a container and its closing tags once the T3LT config no longer declares it", () => {
-            const { index, tw } = build(js, passageText, options);
-            removeCustomMacroDocument(configUri);
-
-            const edit = generateRenames(
-                tw.uri,
-                at(tw, "<conf>>"),
-                "fresh",
-                index,
-            ) as WorkspaceEdit;
-
-            expect(
-                TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
-            ).to.contain(
-                "<<fresh>>x<<confkid>>y<</fresh>><<fresh>>z<</fresh>>",
-            );
-        });
 
         // Each row is [text in the passage at which to hover, hover text]
         for (const [text, expected] of [

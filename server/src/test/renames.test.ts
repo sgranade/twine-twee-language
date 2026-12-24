@@ -577,6 +577,112 @@ describe("Renames", () => {
                 });
             });
 
+            describe("with T3LT configs", () => {
+                const configUri = "file:///c.twee-config.yaml";
+                const twUri = "file:///story.tw";
+                const setUp = (whileReading = () => {}) => {
+                    const project = buildProject([
+                        {
+                            uri: twUri,
+                            content:
+                                sugarcube +
+                                ':: W [widget]\n<<widget "gadget">><</widget>>\n:: Start\n<<gadget>><<set $gold to 1>>\n',
+                        },
+                    ]);
+                    const versions: Record<string, number> = { [twUri]: 7 };
+                    let reads = 0;
+                    const rename = (text: string, newName: string) =>
+                        uut.renameWithConfigs(
+                            twUri,
+                            positionOf(project.docs[twUri], text),
+                            newName,
+                            project.index,
+                            {
+                                refreshIndex: () => {},
+                                readConfigs: async () => {
+                                    reads++;
+                                    await Promise.resolve();
+                                    whileReading();
+                                    return [
+                                        {
+                                            uri: configUri,
+                                            text: "# Unsaved\nsugarcube-2: {macros: {gadget: {}}}",
+                                            version: 3,
+                                        },
+                                    ];
+                                },
+                            },
+                            {
+                                documentChanges: true,
+                                versionOf: (uri) => versions[uri] ?? null,
+                            },
+                        );
+                    return { ...project, versions, rename, reads: () => reads };
+                };
+
+                it("should version a config's edits with its buffer's version", async () => {
+                    const { rename } = setUp();
+
+                    const result = (await rename("gadget>>", "gizmo")) as {
+                        documentChanges: TextDocumentEdit[];
+                    };
+
+                    expect(
+                        result.documentChanges.map((c) => c.textDocument),
+                    ).to.eql([
+                        { uri: twUri, version: 7 },
+                        { uri: configUri, version: 3 },
+                    ]);
+                    expect(result.documentChanges[1].edits).to.eql([
+                        TextEdit.replace(Range.create(1, 23, 1, 29), "gizmo"),
+                    ]);
+                });
+
+                it("should collect the story's edits after reading the configs", async () => {
+                    const late = "file:///late.tw";
+                    const h = setUp(() =>
+                        updateProjectIndex(
+                            TextDocument.create(
+                                late,
+                                "twee3",
+                                1,
+                                ":: Late\n<<gadget>>\n",
+                            ),
+                            ParseLevel.Full,
+                            h.index,
+                        ),
+                    );
+
+                    const result = (await h.rename("gadget>>", "gizmo")) as {
+                        documentChanges: TextDocumentEdit[];
+                    };
+
+                    expect(
+                        result.documentChanges.map((c) => c.textDocument.uri),
+                    ).to.include(late);
+                });
+
+                it("should give up if the document changes while reading the configs", async () => {
+                    const h = setUp(() => void h.versions[twUri]++);
+
+                    const result = await h.rename("gadget>>", "gizmo");
+
+                    expect(result).to.be.instanceOf(ResponseError);
+                    expect((result as ResponseError).message).to.include(
+                        "changed",
+                    );
+                });
+
+                it("should not read the configs to rename a variable", async () => {
+                    const h = setUp();
+
+                    const result = await h.rename("$gold", "$coins");
+
+                    expect(result).to.have.property("documentChanges");
+                    expect(h.reads()).to.equal(0);
+                });
+            });
+
             it("should refuse a new property name that isn't a JavaScript identifier", () => {
                 const { index, docs } = buildProject([
                     { uri: "file:///story.tw", content: sugarcube },

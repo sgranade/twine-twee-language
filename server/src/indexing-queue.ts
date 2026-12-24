@@ -2,6 +2,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { ProjectFiles, StoryFormat, storyFormatsDiffer } from "@tt3/shared";
 import { stackOf } from "./exceptions";
+import { macroConfigGlob } from "./macro-config-loader";
 import { ParseLevel } from "./parser-types";
 import {
     Index,
@@ -306,9 +307,7 @@ export class IndexingQueue {
         this.sugarcubeMacroIndexRequested = false;
         let configUris: string[];
         try {
-            configUris = await deps.findFiles(
-                "**/*.twee-config.{json,yaml,yml}",
-            );
+            configUris = await deps.findFiles(macroConfigGlob);
         } catch (err) {
             deps.logError(
                 `Client couldn't find SugarCube 2 macro files: ${err}`,

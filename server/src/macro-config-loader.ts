@@ -4,10 +4,14 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { DiagnosticCodes } from "@tt3/shared";
 import { createDiagnosticFromRange } from "./diagnostics";
 import {
+    isYamlMacroConfig,
     removeCustomMacroDocument,
     setCustomMacrosAndEnums,
     tweeConfigFileToMacrosAndEnums,
 } from "./passage-text-parsers/sugarcube/macros";
+
+/** Glob that matches T3LT config files. */
+export const macroConfigGlob = "**/*.twee-config.{json,yaml,yml}";
 
 /**
  * Everything the loader needs from the outside world.
@@ -22,7 +26,7 @@ export interface MacroConfigLoaderDeps {
 }
 
 /**
- * Loads the SugarCube custom macros and enums in T3LT config files and
+ * Loads the SugarCube custom macros and enums in T3LT config files, and
  * publishes those files' diagnostics.
  */
 export class MacroConfigLoader {
@@ -57,7 +61,7 @@ export class MacroConfigLoader {
      * @param uri URI to the YAML or JSON config file.
      */
     private async load(uri: string): Promise<void> {
-        const isYaml = /\.ya?ml$/.test(uri);
+        const isYaml = isYamlMacroConfig(uri);
         const doc = await this.deps.readFile(uri, isYaml ? "yaml" : "json");
         if (doc === undefined) return;
 

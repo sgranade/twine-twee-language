@@ -1,10 +1,11 @@
 import "mocha";
 import { expect } from "chai";
 import * as sinon from "sinon";
-import { Diagnostic } from "vscode-languageserver";
+import { Diagnostic, WorkspaceEdit } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes, ProjectFiles } from "@tt3/shared";
+import { generateHover } from "../hover";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
 import { IndexingQueue } from "../indexing-queue";
 import { MacroConfigLoader } from "../macro-config-loader";
@@ -659,6 +660,61 @@ describe("Workspace File Tracker", () => {
 
             expect(h.messages(storyUri).join()).to.include(notANumber);
             expect(h.messages(otherUri).join()).to.include(notANumber);
+        });
+
+        it("should use a renamed macro's config after the config is saved", async () => {
+            const widget =
+                ':: W [widget]\n<<widget "m">><</widget>>\n<<m "a">>\n';
+            const h = await startWith(
+                {
+                    [configUri]: config({
+                        m: { description: "M docs", parameters: ["number"] },
+                    }),
+                },
+                widget,
+            );
+            const tw = twee(otherUri, widget);
+
+            const edit = generateRenames(
+                otherUri,
+                tw.positionAt(widget.indexOf('m "a"')),
+                "n",
+                h.index,
+                undefined,
+                undefined,
+                [
+                    {
+                        uri: configUri,
+                        text: h.files.get(configUri),
+                        version: null,
+                    },
+                ],
+            ) as WorkspaceEdit;
+            for (const [uri, edits] of Object.entries(edit.changes!)) {
+                const text = h.files.get(uri)!;
+                h.files.set(
+                    uri,
+                    TextDocument.applyEdits(twee(uri, text), edits),
+                );
+            }
+            h.openDocs.clear();
+            await h.change(
+                { uri: configUri, kind: "changed" },
+                { uri: storyUri, kind: "changed" },
+                { uri: otherUri, kind: "changed" },
+            );
+
+            const renamed = twee(otherUri, h.files.get(otherUri)!);
+            const diagnostics = await generateDiagnostics(renamed, h.index);
+            expect(diagnostics.map((d) => d.message).join()).to.include(
+                notANumber,
+            );
+            const hover = await generateHover(
+                renamed,
+                renamed.positionAt(renamed.getText().indexOf('n "a"')),
+                h.index,
+            );
+            expect(JSON.stringify(hover)).to.include("M docs");
         });
 
         it("should update container and <<endname>> handling when a config changes", async () => {

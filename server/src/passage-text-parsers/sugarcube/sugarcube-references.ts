@@ -34,8 +34,7 @@ export function isRenamableAt(
     const refs = index.getAllReferencesAt(documentUri, position);
     if (refs === undefined) return true;
     // Built-in macros aren't defined in the story, and custom macros may not
-    // be. A custom macro that the story also defines counts as renamable, so
-    // that trying to rename it gets a refusal that explains why.
+    // be. One that the story also defines is renamed in its config, too.
     if (refs.kind === OSugarCubeSymbolKind.StoryMacro) {
         return (
             !isCustomMacro(refs.contents) ||

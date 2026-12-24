@@ -222,6 +222,15 @@ function t3ltMacrosToMacroInfos(t3ltMacros: any): MacroInfo[] {
     return macros;
 }
 
+/**
+ * Is a T3LT config file YAML (as opposed to JSON)?
+ *
+ * @param uri Config file's URI.
+ */
+export function isYamlMacroConfig(uri: string): boolean {
+    return /\.ya?ml$/.test(uri);
+}
+
 interface TweeConfigFileConversionResults {
     macrosAndEnums?: MacrosAndEnums;
     errors: string[];

@@ -26,10 +26,12 @@ import {
 import {
     getAllCustomMacroEnums,
     getAllCustomMacros,
+    isYamlMacroConfig,
     removeDocument as removeCustomMacroDocument,
     setCustomMacrosAndEnums,
     tweeConfigFileToMacrosAndEnums,
 } from "./custom";
+import { type MacroConfigRename, renameInMacroConfig } from "./config-names";
 import {
     doMacro,
     equalsMacro,
@@ -158,7 +160,10 @@ const macros = Object.fromEntries(builtins.map((el) => [el.name, el]));
 
 // Make custom macro cache functions available via this index file
 export {
+    isYamlMacroConfig,
+    type MacroConfigRename,
     removeCustomMacroDocument,
+    renameInMacroConfig,
     setCustomMacrosAndEnums,
     tweeConfigFileToMacrosAndEnums,
 };

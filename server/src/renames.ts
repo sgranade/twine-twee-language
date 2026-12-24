@@ -10,7 +10,11 @@ import {
 } from "vscode-languageserver";
 
 import { getStoryFormatParser } from "./passage-text-parsers";
-import { RenameRefusal } from "./passage-text-parsers/types";
+import {
+    ConfigFileText,
+    refuseRename,
+    RenameRefusal,
+} from "./passage-text-parsers/types";
 import { ProjectIndex } from "./project-index";
 import { getReferencesToSymbolAt } from "./references";
 import { positionInRange } from "./utilities";
@@ -69,21 +73,37 @@ export interface RenameTransport {
 }
 
 /**
+ * What a rename that may change T3LT config files needs from the server.
+ */
+export interface RenameConfigDeps {
+    /** Index any pending changes. */
+    refreshIndex(): void;
+    /** Get every T3LT config file's current text, including unsaved edits. */
+    readConfigs(): Promise<ConfigFileText[]>;
+}
+
+/**
  * Turn changes into workspace edits.
  */
 function toWorkspaceEdit(
     changes: { [uri: DocumentUri]: TextEdit[] },
     transport: RenameTransport | undefined,
+    configs: readonly ConfigFileText[] = [],
 ): WorkspaceEdit {
     // If the client supports document changes, we'll send versioned
     // document changes so it can reject a stale rename.
     if (!transport?.documentChanges) return { changes };
+    // Config files aren't synced, so their versions came with their text
+    const versionOf = (uri: DocumentUri) => {
+        const config = configs.find((c) => c.uri === uri);
+        return config !== undefined ? config.version : transport.versionOf(uri);
+    };
     return {
         documentChanges: Object.entries(changes).map(([uri, edits]) =>
             TextDocumentEdit.create(
                 OptionalVersionedTextDocumentIdentifier.create(
                     uri,
-                    transport.versionOf(uri),
+                    versionOf(uri),
                 ),
                 edits,
             ),
@@ -99,6 +119,7 @@ function toWorkspaceEdit(
  * @param index Project index.
  * @param getParser Function to get a story-format-specific parser.
  * @param transport How to send the edits (defaults to plain changes if undefined).
+ * @param configs T3LT config files, which can name the symbol, too (see `renameWithConfigs`).
  * @returns Generated renames, or null if renames aren't possible.
  */
 export function generateRenames(
@@ -108,16 +129,24 @@ export function generateRenames(
     index: ProjectIndex,
     getParser: typeof getStoryFormatParser = getStoryFormatParser,
     transport?: RenameTransport,
+    configs: readonly ConfigFileText[] = [],
 ): WorkspaceEdit | RenameRefusal | null {
     // Check the story format's changes, followed by the default index
     // Note that the story parser's function can return changes, undefined (no change
     // possible), or null (not implemented).
     const parser = getParser(index.getStoryData()?.storyFormat);
     if (parser) {
-        const changes = parser.generateRenamesAt(uri, position, newName, index);
+        const changes = parser.generateRenamesAt(
+            uri,
+            position,
+            newName,
+            index,
+            configs,
+        );
         if (changes === undefined) return null;
         if (changes instanceof ResponseError) return changes;
-        if (changes !== null) return toWorkspaceEdit(changes, transport);
+        if (changes !== null)
+            return toWorkspaceEdit(changes, transport, configs);
     }
 
     // Get locations of symbols to change
@@ -142,4 +171,51 @@ export function generateRenames(
     }
 
     return toWorkspaceEdit(changes, transport);
+}
+
+/**
+ * Generate renames for a symbol, first reading the T3LT config files if they can
+ * name it.
+ *
+ * @param uri Document URI.
+ * @param position Cursor position.
+ * @param newName New name for the symbol.
+ * @param index Project index.
+ * @param deps How to read the config files.
+ * @param transport How to send the edits.
+ * @returns Generated renames, an error, or null if renames aren't possible.
+ */
+export async function renameWithConfigs(
+    uri: string,
+    position: Position,
+    newName: string,
+    index: ProjectIndex,
+    deps: RenameConfigDeps,
+    transport: RenameTransport,
+): Promise<WorkspaceEdit | RenameRefusal | null> {
+    deps.refreshIndex();
+    let configs: ConfigFileText[] = [];
+    const parser = getStoryFormatParser(index.getStoryData()?.storyFormat);
+    if (parser?.renameNeedsConfigs?.(uri, position, index)) {
+        const version = transport.versionOf(uri);
+        configs = await deps.readConfigs();
+        // If there was an edit in the meantime, the position may be off
+        if (transport.versionOf(uri) !== version) {
+            // (VS Code's client hides `ContentModified` errors)
+            return refuseRename(
+                "The file changed during the rename. Try again.",
+            );
+        }
+        // Collect the story's edits from the index as it is now
+        deps.refreshIndex();
+    }
+    return generateRenames(
+        uri,
+        position,
+        newName,
+        index,
+        undefined,
+        transport,
+        configs,
+    );
 }

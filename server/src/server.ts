@@ -35,6 +35,7 @@ import {
     FindFilesRequest,
     FindProjectFilesRequest,
     isSugarCube,
+    ReadDocumentRequest,
     ReadFileRequest,
     StatFileRequest,
     StoryFormat,
@@ -47,11 +48,11 @@ import { describeException, ExceptionReporter } from "./exceptions";
 import { generateHover } from "./hover";
 import { updateProjectIndex, updateScriptFileIndex } from "./indexer";
 import { IndexingQueue } from "./indexing-queue";
-import { MacroConfigLoader } from "./macro-config-loader";
+import { macroConfigGlob, MacroConfigLoader } from "./macro-config-loader";
 import { ParseLevel } from "./parser-types";
 import { Index, ScriptFileRole } from "./project-index";
 import { getReferencesToSymbolAt } from "./references";
-import { generateRenames, prepareRename } from "./renames";
+import { prepareRename, renameWithConfigs } from "./renames";
 import { ScriptDiagnosticsPublisher } from "./script-diagnostics-publisher";
 import { ScriptFeatureRegistrar } from "./script-file-registration";
 import { semanticTokensLegend } from "./semantic-tokens";
@@ -68,6 +69,7 @@ import {
     WorkspaceFileTracker,
 } from "./workspace-file-tracker";
 import { getSugarCubeMacroInfo } from "./passage-text-parsers/sugarcube";
+import { ConfigFileText } from "./passage-text-parsers/types";
 
 const connection: Connection = createConnection(ProposedFeatures.all);
 
@@ -426,21 +428,24 @@ connection.onPrepareRename(
 );
 
 connection.onRenameRequest(
-    withFreshScripts(
-        (params: RenameParams): WorkspaceEdit | ResponseError<void> | null => {
-            return generateRenames(
-                params.textDocument.uri,
-                params.position,
-                params.newName,
-                projectIndex,
-                undefined,
-                {
-                    documentChanges: hasDocumentChangesCapability,
-                    versionOf: (uri) => documents.get(uri)?.version ?? null,
-                },
-            );
-        },
-    ),
+    (
+        params: RenameParams,
+    ): Promise<WorkspaceEdit | ResponseError<void> | null> => {
+        return renameWithConfigs(
+            params.textDocument.uri,
+            params.position,
+            params.newName,
+            projectIndex,
+            {
+                refreshIndex: () => fileTracker.indexPendingScripts(),
+                readConfigs: readMacroConfigs,
+            },
+            {
+                documentChanges: hasDocumentChangesCapability,
+                versionOf: (uri) => documents.get(uri)?.version ?? null,
+            },
+        );
+    },
 );
 
 connection.onReferences(
@@ -495,6 +500,32 @@ async function fetchFile(
     }
 
     return undefined;
+}
+
+/**
+ * Get the current text of every T3LT config file, including unsaved edits.
+ */
+async function readMacroConfigs(): Promise<ConfigFileText[]> {
+    const uris = await connection.sendRequest(
+        FindFilesRequest,
+        macroConfigGlob,
+    );
+    return Promise.all(
+        uris.map(async (uri) => {
+            try {
+                const { text, version } = await connection.sendRequest(
+                    ReadDocumentRequest,
+                    { uri },
+                );
+                return { uri, text, version };
+            } catch (err) {
+                connection.console.error(
+                    `Client didn't read document ${uri}: ${err}`,
+                );
+                return { uri, text: undefined, version: null };
+            }
+        }),
+    );
 }
 
 /**

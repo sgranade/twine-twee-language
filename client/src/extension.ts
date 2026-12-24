@@ -14,6 +14,7 @@ import {
     createSC2OpenContainerMacroPattern,
     CustomMessages,
     FindFilesRequest,
+    ReadDocumentRequest,
     FindProjectFilesRequest,
     ReadFileRequest,
     SC2MacroInfo,
@@ -637,14 +638,22 @@ export function startClient(context: vscode.ExtensionContext) {
             await workspaceProvider.findFiles(glob, "**/{node_modules,.git}/**")
         ).map((f) => f.toString());
     });
+    const readFile = async (uri: URI) =>
+        new TextDecoder().decode(
+            await workspaceProvider.fs.readFile(vscode.Uri.parse(uri)),
+        );
     client.onRequest(
         ReadFileRequest,
-        async (args: { uri: URI; encoding?: string }) => {
-            return new TextDecoder().decode(
-                await workspaceProvider.fs.readFile(vscode.Uri.parse(args.uri)),
-            );
-        },
+        async (args: { uri: URI; encoding?: string }) => readFile(args.uri),
     );
+    client.onRequest(ReadDocumentRequest, async (args: { uri: URI }) => {
+        const doc = vscode.workspace.textDocuments.find(
+            (d) => !d.isClosed && d.uri.toString() === args.uri,
+        );
+        return doc !== undefined
+            ? { text: doc.getText(), version: doc.version }
+            : { text: await readFile(args.uri), version: null };
+    });
     client.onRequest(StatFileRequest, async (args: { uri: URI }) => {
         const { size } = await workspaceProvider.fs.stat(
             vscode.Uri.parse(args.uri),

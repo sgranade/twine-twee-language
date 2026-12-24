@@ -38,6 +38,18 @@ export const ReadFileRequest: RequestType<
 > = new RequestType("fs/readFile");
 
 /**
+ * Request from the server that the client get a document's current text,
+ * including any unsaved text (if it's open).
+ *
+ * The version is the open document's, or null if it's not open.
+ */
+export const ReadDocumentRequest: RequestType<
+    { uri: URI },
+    { text: string; version: number | null },
+    unknown
+> = new RequestType("twee3/readDocument");
+
+/**
  * Request from the server that the client get a file's on-disk size in bytes.
  */
 export const StatFileRequest: RequestType<

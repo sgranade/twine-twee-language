@@ -236,6 +236,19 @@ export interface StoryFormatParser {
         index: ProjectIndex,
     ): boolean;
     /**
+     * Does renaming the symbol at a position need the text of the T3LT config
+     * files, since they can name it as well?
+     *
+     * @param documentUri URI to the document with the symbol.
+     * @param position Symbol's position in the document.
+     * @param index Twine project index.
+     */
+    renameNeedsConfigs?(
+        documentUri: string,
+        position: Position,
+        index: ProjectIndex,
+    ): boolean;
+    /**
      * Generate renames for a symbol as referenced by its position in a document.
      *
      * Story formats can define this if they need to handle how renames occur, such as
@@ -247,6 +260,7 @@ export interface StoryFormatParser {
      * @param position Reference's position in the document.
      * @param newName Reference's new name.
      * @param index Twine project index.
+     * @param configs Every T3LT config file, if `renameNeedsConfigs` says they're needed.
      * @returns Edits to perform the rename, undefined if there's nothing to rename, or an error if the rename would produce a wrong result.
      */
     generateRenamesAt(
@@ -254,7 +268,19 @@ export interface StoryFormatParser {
         position: Position,
         newName: string,
         index: ProjectIndex,
+        configs?: readonly ConfigFileText[],
     ): { [uri: DocumentUri]: TextEdit[] } | RenameRefusal | undefined | null;
+}
+
+/**
+ * A config file's text at the time of a rename. It isn't synced to the server.
+ */
+export interface ConfigFileText {
+    uri: DocumentUri;
+    /** The text, including unsaved edits, or undefined if it couldn't be read. */
+    text: string | undefined;
+    /** The open document's version, or null if it's closed. */
+    version: number | null;
 }
 
 /**
