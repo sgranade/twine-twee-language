@@ -174,14 +174,6 @@ export function allMacros(): Readonly<Record<string, MacroInfo>> {
 }
 
 /**
- * Get all built-in SugarCube macros.
- * @returns Macros.
- */
-export function allBuiltInMacros(): Readonly<Record<string, MacroInfo>> {
-    return { ...macros };
-}
-
-/**
  * Is a macro built in to SugarCube?
  *
  * @param name Macro name.
@@ -225,7 +217,7 @@ export function isCustomMacro(name: string): boolean {
 /**
  * Get the list of built-in SugarCube macro definitions.
  *
- * Unlike {@link allBuiltInMacros}, two definitions that share a name
+ * Unlike {@link allMacros}, two definitions that share a name
  * both appear here.
  *
  * @returns Macro definitions.

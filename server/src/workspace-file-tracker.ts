@@ -34,7 +34,8 @@ export interface WorkspaceFileTrackerDeps {
     indexScriptFile(document: TextDocument, role: ScriptFileRole): void;
     readDocument(uri: string): Promise<TextDocument | undefined>;
     scriptFilesChanged(uris: string[]): void;
-    revalidateOpenTweeDocuments(): Promise<void>;
+    /** Re-publish diagnostics for open Twee documents and all script files. */
+    refreshDiagnostics(): Promise<void>;
     /** Get a file's on-disk metadata. */
     stat(uri: string): Promise<{ size: number }>;
     log(message: string): void;
@@ -116,7 +117,7 @@ export class WorkspaceFileTracker {
             }
         }
         // Once we've resolved them all, revalidate open Twee docs since the script might have changed vars
-        void this.deps.revalidateOpenTweeDocuments();
+        void this.deps.refreshDiagnostics();
     }
 
     /**
@@ -304,7 +305,7 @@ export class WorkspaceFileTracker {
         }
         if (await this.reindexScripts(resolved)) {
             // If any were re-indexed, revalidate our open Twee docs
-            await this.deps.revalidateOpenTweeDocuments();
+            await this.deps.refreshDiagnostics();
         }
     }
 
@@ -399,7 +400,7 @@ export class WorkspaceFileTracker {
             // The queue revalidates after indexing so revalidating now would
             // briefly show diagnostics from a half-applied rename
             if (revalidate && !tweeQueued) {
-                await this.deps.revalidateOpenTweeDocuments();
+                await this.deps.refreshDiagnostics();
             }
         });
     }

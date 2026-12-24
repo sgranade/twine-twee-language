@@ -735,6 +735,8 @@ describe("SugarCube Diagnostics", () => {
             ["break", true, undefined, "no-macro-named-after-built-in"],
             ["continue", true, undefined, "no-macro-named-after-built-in"],
             ["stop", true, undefined, "no-macro-named-after-built-in"],
+            // A property that every JavaScript object has isn't a macro
+            ["constructor", false],
         ];
         for (const [name, isChild, otherIsChild, code] of childTagRows) {
             const describeDef = (childTag: boolean) =>

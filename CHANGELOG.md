@@ -32,7 +32,7 @@ Four big changes:
 - SugarCube: Story variables and properties in script passages and `<<script>>` macros are now indexed, including `State.variables.var` and `state.temporary.temp` variables.
 - SugarCube: Macros defined with `Macro.add("name", …)` in story JavaScript, `script` passages and `<<script>>` are now indexed.
 - SugarCube: Rename widgets from their definitions or anywhere they're used, as long as they're not built-in macros or defined in a T3LT config file.
-- SugarCube: Widgets, `Macro.add` macros and child tags whose names clash are reported in Twee files, since SugarCube throws an error on them.
+- SugarCube: Widgets, `Macro.add` macros and child tags in Twee and `.js` files whose names clash now raise an error, since SugarCube throws an error on them.
 - SugarCube: Go To Definition and Find All References work on widgets and `Macro.add()` macros declared by a T3LT config file.
 - SugarCube: A bunch of new additions to completions:
     - API methods and objects.

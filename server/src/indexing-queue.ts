@@ -39,7 +39,8 @@ export interface IndexingQueueDeps {
     onMacroChanges(): void;
     /* Callback for resolved file sets from findProjectFiles() */
     fileSetsResolved(files: ProjectFiles): void;
-    revalidateOpenTweeDocuments(): Promise<void>;
+    /** Re-publish diagnostics for open Twee documents and all script files. */
+    refreshDiagnostics(): Promise<void>;
     indexingStarted(): Promise<void> | void;
     indexingComplete(): void;
     logError(message: string): void;
@@ -125,7 +126,7 @@ export class IndexingQueue {
                     }
                 }
                 this.requestedFileIndexes.clear();
-                await this.deps.revalidateOpenTweeDocuments();
+                await this.deps.refreshDiagnostics();
             } else if (this.sugarcubeMacroIndexRequested) {
                 await this.indexT3LTMacroFiles();
             }

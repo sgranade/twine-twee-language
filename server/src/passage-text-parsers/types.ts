@@ -153,6 +153,20 @@ export interface StoryFormatParser {
         index: ProjectIndex,
     ): Diagnostic[];
     /**
+     * Generate a script file's diagnostics that depend on the rest of the
+     * project. `generateDiagnostics` doesn't run on script files.
+     *
+     * Only report what VS Code's JavaScript support can't know about, such as
+     * errors that the story format throws on startup.
+     *
+     * @param uri URI of the script file to generate diagnostics for.
+     * @param index Twine project index.
+     */
+    generateScriptFileDiagnostics?(
+        uri: string,
+        index: ProjectIndex,
+    ): Diagnostic[];
+    /**
      * Generate hover information.
      *
      * @param document Document to generate hover information for.

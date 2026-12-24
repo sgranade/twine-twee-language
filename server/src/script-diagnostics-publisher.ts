@@ -1,9 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
 import { Diagnostic } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { updateScriptFileIndex } from "./indexer";
 import { ParseLevel } from "./parser-types";
 import { ProjectIndex, ScriptFileRole } from "./project-index";
+import { generateScriptFileDiagnostics } from "./validator";
 
 /**
  * Everything the publisher needs from the outside world.
@@ -17,8 +19,8 @@ export interface ScriptDiagnosticsPublisherDeps {
  * Indexes `.js` script files and publishes their diagnostics.
  */
 export class ScriptDiagnosticsPublisher {
-    /** URIs of `.js` files whose published diagnostics aren't empty. */
-    private readonly hasDiagnostics = new Set<string>();
+    /** Diagnostics last sent for each `.js` file, if not empty. */
+    private readonly lastSent = new Map<string, Diagnostic[]>();
 
     constructor(private readonly deps: ScriptDiagnosticsPublisherDeps) {}
 
@@ -30,12 +32,17 @@ export class ScriptDiagnosticsPublisher {
      */
     indexScriptFile(doc: TextDocument, role: ScriptFileRole): void {
         updateScriptFileIndex(doc, role, ParseLevel.Full, this.deps.index);
-        const diagnostics = [...this.deps.index.getParseErrors(doc.uri)];
-        if (diagnostics.length > 0 || this.hasDiagnostics.has(doc.uri)) {
-            this.deps.sendDiagnostics(doc.uri, diagnostics);
+        this.publish(doc.uri);
+    }
+
+    /**
+     * Publish every script file's diagnostics, since they can change when
+     * other files do.
+     */
+    publishAll(): void {
+        for (const uri of this.deps.index.getScriptFileUris()) {
+            this.publish(uri);
         }
-        if (diagnostics.length > 0) this.hasDiagnostics.add(doc.uri);
-        else this.hasDiagnostics.delete(doc.uri);
     }
 
     /**
@@ -44,10 +51,24 @@ export class ScriptDiagnosticsPublisher {
      */
     clearRemovedScriptDiagnostics(): void {
         const current = new Set(this.deps.index.getScriptFileUris());
-        for (const uri of this.hasDiagnostics) {
-            if (current.has(uri)) continue;
-            this.deps.sendDiagnostics(uri, []);
-            this.hasDiagnostics.delete(uri);
+        for (const uri of this.lastSent.keys()) {
+            if (!current.has(uri)) this.send(uri, []);
         }
+    }
+
+    private publish(uri: string): void {
+        this.send(uri, generateScriptFileDiagnostics(uri, this.deps.index));
+    }
+
+    /**
+     * Send a file's diagnostics if they differ from the ones last sent.
+     */
+    private send(uri: string, diagnostics: Diagnostic[]): void {
+        if (isDeepStrictEqual(diagnostics, this.lastSent.get(uri) ?? [])) {
+            return;
+        }
+        this.deps.sendDiagnostics(uri, diagnostics);
+        if (diagnostics.length > 0) this.lastSent.set(uri, diagnostics);
+        else this.lastSent.delete(uri);
     }
 }

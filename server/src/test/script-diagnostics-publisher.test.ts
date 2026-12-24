@@ -3,6 +3,8 @@ import { expect } from "chai";
 import { Diagnostic } from "vscode-languageserver";
 
 import { DiagnosticCodes } from "@tt3/shared";
+import { updateProjectIndex } from "../indexer";
+import { ParseLevel } from "../parser-types";
 import { Index } from "../project-index";
 
 import { buildDocument } from "./builders";
@@ -12,22 +14,42 @@ const uri = "file:///s.js";
 const broken = "engine.extend('abc', () => {});";
 const fixed = "engine.extend('1.0.0', () => {});";
 
-function harness() {
+function harness(format = "Chapbook", formatVersion = "2.0.0") {
     const h = {
         index: new Index(),
         published: [] as { uri: string; diagnostics: Diagnostic[] }[],
         publisher: undefined as unknown as uut.ScriptDiagnosticsPublisher,
-        indexFile(content: string) {
+        indexFile(content: string, fileUri = uri) {
             h.publisher.indexScriptFile(
-                buildDocument({ uri, languageId: "javascript", content }),
+                buildDocument({
+                    uri: fileUri,
+                    languageId: "javascript",
+                    content,
+                }),
                 "story-script",
+            );
+        },
+        indexTwee(content: string) {
+            updateProjectIndex(
+                buildDocument({ uri: "file:///t.tw", content }),
+                ParseLevel.Full,
+                h.index,
+            );
+        },
+        /** The codes last published for each file as shown in an editor. */
+        shownCodes() {
+            return Object.fromEntries(
+                h.published.map((p) => [
+                    p.uri,
+                    p.diagnostics.map((d) => d.code),
+                ]),
             );
         },
     };
     h.index.setStoryData(
         {
             ifid: "x",
-            storyFormat: { format: "Chapbook", formatVersion: "2.0.0" },
+            storyFormat: { format, formatVersion },
         },
         "story-data-uri",
     );
@@ -96,5 +118,102 @@ describe("Script Diagnostics Publisher", () => {
         const result = h.published;
 
         expect(result).to.be.empty;
+    });
+
+    describe("SugarCube story macro definitions", () => {
+        const otherUri = "file:///other.js";
+        const duplicate = DiagnosticCodes.SugarCubeNoMultipleMacroDefinitions;
+        const addM = 'Macro.add("m", {});';
+        const widgetM = ':: W [widget]\n<<widget "m">><</widget>>\n';
+        const sugarCubeHarness = () => harness("SugarCube", "2.37.3");
+
+        it("should report a macro defined in two .js files in both", () => {
+            const h = sugarCubeHarness();
+            h.indexFile(addM);
+            h.indexFile(addM, otherUri);
+
+            h.publisher.publishAll();
+            const result = h.shownCodes();
+
+            expect(result).to.eql({
+                [uri]: [duplicate],
+                [otherUri]: [duplicate],
+            });
+        });
+
+        it("should report a macro named after a built-in one", () => {
+            const h = sugarCubeHarness();
+
+            h.indexFile('Macro.add("print", {});');
+            const result = h.shownCodes();
+
+            expect(result).to.eql({
+                [uri]: [DiagnosticCodes.SugarCubeNoMacroNamedAfterBuiltIn],
+            });
+        });
+
+        it("should report and clear a clash as a widget comes and goes", () => {
+            const h = sugarCubeHarness();
+            h.indexFile(addM);
+
+            h.indexTwee(widgetM);
+            h.publisher.publishAll();
+            const withWidget = h.shownCodes();
+            h.indexTwee(":: W [widget]\n");
+            h.publisher.publishAll();
+            const withoutWidget = h.shownCodes();
+
+            expect(withWidget).to.eql({ [uri]: [duplicate] });
+            expect(withoutWidget).to.eql({ [uri]: [] });
+        });
+
+        it("should keep definition errors in every publish while editing", () => {
+            const h = sugarCubeHarness();
+            h.indexTwee(widgetM);
+            h.indexFile(addM);
+
+            h.indexFile(`\n${addM}`);
+            const result = h.published.map((p) =>
+                p.diagnostics.map((d) => [d.code, d.range.start.line]),
+            );
+
+            expect(result).to.eql([[[duplicate, 0]], [[duplicate, 1]]]);
+        });
+
+        it("should publish parse errors and definition errors together", () => {
+            const h = sugarCubeHarness();
+            h.indexTwee(widgetM);
+
+            h.indexFile(`${addM}\nStory.title;`);
+            const result = h.shownCodes();
+
+            expect(result).to.eql({
+                [uri]: [DiagnosticCodes.Deprecated, duplicate],
+            });
+        });
+
+        it("should not re-send unchanged diagnostics", () => {
+            const h = sugarCubeHarness();
+            h.indexTwee(widgetM);
+            h.indexFile(addM);
+            h.indexFile("", otherUri);
+            h.published = [];
+
+            h.publisher.publishAll();
+            h.indexFile(addM);
+            const result = h.published;
+
+            expect(result).to.be.empty;
+        });
+
+        it("should not report variables that are never set", () => {
+            const h = sugarCubeHarness();
+
+            h.indexFile("console.log(State.variables.neverSet);");
+            h.publisher.publishAll();
+            const result = h.published;
+
+            expect(result).to.be.empty;
+        });
     });
 });

@@ -4,7 +4,10 @@ import { allMacros, allMacroEnums } from "./macros";
 import type { SugarCubeParserAPI } from "./types";
 import { generateCompletions } from "./sugarcube-completions";
 import { getDefinitionAt } from "./sugarcube-definitions";
-import { generateDiagnostics } from "./sugarcube-diagnostics";
+import {
+    generateDiagnostics,
+    generateMacroDefinitionDiagnostics,
+} from "./sugarcube-diagnostics";
 import { generateHover } from "./sugarcube-hover";
 import { getReferencesToSymbolAt, isRenamableAt } from "./sugarcube-references";
 import { generateRenames } from "./sugarcube-renames";
@@ -64,6 +67,7 @@ export function getSugarCubeParser(
             ),
         completesLinks: true,
         generateDiagnostics: generateDiagnostics,
+        generateScriptFileDiagnostics: generateMacroDefinitionDiagnostics,
         generateHover: (document, position, deferred, index) =>
             generateHover(document, position, deferred, index, api),
         getDefinitionAt: getDefinitionAt,

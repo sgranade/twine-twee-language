@@ -33,7 +33,7 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         parseMacroFile: async (uri) => void calls.push(`macro:${uri}`),
         onMacroChanges: () => void calls.push("macroChanges"),
         fileSetsResolved: () => {},
-        revalidateOpenTweeDocuments: async () => {},
+        refreshDiagnostics: async () => {},
         indexingStarted: () => void calls.push("started"),
         indexingComplete: () => void calls.push("complete"),
         logError: (m) => void calls.push(`error:${m}`),
@@ -131,8 +131,7 @@ describe("Indexing Queue", () => {
 
     it("should revalidate open Twee documents once after a batch of requested files", async () => {
         const { queue, calls } = build({
-            revalidateOpenTweeDocuments: async () =>
-                void calls.push("revalidate"),
+            refreshDiagnostics: async () => void calls.push("revalidate"),
         });
 
         queue.indexFile("file:///c.tw");
