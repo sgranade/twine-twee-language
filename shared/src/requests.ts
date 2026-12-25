@@ -3,7 +3,23 @@
 import { RequestType, RequestType0, URI } from "vscode-languageserver-protocol";
 
 /**
- * The resolved file sets (per role) that the server indexes.
+ * An `includeSourcePaths` entry whose files couldn't be found.
+ */
+export interface FailedIncludeEntry {
+    /** The entry w/o any trailing slash */
+    entry: string;
+    /** Whether it doesn't exist, as opposed to existing but being unreadable */
+    missing: boolean;
+    /** Why it failed */
+    reason: string;
+}
+
+/** The default `includeSourcePaths` entry. Many projects have no such folder. */
+export const defaultIncludeEntry = "include";
+
+/**
+ * The resolved file sets (per role) that the server indexes plus the include
+ * entries that couldn't be resolved.
  *
  * @typeParam U How a file is identified. Defaults to a URI string.
  */
@@ -14,6 +30,8 @@ export interface ProjectFiles<U = URI> {
     storyScriptFiles: U[];
     /** `.js` files that are copied beside the built story */
     includedScripts: U[];
+    /** `includeSourcePaths` entries that added nothing because they couldn't be resolved */
+    failedIncludeEntries: FailedIncludeEntry[];
 }
 
 /**

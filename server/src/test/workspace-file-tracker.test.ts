@@ -58,6 +58,7 @@ function build(
             tweeFiles: [storyUri, otherUri, "file:///new.tw"],
             storyScriptFiles: [],
             includedScripts: [],
+            failedIncludeEntries: [],
         }),
         isOpen: () => false,
         openTweeUris: () => [],
@@ -83,6 +84,7 @@ function build(
             tweeFiles: [storyUri, otherUri],
             storyScriptFiles: [],
             includedScripts: [],
+            failedIncludeEntries: [],
         });
     }
     return { tracker, calls, queued, index };
@@ -145,6 +147,7 @@ function harness(
             tweeFiles: [...files.keys()].filter((uri) => uri.endsWith(".tw")),
             storyScriptFiles: exists(scripts.story),
             includedScripts: exists(scripts.included),
+            failedIncludeEntries: [],
         }));
     const countedResolve = () => {
         counts.resolves++;
@@ -251,6 +254,8 @@ function harness(
             if (current && replaced) void tracker.handleWorkspaceIndexed();
         },
         authorReindexFailed: noop,
+        warnOfMissingIncludes: noop,
+        log: noop,
         logError: noop,
     });
     tracker = new uut.WorkspaceFileTracker({
@@ -395,6 +400,7 @@ function fakeSearch(getUris: () => Iterable<string>, scripts: string[] = []) {
             ),
             storyScriptFiles: scripts,
             includedScripts: [],
+            failedIncludeEntries: [],
         };
     };
     return { ignored, search, findProjectFiles };
@@ -662,6 +668,7 @@ describe("Workspace File Tracker", () => {
                             tweeFiles,
                             storyScriptFiles: [],
                             includedScripts: [],
+                            failedIncludeEntries: [],
                         };
                     },
                 },
@@ -1509,6 +1516,7 @@ describe("Workspace File Tracker", () => {
                             tweeFiles: [storyUri, nextUri],
                             storyScriptFiles: [scriptInFolder],
                             includedScripts: [],
+                            failedIncludeEntries: [],
                         };
                         whileSearching();
                         return found;
@@ -1617,6 +1625,7 @@ describe("Workspace File Tracker", () => {
                             tweeFiles: [storyUri],
                             storyScriptFiles: [],
                             includedScripts: [],
+                            failedIncludeEntries: [],
                         };
                     },
                 },
@@ -2732,6 +2741,7 @@ describe("Workspace File Tracker", () => {
                             tweeFiles: files.tw,
                             storyScriptFiles: files.story,
                             includedScripts: [],
+                            failedIncludeEntries: [],
                         };
                     },
                 },
@@ -2829,6 +2839,24 @@ describe("Workspace File Tracker", () => {
 
             expect(h.neverSet(storyUri)).to.eql(0);
         });
+    });
+
+    it("should pass on include entries that the client couldn't resolve", async () => {
+        const failedIncludeEntries = [
+            { entry: "scirpts", missing: true, reason: "boom" },
+        ];
+        const { tracker } = build({
+            findProjectFiles: async () => ({
+                tweeFiles: [],
+                storyScriptFiles: [],
+                includedScripts: [],
+                failedIncludeEntries,
+            }),
+        });
+
+        const files = await tracker.fetchScannableFileSets();
+
+        expect(files.failedIncludeEntries).to.eql(failedIncludeEntries);
     });
 
     describe("Oversized Script Files", () => {
@@ -2952,6 +2980,7 @@ describe("Workspace File Tracker", () => {
                 tweeFiles: [storyUri],
                 storyScriptFiles: [jsDoc.uri],
                 includedScripts: [],
+                failedIncludeEntries: [],
             });
 
         it("should combine a bunch of script file edits into one re-parse after the debounce", () => {

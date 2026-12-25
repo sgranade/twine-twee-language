@@ -17,11 +17,14 @@ export interface FileSetConfig {
 /**
  * Files required to build the story.
  */
-export interface FileSets extends ProjectFiles<URI> {
+export interface FileSets extends Omit<
+    ProjectFiles<URI>,
+    "failedIncludeEntries"
+> {
     /** `storySource` files */
     storySourceFiles: URI[];
     /** `includeSourcePaths` entries in config order */
-    includeEntries: (IncludeEntry | FailedIncludeEntry)[];
+    includeEntries: (IncludeEntry | UnresolvedIncludeEntry)[];
 }
 
 /**
@@ -153,9 +156,12 @@ interface IncludeEntry {
 /**
  * An unresolved `includeSourcePaths` entry.
  */
-export interface FailedIncludeEntry {
+export interface UnresolvedIncludeEntry {
+    /** The entry w/o any trailing slash */
     entry: string;
     error: unknown;
+    /** Whether it doesn't exist, as opposed to failing in some other way */
+    missing: boolean;
 }
 
 /**
@@ -261,7 +267,7 @@ export async function resolveFileSets(
     );
     const storyScriptKeys = new Set(storyScriptFiles.map((f) => f.toString()));
 
-    const includeEntries: (IncludeEntry | FailedIncludeEntry)[] = [];
+    const includeEntries: (IncludeEntry | UnresolvedIncludeEntry)[] = [];
     const includedScripts = new Map<string, URI>();
     for (const entry of config.build.includeSourcePaths ?? []) {
         try {
@@ -278,7 +284,12 @@ export async function resolveFileSets(
                 }
             }
         } catch (error) {
-            includeEntries.push({ entry: removeEndingSlash(entry), error });
+            includeEntries.push({
+                entry: removeEndingSlash(entry),
+                error,
+                // The code of a VS Code `FileSystemError`
+                missing: (error as { code?: unknown })?.code === "FileNotFound",
+            });
         }
     }
 
@@ -288,5 +299,31 @@ export async function resolveFileSets(
         includedScripts: [...includedScripts.values()],
         storySourceFiles,
         includeEntries,
+    };
+}
+
+/**
+ * Convert resolved file sets to the form that's sent to the server.
+ */
+export function toProjectFiles(fileSets: FileSets): ProjectFiles {
+    const toStrings = (uris: URI[]) => uris.map((uri) => uri.toString());
+    return {
+        tweeFiles: toStrings(fileSets.tweeFiles),
+        storyScriptFiles: toStrings(fileSets.storyScriptFiles),
+        includedScripts: toStrings(fileSets.includedScripts),
+        failedIncludeEntries: fileSets.includeEntries.flatMap((include) =>
+            "error" in include
+                ? [
+                      {
+                          entry: include.entry,
+                          missing: include.missing,
+                          reason:
+                              include.error instanceof Error
+                                  ? include.error.message
+                                  : String(include.error),
+                      },
+                  ]
+                : [],
+        ),
     };
 }

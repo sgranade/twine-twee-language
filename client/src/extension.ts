@@ -43,7 +43,7 @@ import {
 import { Configuration, CustomCommands, CustomWhenContext } from "./constants";
 import { addListener, signalContextEvent } from "./context";
 import { setEditorDecorationRanges, updateDecoration } from "./decorations";
-import { resolveFileSets } from "./file-sets";
+import { resolveFileSets, toProjectFiles } from "./file-sets";
 import { watchFoldersAndDeletions } from "./folder-watcher";
 import { reloadRunningGame, viewCompiledGame } from "./game-view";
 import { LegacySettings, migrateLegacyConfig } from "./legacy-config";
@@ -595,13 +595,9 @@ export function startClient(context: vscode.ExtensionContext) {
     // Handle file requests
     client.onRequest(FindProjectFilesRequest, async () => {
         await configReady();
-        const { tweeFiles, storyScriptFiles, includedScripts } =
-            await resolveFileSets(currentConfig, workspaceProvider);
-        return {
-            tweeFiles: tweeFiles.map((f) => f.toString()),
-            storyScriptFiles: storyScriptFiles.map((f) => f.toString()),
-            includedScripts: includedScripts.map((f) => f.toString()),
-        };
+        return toProjectFiles(
+            await resolveFileSets(currentConfig, workspaceProvider),
+        );
     });
     client.onRequest(FindFilesRequest, async (glob: string) => {
         return (

@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { DiagnosticCode, diagnosticCodeSet } from "@tt3/shared";
+import {
+    defaultIncludeEntry,
+    DiagnosticCode,
+    diagnosticCodeSet,
+} from "@tt3/shared";
 
 /**
  * Config file name.
@@ -39,7 +43,7 @@ export const Tt3ConfigSchema = z
                         "Files (relative to the project's root) to be included in the built story. Supports glob patterns. Allows any Tweego-supported files except for .tw2, .twee2, .htm, and .html.",
                     ),
                 includeSourcePaths: RelativePathArray.default([
-                    "include",
+                    defaultIncludeEntry,
                 ]).describe(
                     "Paths (relative to the project's root) whose contents will be included as-is alongside the built story.",
                 ),

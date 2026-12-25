@@ -27,6 +27,7 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
             tweeFiles: ["file:///a.tw", "file:///b.tw"],
             storyScriptFiles: [],
             includedScripts: [],
+            failedIncludeEntries: [],
         }),
         indexStoryData: (d) => void calls.push(`story:${d.uri}`),
         indexScriptFile: (d, role) =>
@@ -48,6 +49,9 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         indexingComplete: (current) =>
             void calls.push(current ? "complete" : "complete:stale sets"),
         authorReindexFailed: () => void calls.push("tell author"),
+        warnOfMissingIncludes: (entries) =>
+            void calls.push(`warn author:${entries}`),
+        log: (m) => void calls.push(`log:${m}`),
         logError: (m) => void calls.push(`error:${m}`),
         ...overrides,
     };
@@ -56,6 +60,22 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         calls,
         index,
     };
+}
+
+/** Make a `findProjectFiles` where some include entries failed. */
+function failIncludes(
+    ...failed: [entry: string, missing: boolean][]
+): uut.IndexingQueueDeps["findProjectFiles"] {
+    return async () => ({
+        tweeFiles: ["file:///a.tw"],
+        storyScriptFiles: [],
+        includedScripts: [],
+        failedIncludeEntries: failed.map(([entry, missing]) => ({
+            entry,
+            missing,
+            reason: "boom",
+        })),
+    });
 }
 
 /** Make an `indexStoryData` that finds a story format in every document. */
@@ -233,6 +253,7 @@ describe("Indexing Queue", () => {
                 tweeFiles: ["file:///a.tw"],
                 storyScriptFiles: ["file:///s.js"],
                 includedScripts: ["file:///i.js"],
+                failedIncludeEntries: [],
             }),
         });
 
@@ -277,6 +298,7 @@ describe("Indexing Queue", () => {
                 tweeFiles: ["file:///a.tw", "file:///b.tw"],
                 storyScriptFiles: [],
                 includedScripts: [],
+                failedIncludeEntries: [],
             },
         ]);
     });
@@ -425,19 +447,50 @@ describe("Indexing Queue", () => {
         });
     }
 
+    for (const byAuthor of [true, false]) {
+        it(`should log failed include entries and still replace the index if the author ${byAuthor ? "asked" : "didn't ask"}`, async () => {
+            let replacements = 0;
+            const { queue, calls } = build({
+                findProjectFiles: failIncludes(
+                    ["include", true],
+                    ["locked", false],
+                ),
+                indexReplaced: () => void replacements++,
+            });
+
+            queue.indexWorkspace({ byAuthor });
+            await runAll(queue);
+
+            expect(calls.filter((c) => /^(log|error):/.test(c))).to.eql([
+                "log:The includeSourcePaths entry `include` doesn't exist",
+                "error:Couldn't read the includeSourcePaths entry `locked`: boom",
+            ]);
+            expect(calls).to.include("build:file:///a.tw");
+            expect(replacements).to.eql(1);
+        });
+    }
+
     describe("Reindexes the Author Asked For", () => {
         const fail = async () => {
             throw new Error("boom");
         };
 
-        for (const [description, failures, overrides] of [
-            ["it works", 0, {}],
-            ["the search for files fails", 1, { findProjectFiles: fail }],
-            ["reading files fails", 1, { readDocument: fail }],
-            ["validating files fails", 1, { validateDocument: fail }],
+        for (const [description, told, overrides] of [
+            ["it works", [], {}],
+            [
+                "the search for files fails",
+                ["tell author"],
+                { findProjectFiles: fail },
+            ],
+            ["reading files fails", ["tell author"], { readDocument: fail }],
+            [
+                "validating files fails",
+                ["tell author"],
+                { validateDocument: fail },
+            ],
             [
                 "the search for T3LT configs fails",
-                1,
+                ["tell author"],
                 {
                     indexStoryData: useFormat("SugarCube"),
                     loadAllMacroConfigs: async () => false,
@@ -445,14 +498,55 @@ describe("Indexing Queue", () => {
             ],
             [
                 "T3LT configs aren't searched for",
-                0,
+                [],
                 {
                     indexStoryData: useFormat("Chapbook"),
                     loadAllMacroConfigs: async () => false,
                 },
             ],
-        ] as [string, number, Partial<uut.IndexingQueueDeps>][]) {
-            it(`should ${failures ? "tell the author once" : "not tell the author"}, and never do for other reindexes, if ${description}`, async () => {
+            [
+                "an include entry is unreadable",
+                ["tell author"],
+                { findProjectFiles: failIncludes(["locked", false]) },
+            ],
+            [
+                "include entries are unreadable and missing",
+                ["tell author"],
+                {
+                    findProjectFiles: failIncludes(
+                        ["locked", false],
+                        ["locked2", false],
+                        ["scirpts", true],
+                    ),
+                },
+            ],
+            [
+                "include entries are missing",
+                ["warn author:scirpts,fnots"],
+                {
+                    findProjectFiles: failIncludes(
+                        ["scirpts", true],
+                        ["include", true],
+                        ["fnots", true],
+                        ["scirpts", true],
+                    ),
+                },
+            ],
+            [
+                "only the default include entry is missing",
+                [],
+                { findProjectFiles: failIncludes(["include", true]) },
+            ],
+            [
+                "an include entry is missing and validating files fails",
+                ["tell author"],
+                {
+                    findProjectFiles: failIncludes(["scirpts", true]),
+                    validateDocument: fail,
+                },
+            ],
+        ] as [string, string[], Partial<uut.IndexingQueueDeps>][]) {
+            it(`should show ${told.join() || "nothing"}, and nothing for other reindexes, if ${description}`, async () => {
                 const asked = build(overrides);
                 const automatic = build(overrides);
 
@@ -460,14 +554,32 @@ describe("Indexing Queue", () => {
                 await runAll(asked.queue);
                 automatic.queue.indexWorkspace();
                 await runAll(automatic.queue);
-                const told = [asked, automatic].map(
-                    ({ calls }) =>
-                        calls.filter((c) => c === "tell author").length,
+                const shown = [asked, automatic].map(({ calls }) =>
+                    calls.filter((c) => /^(tell|warn) author/.test(c)),
                 );
 
-                expect(told).to.eql([failures, 0]);
+                expect(shown).to.eql([told, []]);
             });
         }
+
+        it("should warn of missing include entries once if asked again meanwhile", async () => {
+            const find = failIncludes(["scirpts", true]);
+            let searches = 0;
+            const { queue, calls } = build({
+                findProjectFiles: () => {
+                    searches++;
+                    if (searches === 1)
+                        queue.indexWorkspace({ byAuthor: true });
+                    return find();
+                },
+            });
+
+            queue.indexWorkspace({ byAuthor: true });
+            await runAll(queue);
+
+            expect(searches).to.eql(2);
+            expect(calls.filter((c) => c.startsWith("warn"))).to.have.length(1);
+        });
 
         for (const [description, first, during, failing, result] of [
             [
@@ -512,6 +624,7 @@ describe("Indexing Queue", () => {
                             tweeFiles: [],
                             storyScriptFiles: [],
                             includedScripts: [],
+                            failedIncludeEntries: [],
                         };
                     },
                 });

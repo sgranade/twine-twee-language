@@ -1,6 +1,12 @@
 import { TextDocument } from "vscode-languageserver-textdocument";
 
-import { isSugarCube, ProjectFiles, StoryFormat } from "@tt3/shared";
+import {
+    defaultIncludeEntry,
+    FailedIncludeEntry,
+    isSugarCube,
+    ProjectFiles,
+    StoryFormat,
+} from "@tt3/shared";
 import { stackOf } from "./exceptions";
 import {
     Index,
@@ -73,6 +79,12 @@ export interface IndexingQueueDeps {
     indexingComplete(fileSetsCurrent: boolean, indexReplaced: boolean): void;
     /** A workspace index that the author asked for failed, at least in part. */
     authorReindexFailed(): void;
+    /**
+     * A workspace index that the author asked for worked, but these
+     * `includeSourcePaths` entries don't exist.
+     */
+    warnOfMissingIncludes(entries: string[]): void;
+    log(message: string): void;
     logError(message: string): void;
 }
 
@@ -273,15 +285,22 @@ export class IndexingQueue {
         let resolved = false;
         let replaced = false;
         let succeeded = false; // Whether every step worked, including ones after the index was replaced
+        let missingIncludes: string[] = []; // Missing entries to warn the author of
         try {
             const projectFiles = await this.resolveFileSets();
             if (projectFiles !== undefined) {
                 resolved = true;
+                const failedIncludes = projectFiles.failedIncludeEntries;
+                this.logFailedIncludes(failedIncludes);
+                missingIncludes = failedIncludes
+                    .filter((f) => f.missing && f.entry !== defaultIncludeEntry)
+                    .map((f) => f.entry);
                 deps.fileSetsResolved(projectFiles); // Let folks know we're done
                 const macrosLoaded = await this.replaceIndex(projectFiles);
                 replaced = true;
                 await this.validateAll(projectFiles);
-                succeeded = macrosLoaded;
+                succeeded =
+                    macrosLoaded && failedIncludes.every((f) => f.missing);
             }
         } catch (err) {
             deps.logError(`Workspace indexing stopped early: ${stackOf(err)}`);
@@ -296,8 +315,29 @@ export class IndexingQueue {
             replaced,
         );
         // If the author's asked again meanwhile, report only that one's result
-        if (byAuthor && !succeeded && !this.authorRequestedIndex) {
-            deps.authorReindexFailed();
+        if (byAuthor && !this.authorRequestedIndex) {
+            if (!succeeded) deps.authorReindexFailed();
+            else if (missingIncludes.length > 0) {
+                deps.warnOfMissingIncludes([...new Set(missingIncludes)]);
+            }
+        }
+    }
+
+    /**
+     * Log the `includeSourcePaths` entries that couldn't be resolved.
+     */
+    private logFailedIncludes(failed: FailedIncludeEntry[]): void {
+        for (const { entry, missing, reason } of failed) {
+            if (missing) {
+                // Not an error, as the default entry is often missing
+                this.deps.log(
+                    `The includeSourcePaths entry \`${entry}\` doesn't exist`,
+                );
+            } else {
+                this.deps.logError(
+                    `Couldn't read the includeSourcePaths entry \`${entry}\`: ${reason}`,
+                );
+            }
         }
     }
 

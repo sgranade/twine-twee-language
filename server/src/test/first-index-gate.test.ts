@@ -17,6 +17,7 @@ const files: ProjectFiles = {
     tweeFiles: ["file:///a.tw"],
     storyScriptFiles: [],
     includedScripts: [],
+    failedIncludeEntries: [],
 };
 const boom = async () => {
     throw new Error("boom");
@@ -64,6 +65,8 @@ function harness() {
         indexingStarted: () => {},
         indexingComplete: () => h.gate.indexingComplete(),
         authorReindexFailed: () => {},
+        warnOfMissingIncludes: () => {},
+        log: () => {},
         logError: () => {},
     });
     h.gate = new uut.FirstIndexGate({

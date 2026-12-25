@@ -196,6 +196,11 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
         void connection.window.showErrorMessage(
             `Couldn't reindex the project. See the "Twine (Twee 3)" output for details.`,
         ),
+    warnOfMissingIncludes: (entries) =>
+        void connection.window.showWarningMessage(
+            `Reindexed the project, but these \`includeSourcePaths\` entries don't exist: ${entries.map((e) => `\`${e}\``).join(", ")}`,
+        ),
+    log: (message) => connection.console.log(message),
     logError: (message) => connection.console.error(message),
 });
 

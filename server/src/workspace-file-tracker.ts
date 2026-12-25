@@ -364,6 +364,7 @@ export class WorkspaceFileTracker {
             tweeFiles: files.tweeFiles.filter(exists),
             storyScriptFiles: files.storyScriptFiles.filter(isScannable),
             includedScripts: files.includedScripts.filter(isScannable),
+            failedIncludeEntries: files.failedIncludeEntries,
         };
     }
 

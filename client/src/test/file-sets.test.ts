@@ -7,6 +7,7 @@ import {
     resolveFileSets,
     resolveIncludeEntry,
     FileSetConfig,
+    toProjectFiles,
 } from "../file-sets";
 import { FileType, WorkspaceProvider } from "../workspace-provider";
 import { buildWorkspaceProvider } from "./builders";
@@ -158,21 +159,40 @@ describe("File-Set Resolution", () => {
         expect(result.includedScripts).to.eql([]);
     });
 
-    it("should record include entries that can't be resolved", async () => {
-        const workspace = fakeWorkspace(files, ["inc"]);
-        workspace.fs.stat = async () => {
-            throw new Error("not found");
-        };
+    for (const [description, code, missing] of [
+        ["missing if it doesn't exist", "FileNotFound", true],
+        ["unreadable if it can't be accessed", "NoPermissions", false],
+        ["unreadable if the error has no code", undefined, false],
+    ] as [string, string | undefined, boolean][]) {
+        it(`should record an include entry as ${description}`, async () => {
+            const error = Object.assign(new Error("boom"), { code });
+            const workspace = fakeWorkspace(files, ["inc"]);
+            const { stat } = workspace.fs;
+            workspace.fs.stat = async (uri) => {
+                if (uri.path.endsWith("/bad")) throw error;
+                return stat(uri);
+            };
 
-        const result = await resolveFileSets(
-            config({ includeSourcePaths: ["missing/"] }),
-            workspace,
-        );
+            const result = await resolveFileSets(
+                config({ includeSourcePaths: ["bad/", "inc"] }),
+                workspace,
+            );
+            const sent = toProjectFiles(result);
 
-        expect(result.includeEntries).to.eql([
-            { entry: "missing", error: new Error("not found") },
-        ]);
-    });
+            expect(result.includeEntries[0]).to.eql({
+                entry: "bad",
+                error,
+                missing,
+            });
+            expect(sent.failedIncludeEntries).to.eql([
+                { entry: "bad", missing, reason: "boom" },
+            ]);
+            expect(sent.includedScripts).to.eql([
+                "file:///proj/inc/x.js",
+                "file:///proj/inc/sub/y.js",
+            ]);
+        });
+    }
 
     it("should list as included scripts the .js files the build copies w/o story scripts", async () => {
         const workspace = fakeWorkspace(files, ["inc", "src"]);
