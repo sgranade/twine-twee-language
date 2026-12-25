@@ -18,6 +18,7 @@ const fixed = "engine.extend('1.0.0', () => {});";
 function harness(format = "Chapbook", formatVersion = "2.0.0") {
     const h = {
         index: new Index(),
+        held: false,
         published: [] as { uri: string; diagnostics: Diagnostic[] }[],
         publisher: undefined as unknown as uut.ScriptDiagnosticsPublisher,
         indexFile(content: string, fileUri = uri) {
@@ -56,6 +57,7 @@ function harness(format = "Chapbook", formatVersion = "2.0.0") {
     );
     h.publisher = new uut.ScriptDiagnosticsPublisher({
         index: h.index,
+        isHeld: () => h.held,
         sendDiagnostics: (uri, diagnostics) =>
             h.published.push({ uri, diagnostics }),
         reportException: rethrowException,
@@ -120,6 +122,23 @@ describe("Script Diagnostics Publisher", () => {
         const result = h.published;
 
         expect(result).to.be.empty;
+    });
+
+    it("should publish nothing while held, but still index the file", () => {
+        const h = harness();
+        h.held = true;
+
+        h.indexFile(broken);
+        h.publisher.publishAll();
+        const whileHeld = [...h.published];
+        h.held = false;
+        h.publisher.publishAll();
+        const afterwards = h.shownCodes();
+
+        expect(whileHeld).to.be.empty;
+        expect(afterwards).to.eql({
+            [uri]: [DiagnosticCodes.ChapbookNonNumericEngineExtensionVersion],
+        });
     });
 
     describe("SugarCube story macro definitions", () => {

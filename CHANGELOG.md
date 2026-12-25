@@ -78,15 +78,17 @@ Four big changes:
 - Changing only the capitalization of a story format's name (e.g. `Sugarcube` to `SugarCube`) no longer re-downloads or reindexes.
 - Extraneous text after an expression now raises an error.
 - Checks for deprecated and not-yet-available functions/macros/inserts now works properly.
-- A bug in the extension that makes it fail on one passage or file no longer crashes its language server or stops the rest of the project from being indexed.
-- Restoring a missing story format in `StoryData` now reindexes the project, so files that aren't open no longer lose their variables and macros or keep out-of-date diagnostics.
 - Fixed a bunch of issues arising from files and folders being renamed, moved, or deleted.
     - Renaming or deleting files now properly updates all diagnostics.
     - Deleting, renaming, moving or adding a folder now updates everything the extension knows about the Twee, `.js` and T3LT config files in it.
     - Problems in a Twee file that isn't open no longer stay in the Problems panel after the file is deleted, renamed or excluded from the project.
-- If the project's files aren't found when re-indexing, the extension no longer forgets the passages, variables and story format in files that aren't open.
+- Similarly, fixed issues involving project (re-)indexing.
+    - The extension no longer shows false warnings about missing passages and unset variables while it's first indexing the project. Renaming is refused until the project has been indexed, since it would miss files that aren't open.
+    - Editing or renaming while the project is being reindexed no longer shows false warnings about missing passages and unset variables, or misses files when renaming.
+    - If the project's files aren't found when re-indexing, the extension no longer forgets the passages, variables, and story format in files that aren't open.
+    - Restoring a missing story format in `StoryData` now reindexes the project, so files that aren't open no longer lose their variables and macros or keep out-of-date diagnostics.
+    - A bug in the extension that makes it fail on one passage or file no longer crashes the language server or stops the rest of the project from being indexed.
 - Closing a Twee file that isn't part of the project now removes its passages, so links to them are reported as missing.
-- Editing or renaming while the project is being reindexed no longer shows false warnings about missing passages and unset variables, or misses files when renaming.
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.
 - SugarCube: No longer incorrectly indexes apparent story variables in non-data HTML attributes.

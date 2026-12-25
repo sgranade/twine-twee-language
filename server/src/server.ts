@@ -44,6 +44,7 @@ import { getCodeActionsAt } from "./code-actions";
 import { generateCompletions } from "./completions";
 import { getDefinitionAt } from "./definition";
 import { describeException, ExceptionReporter } from "./exceptions";
+import { FirstIndexGate } from "./first-index-gate";
 import { generateHover } from "./hover";
 import { updateProjectIndex, updateScriptFileIndex } from "./indexer";
 import { IndexingQueue } from "./indexing-queue";
@@ -97,8 +98,14 @@ const storyFormatAnnouncer = new StoryFormatAnnouncer({
     reindexWorkspace: () => indexingQueue.indexWorkspace(),
 });
 
+const firstIndexGate = new FirstIndexGate({
+    isWorkspaceIndexPending: () => indexingQueue.isWorkspaceIndexPending(),
+    refreshDiagnostics: () => refreshDiagnostics(),
+});
+
 const scriptDiagnostics = new ScriptDiagnosticsPublisher({
     index: projectIndex,
+    isHeld: () => firstIndexGate.isHoldingDiagnostics(),
     sendDiagnostics: (uri, diagnostics) =>
         void connection.sendDiagnostics({ uri, diagnostics }),
     reportException,
@@ -110,6 +117,7 @@ const tweeDiagnostics = new TweeDiagnosticsPublisher({
     index: projectIndex,
     isOpen: (uri) => documents.get(uri) !== undefined,
     mayBeInProject: (uri) => fileTracker.mayBeInProject(uri),
+    isHeld: () => firstIndexGate.isHoldingDiagnostics(),
     sendDiagnostics: (uri, diagnostics) =>
         void connection.sendDiagnostics({ uri, diagnostics }),
     reportException,
@@ -161,6 +169,7 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     validateDocument: (doc) => tweeDiagnostics.validate(doc),
     sendDecorationRanges: (uri) => sendDecorationRanges(uri),
     indexReplaced: (previousTitle, parsedWith) => {
+        firstIndexGate.indexReplaced();
         announceStoryTitle(previousTitle);
         storyFormatAnnouncer.indexReplaced(parsedWith);
         connection.languages.semanticTokens.refresh();
@@ -175,6 +184,7 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     indexingComplete: (fileSetsCurrent, indexReplaced) => {
         void connection.sendNotification(CustomMessages.IndexingComplete);
         void scriptRegistrar?.update(projectIndex.getScriptFileUris());
+        firstIndexGate.indexingComplete();
         scriptDiagnostics.clearRemovedScriptDiagnostics();
         scriptDiagnostics.publishAll();
         if (fileSetsCurrent && indexReplaced) {
@@ -447,19 +457,28 @@ connection.onNotification(CustomMessages.RequestDecorationRanges, (uri) => {
 });
 
 connection.onPrepareRename(
-    withFreshScripts((params: PrepareRenameParams): Range | undefined => {
-        return prepareRename(
-            params.textDocument.uri,
-            params.position,
-            projectIndex,
-        );
-    }),
+    withFreshScripts(
+        (
+            params: PrepareRenameParams,
+        ): Range | ResponseError<void> | undefined => {
+            return (
+                firstIndexGate.getRenameRefusal() ??
+                prepareRename(
+                    params.textDocument.uri,
+                    params.position,
+                    projectIndex,
+                )
+            );
+        },
+    ),
 );
 
 connection.onRenameRequest(
-    (
+    async (
         params: RenameParams,
     ): Promise<WorkspaceEdit | ResponseError<void> | null> => {
+        const refusal = firstIndexGate.getRenameRefusal();
+        if (refusal !== undefined) return refusal;
         return renameWithConfigs(
             params.textDocument.uri,
             params.position,

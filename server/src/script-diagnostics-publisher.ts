@@ -13,12 +13,18 @@ import { generateScriptFileDiagnostics } from "./validator";
  */
 export interface ScriptDiagnosticsPublisherDeps {
     index: ProjectIndex;
+    /** Are diagnostics being held, as the index doesn't have the whole project yet? */
+    isHeld(): boolean;
     sendDiagnostics(uri: string, diagnostics: Diagnostic[]): void;
+    /** Told about exceptions thrown while parsing or validating a file. */
     reportException: ExceptionReporter;
 }
 
 /**
  * Indexes `.js` script files and publishes their diagnostics.
+ *
+ * While diagnostics are held, files are indexed but nothing is published. Call
+ * `publishAll` afterwards.
  */
 export class ScriptDiagnosticsPublisher {
     /** Diagnostics last sent for each `.js` file, if not empty. */
@@ -66,6 +72,7 @@ export class ScriptDiagnosticsPublisher {
     }
 
     private publish(uri: string): void {
+        if (this.deps.isHeld()) return;
         this.send(
             uri,
             generateScriptFileDiagnostics(

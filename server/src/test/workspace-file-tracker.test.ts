@@ -153,6 +153,7 @@ function harness(
         index,
         isOpen: (uri) => openDocs.has(uri),
         mayBeInProject: (uri) => tracker.mayBeInProject(uri),
+        isHeld: () => false,
         sendDiagnostics: (uri, found) => {
             diagnostics.set(uri, found);
             sent.push([uri, found.length]);

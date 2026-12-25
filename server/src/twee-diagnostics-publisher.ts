@@ -14,6 +14,8 @@ export interface TweeDiagnosticsPublisherDeps {
     isOpen(uri: string): boolean;
     /** Is the file in the project's resolved file sets, or are those not known yet? */
     mayBeInProject(uri: string): boolean;
+    /** Are diagnostics being held, as the index doesn't have the whole project yet? */
+    isHeld(): boolean;
     sendDiagnostics(uri: string, diagnostics: Diagnostic[]): void;
     /** Reporter that's told about exceptions thrown while validating a file. */
     reportException: ExceptionReporter;
@@ -31,9 +33,13 @@ export class TweeDiagnosticsPublisher {
     /**
      * Validate a Twee document and publish its diagnostics.
      *
+     * While diagnostics are held, this does nothing. Validate open documents
+     * again afterwards.
+     *
      * @param doc Document to validate.
      */
     async validate(doc: TextDocument): Promise<void> {
+        if (this.deps.isHeld()) return;
         const diagnostics = await generateDiagnostics(
             doc,
             this.deps.index,

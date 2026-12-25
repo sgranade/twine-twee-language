@@ -20,6 +20,7 @@ function harness() {
         index: new Index(),
         open: new Set<string>(),
         project: new Set([uri]),
+        held: false,
         published: [] as { uri: string; diagnostics: Diagnostic[] }[],
         publisher: undefined as unknown as uut.TweeDiagnosticsPublisher,
         /** Index a file and start validating it. */
@@ -41,6 +42,7 @@ function harness() {
         index: h.index,
         isOpen: (uri) => h.open.has(uri),
         mayBeInProject: (uri) => h.project.has(uri),
+        isHeld: () => h.held,
         sendDiagnostics: (uri, diagnostics) =>
             h.published.push({ uri, diagnostics }),
         reportException: rethrowException,
@@ -113,5 +115,19 @@ describe("Twee Diagnostics Publisher", () => {
         const result = h.published;
 
         expect(result).to.be.empty;
+    });
+
+    it("should publish nothing while held, then publish as usual", async () => {
+        const h = harness();
+        h.held = true;
+
+        await h.validate(broken);
+        const whileHeld = [...h.published];
+        h.held = false;
+        await h.validate(broken);
+        const afterwards = h.published.map((p) => p.diagnostics.length);
+
+        expect(whileHeld).to.be.empty;
+        expect(afterwards).to.eql([1]);
     });
 });
