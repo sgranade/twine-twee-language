@@ -7,7 +7,7 @@ import { currentConfig } from "./config";
 import { createConfigFileDeps } from "./config-file";
 import { refreshConfig } from "./config-lifecycle";
 import { Configuration, CustomWhenContext } from "./constants";
-import { includeCopies, removeEndingSlash, resolveFileSets } from "./file-sets";
+import { includeCopies, resolveFileSets } from "./file-sets";
 import {
     cachedStoryFormat,
     downloadStoryFormat,
@@ -17,6 +17,7 @@ import {
     storyFormatSupportsDownloading,
     workspacePathToWriteStoryFormatTo,
 } from "./manage-storyformats";
+import { findMissingProjectFolders } from "./project-folders";
 import { getBuildAndStoryUris } from "./story-uris";
 import { WorkspaceProvider } from "./workspace-provider";
 import {
@@ -71,33 +72,6 @@ async function copyIfChanged(
 }
 
 /**
- * Record whether a directory exists in a lookup object.
- *
- * @param dir Workspace-relative directory to check.
- * @param rootUri Root URI to the workspace.
- * @param dirsExist Map of workspace-relative directories to true/false existence.
- * @param workspaceProvider Workspace provider.
- */
-async function recordDirectoryExistence(
-    dir: string,
-    rootUri: URI,
-    dirsExist: Record<string, boolean>,
-    workspaceProvider: WorkspaceProvider,
-) {
-    const uri = UriUtils.joinPath(rootUri, dir);
-    try {
-        await workspaceProvider.fs.readDirectory(uri);
-        dirsExist[dir] = true;
-    } catch (e) {
-        if (e instanceof vscode.FileSystemError && e.code === "FileNotFound") {
-            dirsExist[dir] = false;
-        } else {
-            throw e;
-        }
-    }
-}
-
-/**
  * See if we need to create project directories.
  *
  * @param workspaceProvider Workspace provider.
@@ -115,40 +89,16 @@ export async function buildProjectDirectoriesIfNeeded(
         return;
     }
 
-    // See if the project directories exist
-    const rootUri = workspaceProvider.rootWorkspaceUri();
-    if (rootUri === undefined) {
-        // No workspace has been opened
-        return;
-    }
-
-    // Remove any glob sections from storySources, along w/anything that
-    // looks like a file at the end
-    const storySourceDirs = new Set(
-        currentConfig.build.storySourceFiles.map((sourceDir) =>
-            sourceDir
-                .replace(/(?<=^|\/)\*\*\/.*$/, "")
-                .replace(/(?<=^|\/)[^/]*?\.[^/]+?$/, ""),
-        ),
+    const missingFolders = await findMissingProjectFolders(
+        currentConfig,
+        workspaceProvider,
+        (folder, error) =>
+            console.error(
+                `Couldn't check the project folder ${folder.toString(true)}:`,
+                error,
+            ),
     );
-    const projectDirs = [
-        ...currentConfig.build.storyFormatPaths,
-        ...storySourceDirs,
-        ...currentConfig.build.includeSourcePaths,
-        currentConfig.build.outputPath,
-    ].map((d) => removeEndingSlash(d));
-
-    const directoriesExist: Record<string, boolean> = {};
-    for (const d of projectDirs) {
-        await recordDirectoryExistence(
-            d,
-            rootUri,
-            directoriesExist,
-            workspaceProvider,
-        );
-    }
-    if (!Object.values(directoriesExist).includes(false)) {
-        // All of the directories exist
+    if (missingFolders.length === 0) {
         return;
     }
 
@@ -174,12 +124,8 @@ export async function buildProjectDirectoriesIfNeeded(
         return;
     }
 
-    for (const [path, exists] of Object.entries(directoriesExist)) {
-        if (exists) {
-            continue;
-        }
-        const uri = UriUtils.joinPath(rootUri, path);
-        await workspaceProvider.fs.createDirectory(uri);
+    for (const folder of missingFolders) {
+        await workspaceProvider.fs.createDirectory(folder);
     }
 }
 

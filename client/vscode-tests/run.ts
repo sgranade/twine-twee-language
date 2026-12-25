@@ -32,9 +32,10 @@ async function resolveVersion(which: string): Promise<string> {
     return match[1];
 }
 
-/** Write a project whose settings all differ from the defaults. */
-async function writeProject(dir: string) {
-    const files = {
+/** Files in each suite's project. A suite that isn't here opens no folder. */
+const projects: Record<string, Record<string, string>> = {
+    // The settings all differ from the defaults
+    project: {
         [ConfigFilename]: JSON.stringify({
             build: {
                 storySourceFiles: ["story/**/*.twee"],
@@ -52,7 +53,28 @@ async function writeProject(dir: string) {
             ':: StoryTitle\nTest Story\n\n:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "Test", "format-version": "1.0.0", "start": "Start"}\n\n:: Start\nHello.\n',
         "formats/test-1-0-0/format.js":
             'window.storyFormat({"name":"Test","version":"1.0.0","source":"<html><head></head><body>{{STORY_DATA}}</body></html>"});',
-    };
+    },
+    // Most of the folders in the settings are missing
+    folders: {
+        [ConfigFilename]: JSON.stringify({
+            build: {
+                storySourceFiles: [
+                    "art/**",
+                    "sub/*/a.js",
+                    "src/{a,b}/*.js",
+                    "**/*.tw",
+                ],
+                storyFormatPaths: ["formats"],
+                includeSourcePaths: ["LICENSE", "singel.js", "extras"],
+                outputPath: "out",
+            },
+        }),
+        LICENSE: "Can't be listed, since it's a file",
+    },
+};
+
+/** Write a suite's project. */
+async function writeProject(dir: string, files: Record<string, string>) {
     for (const [name, contents] of Object.entries(files)) {
         const file = path.join(dir, name);
         await fs.mkdir(path.dirname(file), { recursive: true });
@@ -74,7 +96,7 @@ async function main() {
     const vscodeExecutablePath = await downloadAndUnzipVSCode(version);
 
     const results = await Promise.all(
-        ["project", "no-folder"].map((suite) =>
+        ["project", "folders", "no-folder"].map((suite) =>
             runSuite(suite, vscodeExecutablePath),
         ),
     );
@@ -107,7 +129,7 @@ async function runSuite(
     const log: string[] = [];
     let passed = true;
     try {
-        await writeProject(project);
+        if (suite in projects) await writeProject(project, projects[suite]);
         await fs.writeFile(resultsFile, "");
         await runTests({
             vscodeExecutablePath,
@@ -115,7 +137,7 @@ async function runSuite(
             extensionTestsPath: bundledTests,
             extensionTestsEnv: { TT3_SUITE: suite, TT3_RESULTS: resultsFile },
             launchArgs: [
-                ...(suite === "project" ? [project] : []),
+                ...(suite in projects ? [project] : []),
                 "--disable-extensions",
                 "--disable-workspace-trust",
                 `--user-data-dir=${path.join(temp, "user")}`,

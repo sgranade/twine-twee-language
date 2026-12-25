@@ -240,6 +240,35 @@ const project: Tests = {
     },
 };
 
+const folders: Tests = {
+    "accepting the offer creates only the folders the settings name":
+        async () => {
+            const list = async (path: string) =>
+                (await vscode.workspace.fs.readDirectory(projectFile(path)))
+                    .map(([name]) => name)
+                    .sort();
+            // It's created last
+            await waitUntil("the output folder is created", async () =>
+                (await list("")).includes("out"),
+            );
+
+            assert.deepEqual(await list(""), [
+                "LICENSE",
+                "art",
+                "extras",
+                "formats",
+                "out",
+                "src",
+                "sub",
+                ConfigFilename,
+            ]);
+            for (const folder of ["art", "src", "sub"]) {
+                assert.deepEqual(await list(folder), [], folder);
+            }
+            assert.deepEqual(errors, []);
+        },
+};
+
 const noFolder: Tests = {
     "starts without errors": async () => {
         // Give anything that startup left running a chance to fail
@@ -250,7 +279,11 @@ const noFolder: Tests = {
     },
 };
 
-const suites: Record<string, Tests> = { project, "no-folder": noFolder };
+const suites: Record<string, Tests> = {
+    project,
+    folders,
+    "no-folder": noFolder,
+};
 
 /** Report a result where `run.ts` will find it, away from VS Code's own output. */
 function report(result: string) {
@@ -267,6 +300,10 @@ export async function run(): Promise<void> {
         warnings.push(message);
         return undefined;
     };
+    if (process.env.TT3_SUITE === "folders") {
+        // Accept the offer to create the project's folders
+        vscode.window.showInformationMessage = async () => "Yes" as never;
+    }
     process.on("unhandledRejection", (e) => {
         errors.push(`Unhandled rejection: ${e}`);
     });

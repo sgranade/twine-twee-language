@@ -38,6 +38,29 @@ export function removeEndingSlash(str: string): string {
 }
 
 /**
+ * Whether an error is the one VS Code's file system gives for a path that doesn't exist.
+ */
+export function isFileNotFound(error: unknown): boolean {
+    // The code of a VS Code `FileSystemError`
+    return (error as { code?: unknown })?.code === "FileNotFound";
+}
+
+/**
+ * Get a glob pattern's fixed path (i.e. the whole path segments before the first
+ * segment that contains a wildcard).
+ *
+ * @param pattern Glob pattern.
+ * @returns The fixed path, which is empty if it's the project's root. With no wildcard, it's the whole pattern.
+ */
+export function fixedPath(pattern: string): string {
+    const segments = pattern.split("/");
+    const firstWildcard = segments.findIndex((s) => /[*?{[]/.test(s));
+    return firstWildcard === -1
+        ? pattern
+        : segments.slice(0, firstWildcard).join("/");
+}
+
+/**
  * Find files that match a source list of globs w/optional ignored patterns.
  * @param sources Files to find as a list of glob patterns.
  * @param ignores Files to be ignored, also as a list of glob patterns.
@@ -287,8 +310,7 @@ export async function resolveFileSets(
             includeEntries.push({
                 entry: removeEndingSlash(entry),
                 error,
-                // The code of a VS Code `FileSystemError`
-                missing: (error as { code?: unknown })?.code === "FileNotFound",
+                missing: isFileNotFound(error),
             });
         }
     }

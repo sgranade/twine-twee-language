@@ -3,6 +3,7 @@ import { expect } from "chai";
 import { URI } from "vscode-uri";
 
 import {
+    fixedPath,
     includeCopies,
     resolveFileSets,
     resolveIncludeEntry,
@@ -77,6 +78,26 @@ const files = [
 function config(build: Partial<FileSetConfig["build"]>): FileSetConfig {
     return { build: { storySourceFiles: ["src/**/*"], ...build } };
 }
+
+describe("Fixed Paths", () => {
+    for (const [pattern, expected] of [
+        ["src/ch*/**/*.tw", "src"],
+        ["src/deep/**/*.tw", "src/deep"],
+        ["src/ch?/a.tw", "src"],
+        ["src/{a,b}/*.js", "src"],
+        ["src/{a/b,c}/*.js", "src"],
+        ["src/[ab]/a.tw", "src"],
+        ["src/main.{tw,twee}", "src"],
+        ["**/*.tw", ""],
+        ["*.tw", ""],
+        ["src/main.tw", "src/main.tw"],
+        ["src", "src"],
+    ]) {
+        it(`should find that the fixed path of "${pattern}" is "${expected}"`, () => {
+            expect(fixedPath(pattern)).to.equal(expected);
+        });
+    }
+});
 
 describe("File-Set Resolution", () => {
     it("should split story source files into Twee files and story scripts", async () => {
