@@ -82,6 +82,7 @@ Four big changes:
 - Changing only the capitalization of a story format's name (e.g. `Sugarcube` to `SugarCube`) no longer re-downloads or reindexes.
 - Extraneous text after an expression now raises an error.
 - Checks for deprecated and not-yet-available functions/macros/inserts now works properly.
+- Builds now show an error if a folder in `includeSourcePaths` can't be read, such as one without read permission, instead of silently leaving out its files.
 - Fixed a bunch of issues arising from files and folders being renamed, moved, or deleted.
     - Renaming or deleting files now properly updates all diagnostics.
     - Deleting, renaming, moving or adding a folder now updates everything the extension knows about the Twee, `.js` and T3LT config files in it.

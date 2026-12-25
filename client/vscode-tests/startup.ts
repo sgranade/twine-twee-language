@@ -50,6 +50,18 @@ async function configWithOutputPath(outputPath: string): Promise<string> {
     return JSON.stringify(config);
 }
 
+/** Change build settings in the config file and wait for the reindex that follows. */
+async function changeBuildSettings(settings: Record<string, unknown>) {
+    const config = JSON.parse((await read(ConfigFilename))!);
+    Object.assign(config.build, settings);
+    await vscode.workspace.fs.writeFile(
+        projectFile(ConfigFilename),
+        Buffer.from(JSON.stringify(config)),
+    );
+    // Longer than it takes to reindex after the config file changes
+    await new Promise((r) => setTimeout(r, 2000));
+}
+
 /** Run the Build task and wait for it to end. */
 async function runBuildTask() {
     const tasks = await vscode.tasks.fetchTasks({ type: "twine" });
@@ -219,15 +231,10 @@ const project: Tests = {
         },
 
     "Reindex Project warns of include entries that don't exist": async () => {
-        const config = JSON.parse((await read(ConfigFilename))!);
-        config.build.includeSourcePaths = ["extras", "include/", "scirpts"];
         warnings.length = 0;
-        await vscode.workspace.fs.writeFile(
-            projectFile(ConfigFilename),
-            Buffer.from(JSON.stringify(config)),
-        );
-        // Longer than it takes to reindex after the config file changes
-        await new Promise((r) => setTimeout(r, 2000));
+        await changeBuildSettings({
+            includeSourcePaths: ["extras", "include/", "scirpts"],
+        });
         assert.deepEqual(warnings, []);
 
         assert.deepEqual(await runCommand(CustomCommands.ReindexProject), []);
@@ -238,6 +245,50 @@ const project: Tests = {
         ]);
         assert.deepEqual(errors, []);
     },
+
+    "builds and Reindex Project report an include folder that can't be listed":
+        async () => {
+            // Windows ignores the folder's mode, and root can list it anyway
+            if (process.platform === "win32" || process.getuid?.() === 0) {
+                return;
+            }
+            const locked = projectFile("locked");
+            await vscode.workspace.fs.writeFile(
+                projectFile("locked/hidden.js"),
+                Buffer.from(""),
+            );
+            fs.chmodSync(locked.fsPath, 0o000);
+            try {
+                errors.length = 0;
+                await changeBuildSettings({
+                    includeSourcePaths: ["locked", "extras"],
+                    outputPath: "locked-out",
+                });
+                assert.deepEqual(errors, []);
+
+                const shown = await runCommand(CustomCommands.BuildGame);
+                assert.equal(shown.length, 1);
+                assert.match(
+                    shown[0],
+                    /^Build failed: Problems copying included files\n.*permission denied.*locked/,
+                );
+                assert.ok(await read("locked-out/Test-Story.html"));
+                assert.ok(await read("locked-out/readme.txt"));
+
+                await runCommand(CustomCommands.ReindexProject);
+                await waitUntil(
+                    "an error is shown",
+                    async () => errors.length > 0,
+                );
+                // Long enough for a second error to be shown
+                await new Promise((r) => setTimeout(r, 1000));
+                assert.deepEqual(errors, [
+                    `Couldn't reindex the project. See the "Twine (Twee 3)" output for details.`,
+                ]);
+            } finally {
+                fs.chmodSync(locked.fsPath, 0o755);
+            }
+        },
 };
 
 const folders: Tests = {

@@ -39,6 +39,8 @@ function fakeWorkspace(
     files: string[],
     directories: string[] = [],
 ): WorkspaceProvider {
+    const isDirectory = (uri: URI) =>
+        directories.includes(uri.path.replace("/proj/", ""));
     const provider = buildWorkspaceProvider({});
     provider.rootWorkspaceUri = () => URI.parse("file:///proj");
     provider.findFiles = async (include, exclude) => {
@@ -49,13 +51,15 @@ function fakeWorkspace(
             .map((f) => URI.parse(`file:///proj/${f}`));
     };
     provider.fs.stat = async (uri) => ({
-        type: directories.includes(uri.path.replace("/proj/", ""))
-            ? FileType.Directory
-            : FileType.File,
+        type: isDirectory(uri) ? FileType.Directory : FileType.File,
         ctime: 0,
         mtime: 0,
         size: 0,
     });
+    provider.fs.readDirectory = async (uri) => {
+        if (!isDirectory(uri)) throw new Error("not a directory");
+        return [];
+    };
     return provider;
 }
 
@@ -180,19 +184,50 @@ describe("File-Set Resolution", () => {
         expect(result.includedScripts).to.eql([]);
     });
 
-    for (const [description, code, missing] of [
-        ["missing if it doesn't exist", "FileNotFound", true],
-        ["unreadable if it can't be accessed", "NoPermissions", false],
-        ["unreadable if the error has no code", undefined, false],
-    ] as [string, string | undefined, boolean][]) {
+    it("should resolve an empty folder w/o an error", async () => {
+        const result = await resolveFileSets(
+            config({ includeSourcePaths: ["empty"] }),
+            fakeWorkspace(files, ["empty"]),
+        );
+
+        expect(result.includeEntries).to.eql([
+            {
+                entry: "empty",
+                isDirectory: true,
+                sourceUri: URI.parse("file:///proj/empty"),
+                files: [],
+            },
+        ]);
+    });
+
+    for (const [description, failing, code, missing] of [
+        ["missing if it doesn't exist", "stat", "FileNotFound", true],
+        ["unreadable if it can't be accessed", "stat", "NoPermissions", false],
+        ["unreadable if the error has no code", "stat", undefined, false],
+        [
+            "unreadable if it's a folder that can't be listed",
+            "readDirectory",
+            "NoPermissions",
+            false,
+        ],
+        [
+            "missing if it's a folder that's deleted before it's listed",
+            "readDirectory",
+            "FileNotFound",
+            true,
+        ],
+    ] as [string, "stat" | "readDirectory", string | undefined, boolean][]) {
         it(`should record an include entry as ${description}`, async () => {
             const error = Object.assign(new Error("boom"), { code });
-            const workspace = fakeWorkspace(files, ["inc"]);
-            const { stat } = workspace.fs;
-            workspace.fs.stat = async (uri) => {
-                if (uri.path.endsWith("/bad")) throw error;
-                return stat(uri);
-            };
+            const workspace = fakeWorkspace(files, ["bad", "inc"]);
+            const original: (uri: URI) => Thenable<unknown> =
+                workspace.fs[failing];
+            Object.assign(workspace.fs, {
+                [failing]: async (uri: URI) => {
+                    if (uri.path.endsWith("/bad")) throw error;
+                    return original(uri);
+                },
+            });
 
             const result = await resolveFileSets(
                 config({ includeSourcePaths: ["bad/", "inc"] }),
@@ -212,6 +247,7 @@ describe("File-Set Resolution", () => {
                 "file:///proj/inc/x.js",
                 "file:///proj/inc/sub/y.js",
             ]);
+            expect(names(result.tweeFiles)).to.eql(["src/a.tw", "src/b.twee"]);
         });
     }
 

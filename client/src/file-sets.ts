@@ -193,7 +193,7 @@ export interface UnresolvedIncludeEntry {
  * @param ignores Glob patterns to ignore.
  * @param workspaceProvider Workspace provider.
  * @returns The resolved entry.
- * @throws If the entry can't be stat'd.
+ * @throws If the entry can't be stat'd, or is a folder that can't be listed.
  */
 export async function resolveIncludeEntry(
     entry: string,
@@ -208,6 +208,10 @@ export async function resolveIncludeEntry(
     const isDirectory =
         (await workspaceProvider.fs.stat(sourceUri)).type ===
         FileType.Directory;
+    if (isDirectory) {
+        // `findFiles` finds nothing in a folder it can't list, instead of failing
+        await workspaceProvider.fs.readDirectory(sourceUri);
+    }
     const files = await getFilesFromSources(
         [isDirectory ? entry + "/**/*" : entry],
         ignores,
