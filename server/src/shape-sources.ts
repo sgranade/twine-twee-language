@@ -30,6 +30,9 @@ export class ShapeSources {
         for (const ref of references) {
             if (ref.opaque) this.opaquePaths.add(ref.contents);
             for (const source of ref.shapeSources ?? []) {
+                // A path that copies itself contributes nothing. The parser
+                // can miss one spelled two ways (`$a` and `State.variables.a`)
+                if (source === ref.contents) continue;
                 const sources = this.sources.get(ref.contents) ?? new Set();
                 sources.add(source);
                 this.sources.set(ref.contents, sources);

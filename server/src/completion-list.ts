@@ -253,6 +253,10 @@ export interface IndexedPathOptions {
      */
     propertyKinds: readonly number[];
     /**
+     * Symbol kind for the shape taken on by an `Object.assign` target.
+     */
+    objectAssignTargetKind: number;
+    /**
      * Variables the index doesn't record, such as a widget's special
      * variables.
      */
@@ -287,6 +291,7 @@ export function generateIndexedPathCompletions(
     {
         variableKinds,
         propertyKinds,
+        objectAssignTargetKind,
         extraVariables = [],
         labelsOmitSigil = false,
     }: IndexedPathOptions,
@@ -318,7 +323,11 @@ export function generateIndexedPathCompletions(
     const shapePaths = isVariable
         ? new Set([path.text])
         : new ShapeSources(
-              index.getProjectReferences([...variableKinds, ...propertyKinds]),
+              index.getProjectReferences([
+                  ...variableKinds,
+                  ...propertyKinds,
+                  objectAssignTargetKind,
+              ]),
           ).follow(path.text).paths;
     const isChildOfAShapePath = (contents: string): boolean => {
         const segments = contents.split(".").length;

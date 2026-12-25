@@ -96,14 +96,15 @@ export function aliasTargetFlag(source: AliasTarget): AliasTarget {
 }
 
 /**
- * What's known about the shape of an assigned value: if it's opaque (its
+ * What's known about the shape of a value assigned to a path, or copied into
+ * it by `Object.assign`: if it's opaque (its
  * value could be an object of an unknown shape, roughly equivalent to
  * Typescript's `Any` type), and where it gets its known shape from
  * (story paths whose shape it copies).
  */
 export interface ValueShape {
     /**
-     * True if the occurrence is an opaque assignment, so story properties
+     * True if the value's shape is unknown, so story properties
      * beneath its path are never reported as never set.
      */
     opaque?: boolean;

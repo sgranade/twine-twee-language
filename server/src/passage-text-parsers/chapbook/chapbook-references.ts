@@ -85,10 +85,12 @@ export function getReferencesToSymbolAt(
     includeDeclaration: boolean,
 ): Location[] | undefined {
     // A `window` write is recorded only for the script-local declaration
-    // check, and isn't actually a story variable
+    // check, and an `Object.assign` target only for its shape. Neither is
+    // actually a story variable
+    const kindAt = index.getAllReferencesAt(documentUri, position)?.kind;
     if (
-        index.getAllReferencesAt(documentUri, position)?.kind ===
-        OChapbookSymbolKind.GlobalExport
+        kindAt === OChapbookSymbolKind.GlobalExport ||
+        kindAt === OChapbookSymbolKind.ObjectAssignTarget
     )
         return undefined;
     const qualifies = conditionalReferenceQualifier(index);

@@ -149,6 +149,8 @@ function createVariableAndPropertyReferences(
             kind = OChapbookSymbolKind.RootDeclaration;
         } else if (v.role === "global-export") {
             kind = OChapbookSymbolKind.GlobalExport;
+        } else if (v.role === "object-assign-target") {
+            kind = OChapbookSymbolKind.ObjectAssignTarget;
         } else if (isSet || v.assigned) {
             kind = OChapbookSymbolKind.VariableSet;
         } else {

@@ -14,6 +14,7 @@ import {
     memberChainProperties,
     parentOf,
     parseJS,
+    objectAssignOccurrences,
     possibleValues,
     roleOccurrences,
     ScriptDiagnosticOccurrence,
@@ -1104,6 +1105,11 @@ export function createSugarCubeScriptExtractor({
         const pathOf: StaticPathOf = (node) =>
             tracer.statePathOf(node) ?? tracer.storyDataPathOf(node);
         const stateRooted = extractStateRootSymbols(ast, tracer, pathOf);
+        const storyData = extractStoryDataObjectAndAssignedProperties(
+            ast,
+            tracer,
+            pathOf,
+        );
         const scriptLocalNames =
             scriptLocal === "declarations"
                 ? [
@@ -1128,16 +1134,13 @@ export function createSugarCubeScriptExtractor({
         return {
             variables: [
                 ...stateRooted.variables,
+                ...storyData.variables,
                 ...scriptLocalNames,
                 ...findApiCallNames(ast, tracer),
             ].sort((a, b) => a.at - b.at),
             properties: [
                 ...stateRooted.properties,
-                ...extractStoryDataObjectAndAssignedProperties(
-                    ast,
-                    tracer,
-                    pathOf,
-                ),
+                ...storyData.properties,
             ].sort((a, b) => a.at - b.at),
             diagnostics: findScriptDiagnostics(ast, tracer, formatVersion),
         };
@@ -1175,13 +1178,14 @@ function findApiCallNames(
 
 /**
  * Extract setup properties and settings from SugarCube JavaScript code, along
- * w/the keys of literal `Object.assign` sources.
+ * w/what `Object.assign` calls add to any target with a path.
  *
  * @param ast Parsed code.
  * @param tracer Root helpers for the code.
  * @param pathOf Gets an expression's story, setup, or settings path, to find
  * shape sources and recognize a self-reference.
- * @returns Property occurrences.
+ * @returns Property occurrences, and the shapes `Object.assign` targets take on
+ * as variable occurrences.
  */
 function extractStoryDataObjectAndAssignedProperties(
     ast: acorn.Node,
@@ -1194,7 +1198,11 @@ function extractStoryDataObjectAndAssignedProperties(
         objectAssignCall,
     }: RootTracer,
     pathOf: StaticPathOf,
-): ScriptPropertyOccurrence[] {
+): {
+    variables: ScriptVariableOccurrence[];
+    properties: ScriptPropertyOccurrence[];
+} {
+    const variables: ScriptVariableOccurrence[] = [];
     const properties: ScriptPropertyOccurrence[] = [];
 
     // Reads of a destructured setup or setting path's keys (`a` in
@@ -1263,17 +1271,13 @@ function extractStoryDataObjectAndAssignedProperties(
                     );
                     break;
                 }
-                // The keys of a source that is, or could be, a literal are
-                // written to any target with a story, setup or settings path
+                // The target can have a story, setup, or settings path
                 const assign = objectAssignCall(node);
                 const path = assign && pathOf(assign.target);
                 if (!assign || !path) break;
-                for (const source of assign.sources) {
-                    properties.push(
-                        ...describeAssignedValue(source, path, pathOf)
-                            .properties,
-                    );
-                }
+                const added = objectAssignOccurrences(assign, path, pathOf);
+                variables.push(...added.variables);
+                properties.push(...added.properties);
                 break;
             }
 
@@ -1288,7 +1292,7 @@ function extractStoryDataObjectAndAssignedProperties(
                 break;
         }
     });
-    return properties;
+    return { variables, properties };
 }
 
 /**
@@ -1505,7 +1509,9 @@ function extractStateRootSymbols(
             case "CallExpression": {
                 // The keys of a source that is, or could be, a literal are
                 // variables, not properties, if they're written to a state
-                // root. A target w/a path is handled elsewhere.
+                // root. Any other source is ignored, as making the root
+                // opaque would silence the whole story. A target w/a path is
+                // handled elsewhere.
                 const assign = objectAssignCall(node);
                 const targetSigil = assign && rootSigil(assign.target);
                 if (assign && targetSigil) {

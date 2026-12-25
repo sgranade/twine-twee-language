@@ -193,16 +193,20 @@ export const OChapbookSymbolKind = {
     ConditionalReference: TwineSymbolKind._end + 9, // Bare name in script code that might be a reference
     RootDeclaration: TwineSymbolKind._end + 10, // Root-level declaration in a story sript file or `script` passage
     GlobalExport: TwineSymbolKind._end + 11, // e.g. `window.<name>` writes in JavaScript
+    // Path that `Object.assign` copies sources into, recorded for the shape
+    // they give it.
+    ObjectAssignTarget: TwineSymbolKind._end + 12,
 };
 export type ChapbookSymbolKind =
     (typeof OChapbookSymbolKind)[keyof typeof OChapbookSymbolKind];
 
 /**
- * Kinds for names in script code that are never story variables.
+ * Kinds for occurrences in code that are never story variables themselves.
  */
 export const nonVariableScriptKinds: readonly number[] = [
     OChapbookSymbolKind.RootDeclaration,
     OChapbookSymbolKind.GlobalExport,
+    OChapbookSymbolKind.ObjectAssignTarget,
 ];
 
 /**

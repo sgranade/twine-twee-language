@@ -260,6 +260,7 @@ export function generateDiagnostics(
             variableSetKind: OChapbookSymbolKind.VariableSet,
             propertyKind: OChapbookSymbolKind.Property,
             propertySetKind: OChapbookSymbolKind.PropertySet,
+            objectAssignTargetKind: OChapbookSymbolKind.ObjectAssignTarget,
             builtInVariables: chapbookPropertyRoots,
             builtInProperties: chapbookProperties,
             message:

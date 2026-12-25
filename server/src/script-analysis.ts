@@ -84,6 +84,14 @@ export interface StaticName {
 }
 
 /**
+ * A call to the global `Object.assign`.
+ */
+export interface ObjectAssignCall {
+    target: acorn.AnyNode;
+    sources: acorn.AnyNode[];
+}
+
+/**
  * Scope-aware script analyzing helpers.
  */
 export interface ScriptAnalysis {
@@ -119,9 +127,7 @@ export interface ScriptAnalysis {
      * @returns The call's target and sources, or undefined if it isn't a call
      * to the global `Object.assign` with a target.
      */
-    objectAssignCall(
-        node: acorn.CallExpression,
-    ): { target: acorn.AnyNode; sources: acorn.AnyNode[] } | undefined;
+    objectAssignCall(node: acorn.CallExpression): ObjectAssignCall | undefined;
 }
 
 /**

@@ -822,6 +822,72 @@ describe(".js File Story Variable References", () => {
                 "typo",
             ],
             [
+                "an unknown Object.assign source in <<run>>",
+                "",
+                "<<set $inv to {}, $o to {}>><<run Object.assign($inv, someFn())>><<print $inv.gold + $o.typo>>",
+                "typo",
+            ],
+            [
+                "an unknown Object.assign source in a .js",
+                "State.variables.inv = {};\nState.variables.o = {};\nObject.assign(State.variables.inv, {hp: 1}, data);\n",
+                "<<print $inv.gold + $o.typo>>",
+                "typo",
+            ],
+            [
+                "a spread argument to Object.assign",
+                "",
+                "<<set $inv to {}, $o to {}>><<run Object.assign($inv, ...$list)>><<set $list to []>><<print $inv.gold + $o.typo>>",
+                "typo",
+            ],
+            [
+                "an unknown Object.assign source for a nested target",
+                "",
+                "<<set $inv to {bag: {}}>><<run Object.assign($inv.bag, someFn())>><<print $inv.bag.gem + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "an unknown Object.assign source for a State.getVar target",
+                "State.variables.inv = {bag: {}};\nObject.assign(State.getVar('$inv').bag, data);\n",
+                "<<print $inv.bag.gem + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a story variable Object.assign source in <<run>>",
+                "",
+                "<<set $inv to {}, $base to {gold: 1}>><<run Object.assign($inv, $base)>><<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a story variable Object.assign source in a .js",
+                "State.variables.inv = {};\nObject.assign(State.variables.inv, State.variables.base);\n",
+                "<<set $base to {gold: 1}>><<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a spread in a literal Object.assign source",
+                "",
+                "<<set $inv to {}, $base to {gold: 1}>><<run Object.assign($inv, {...$base, hp: 1})>><<print $inv.gold + $inv.hp + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a story variable Object.assign source for setup in <<run>>",
+                "",
+                "<<set $base to {gold: 1}>><<run Object.assign(setup, $base)>><<print setup.gold + setup.typo>>",
+                "typo",
+            ],
+            [
+                "an unknown Object.assign source for a setting",
+                "settings.inv = {};\nObject.assign(settings.inv, data);\n",
+                "<<print settings.inv.gold + settings.typo>>",
+                "typo",
+            ],
+            [
+                "an unknown Object.assign source for a variable that's never set",
+                "Object.assign(State.variables.inv, data);\n",
+                "<<print $inv.gold>>",
+                "$inv",
+            ],
+            [
                 "an Object.assign source after && to State.variables",
                 "State.variables.inv = {};\nObject.assign(State.variables, c && {inv: c ? {gold: 1} : {}});\n",
                 "<<print $inv.gold + $inv.typo>>",
@@ -859,14 +925,34 @@ describe(".js File Story Variable References", () => {
 
         for (const [desc, js, passageText] of [
             [
-                "a .js non-literal source",
-                "State.variables.inv = {};\nObject.assign(State.variables.inv, data);\n",
-                "<<print $inv.sword>>",
-            ],
-            [
-                "a TwineScript non-literal source",
+                "a TwineScript copy of a variable without the property",
                 "",
                 "<<set $inv to {}, _data to {}>><<run Object.assign($inv, _data)>><<print $inv.sword>>",
+            ],
+            [
+                "a variable assigned to itself",
+                "State.variables.inv = {};\nObject.assign(State.variables.inv, State.variables.inv);\n",
+                "<<run Object.assign($inv, $inv)>><<print $inv.sword>>",
+            ],
+            [
+                "a variable assigned to itself through a state root in <<run>>",
+                "",
+                "<<set $inv to {}>><<run Object.assign($inv, State.variables.inv); Object.assign(State.getVar('$inv'), $inv)>><<print $inv.sword>>",
+            ],
+            [
+                "a variable defaulted to itself through a state root in <<set>>",
+                "",
+                "<<set $inv to State.variables.inv || {}>><<print $inv.sword>>",
+            ],
+            [
+                "a non-literal source assigned to State.variables in <<run>>",
+                "",
+                "<<set $inv to {}>><<run Object.assign(State.variables, fn())>><<print $inv.sword>>",
+            ],
+            [
+                "a non-literal source assigned to a bare name in <<run>>",
+                "",
+                "<<set $inv to {}>><<run Object.assign(inv, fn())>><<print $inv.sword>>",
             ],
             [
                 "a shadowed Object in a .js",
@@ -896,6 +982,64 @@ describe(".js File Story Variable References", () => {
         ]) {
             it(`should still warn after ${desc}`, async () => {
                 expect(await neverSetTexts(js, passageText)).to.eql(["sword"]);
+            });
+        }
+
+        for (const [format, passageText, at, expected] of [
+            [
+                "SugarCube",
+                "<<run Object.assign($inv, fn())>>",
+                "$inv",
+                ["$inv"],
+            ],
+            ["SugarCube", "<<run Object.assign(setup, fn())>>", "setup", []],
+            ["Chapbook", "x: Object.assign(inv, y)\n--\n", "inv", ["inv"]],
+        ] as const) {
+            it(`should find ${expected.length} reference(s) from the target in ${passageText}`, () => {
+                const { index, tw } = build("", passageText, {
+                    format,
+                    formatVersion: format === "Chapbook" ? "2.3.0" : "2.36.1",
+                });
+
+                const refs = getReferencesToSymbolAt(
+                    tw.uri,
+                    tw.positionAt(tw.getText().indexOf(at)),
+                    index,
+                    true,
+                );
+
+                expect((refs ?? []).map((r) => tw.getText(r.range))).to.eql(
+                    expected,
+                );
+            });
+        }
+
+        for (const [format, passageText] of [
+            [
+                "SugarCube",
+                "<<set $base to {gold: 1}>><<run Object.assign($inv, $base)>><<print $inv.|>>",
+            ],
+            [
+                "Chapbook",
+                "base: {gold: 1}\nx: Object.assign(inv, base)\n--\n{inv.|}",
+            ],
+        ] as const) {
+            it(`should offer an Object.assign source's properties on its target in ${format}`, async () => {
+                const { index, tw } = build("", passageText.replace("|", ""), {
+                    format,
+                    formatVersion: format === "Chapbook" ? "2.3.0" : "2.36.1",
+                });
+
+                const completions = await generateCompletions(
+                    tw,
+                    tw.positionAt(tw.getText().lastIndexOf("inv.") + 4),
+                    index,
+                    true,
+                );
+
+                expect(completions?.items.map((i) => i.label)).to.include(
+                    "gold",
+                );
             });
         }
 
@@ -1080,6 +1224,26 @@ describe(".js File Story Variable References", () => {
                     "{inv.sword} {inv.typo}",
                 ],
                 [
+                    "an unknown Object.assign source in a vars section",
+                    "",
+                    "inv: {}\no: {}\nx: Object.assign(inv, JSON.parse('{}'))\n--\n{inv.sword} {o.typo}",
+                ],
+                [
+                    "an unknown Object.assign source in a .js",
+                    "engine.state.set('inv', {bag: {}});\nObject.assign(engine.state.get('inv').bag, data);\n",
+                    "{inv.bag.gem} {inv.typo}",
+                ],
+                [
+                    "a story variable Object.assign source in a vars section",
+                    "",
+                    "inv: {}\nbase: {sword: 1}\nx: Object.assign(inv, base)\n--\n{inv.sword} {inv.typo}",
+                ],
+                [
+                    "a story variable Object.assign source in a .js",
+                    "engine.state.set('inv', {});\nengine.state.set('base', {sword: 1});\nObject.assign(engine.state.get('inv'), engine.state.get('base'));\n",
+                    "{inv.sword} {inv.typo}",
+                ],
+                [
                     "a conditional Object.assign source in a .js",
                     "engine.state.set('inv', {});\nObject.assign(engine.state.get('inv'), c ? {sword: 1} : {});\n",
                     "{inv.sword} {inv.typo}",
@@ -1205,11 +1369,21 @@ describe(".js File Story Variable References", () => {
             ).to.eql(["typo"]);
         });
 
-        for (const escape of [
-            "setup.items[k] = 1;",
-            "Object.assign(setup, data);",
-            "fill(setup.items);",
-        ]) {
+        for (const [target, expected] of [
+            ["setup", []],
+            ["setup.items", ["typo"]],
+        ] as const) {
+            it(`should make ${target} opaque when a .js copies a value of unknown shape into it`, async () => {
+                expect(
+                    await neverSetTexts(
+                        `setup.items = {};\nObject.assign(${target}, data);\n`,
+                        "<<print setup.items.sword + setup.typo>>",
+                    ),
+                ).to.eql(expected);
+            });
+        }
+
+        for (const escape of ["setup.items[k] = 1;", "fill(setup.items);"]) {
             it(`should still warn on a setup property after ${escape}`, async () => {
                 expect(
                     await neverSetTexts(

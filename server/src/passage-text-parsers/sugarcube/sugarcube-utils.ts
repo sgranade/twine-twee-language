@@ -44,9 +44,11 @@ export function macroUseKind(
         : OSugarCubeSymbolKind.StoryMacro;
 }
 
-// Symbol kinds for script-code names that aren't story variables
-const roleKinds: Partial<Record<ScriptOccurrenceRole, number>> =
-    scriptLocalKinds;
+// Symbol kinds for occurrences in code that aren't story variables themselves
+const roleKinds: Partial<Record<ScriptOccurrenceRole, number>> = {
+    ...scriptLocalKinds,
+    "object-assign-target": OSugarCubeSymbolKind.ObjectAssignTarget,
+};
 
 // The symbol each template, audio or story macro script occurrence role
 // stands for (which can depend on the name), whether the occurrence defines
@@ -144,6 +146,7 @@ export function createVariableAndPropertyReferences(
                     contents: v.contents,
                     location: v.location,
                     kind,
+                    ...shapeFlags(v),
                 });
             }
             continue;

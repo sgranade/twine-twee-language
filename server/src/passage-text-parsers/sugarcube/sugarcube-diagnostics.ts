@@ -165,6 +165,7 @@ export function generateDiagnostics(
             variableSetKind: OSugarCubeSymbolKind.VariableSet,
             propertyKind: OSugarCubeSymbolKind.Property,
             propertySetKind: OSugarCubeSymbolKind.PropertySet,
+            objectAssignTargetKind: OSugarCubeSymbolKind.ObjectAssignTarget,
             builtInVariables: builtinVars,
             builtInProperties: builtInVarsAndProperties,
             indexedBuiltInVariables: storyDataObjects,

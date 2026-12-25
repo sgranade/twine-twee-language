@@ -62,6 +62,7 @@ function generateVariableAndPropertyCompletions(
             OChapbookSymbolKind.PropertySet,
             OChapbookSymbolKind.Property,
         ],
+        objectAssignTargetKind: OChapbookSymbolKind.ObjectAssignTarget,
     });
 }
 

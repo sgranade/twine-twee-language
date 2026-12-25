@@ -5,6 +5,7 @@ import {
     describeAssignedValue,
     ecmaScriptGlobals,
     memberChainProperties,
+    objectAssignOccurrences,
     roleOccurrences,
     ScriptPropertyOccurrence,
     ScriptSymbolExtractor,
@@ -63,7 +64,7 @@ export function createChapbookScriptExtractor({
      * Story variables and properties only come from `engine.state.get`/`set`/`setDefault`
      * with a literal key (or a never-reassigned alias of `engine.state`). A `set`/`setDefault`
      * whose value could be an object of unknown shape marks its path opaque.
-     * The keys of a literal `Object.assign` source are written to a target w/such a path.
+     * `Object.assign` adds its sources' keys and shapes to a target w/such a path.
      * An unbound bare `config` is a story variable; every other unbound bare name is a
      * conditional reference. Escaped spellings (`g\u006FLd`) and declarations are rejected.
      */
@@ -133,23 +134,21 @@ export function createChapbookScriptExtractor({
 
         acornWalk.fullAncestor(ast, (rawNode, _, ancestors) => {
             const node = rawNode as acorn.AnyNode;
-            // The keys of a source that is, or could be, a literal are written
-            // to a target w/a story path.
+            // A bare name has no story path since it's only a conditional
+            // reference, so `Object.assign` doesn't affect it
             const assign =
                 node.type === "CallExpression"
                     ? objectAssignCall(node)
                     : undefined;
             const assignPath = assign && statePathOf(assign.target);
             if (assignPath) {
-                for (const source of assign.sources) {
-                    properties.push(
-                        ...describeAssignedValue(
-                            source,
-                            assignPath,
-                            statePathOf,
-                        ).properties,
-                    );
-                }
+                const added = objectAssignOccurrences(
+                    assign,
+                    assignPath,
+                    statePathOf,
+                );
+                variables.push(...added.variables);
+                properties.push(...added.properties);
             }
             const call = engineStateCall(node);
             if (!call) return;

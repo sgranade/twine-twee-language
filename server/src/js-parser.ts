@@ -28,6 +28,7 @@ import {
     createScriptAnalysis,
     isIdentifierName,
     MISSING_IDENTIFIER,
+    ObjectAssignCall,
     ScriptAnalysis,
     StaticName,
 } from "./script-analysis";
@@ -76,6 +77,9 @@ const typeofToSemantic: Record<string, TokenType> = {
  *   a SugarCube audio ID a `SimpleAudio` collection's `add` call defines.
  * - `audio-track-reference`, `audio-group-reference`: a SugarCube audio ID in
  *   a `SimpleAudio.select` selector.
+ * - `object-assign-target`: the full path that `Object.assign` copies sources
+ *   into, w/the shape they give it. Its range is empty, since the target's own
+ *   name is a separate read.
  */
 export type ScriptOccurrenceRole =
     | "conditional-reference"
@@ -93,7 +97,8 @@ export type ScriptOccurrenceRole =
     | "audio-group-definition"
     | "playlist-definition"
     | "audio-track-reference"
-    | "audio-group-reference";
+    | "audio-group-reference"
+    | "object-assign-target";
 
 /**
  * Label for a parsed javascript variable.
@@ -734,6 +739,7 @@ function describePossibleValue(
         case "ThisExpression":
         case "AwaitExpression":
         case "YieldExpression":
+        case "SpreadElement": // A spread argument (`Object.assign(x, ...list)`)
             return ofShape(opaqueShape);
         case "ObjectExpression":
             return {
@@ -802,6 +808,49 @@ function literalKeyProperties(
             ...properties,
         ];
     });
+}
+
+/**
+ * Get the occurrences that an `Object.assign` call adds beyond its arguments'
+ * own names. The call does to its target's shape what assigning
+ * `{...target, ...source1, ...source2}` would.
+ *
+ * The target isn't written, so its shape goes on an `object-assign-target`
+ * occurrence and not on a write of its path.
+ *
+ * @param call The call's target and sources.
+ * @param path Path the target stands for.
+ * @param pathOf Gets an expression's story path, to find shape sources and
+ * recognize a self-reference.
+ * @returns The target's shape, unless it's known, as a variable occurrence,
+ * and the properties the sources set.
+ */
+export function objectAssignOccurrences(
+    { target, sources }: ObjectAssignCall,
+    path: string,
+    pathOf: StaticPathOf,
+): {
+    variables: ScriptVariableOccurrence[];
+    properties: ScriptPropertyOccurrence[];
+} {
+    const values = sources.map((s) => describeAssignedValue(s, path, pathOf));
+    const shape = combineShapes(values.map((v) => v.shape));
+    return {
+        variables:
+            shape === knownShape
+                ? []
+                : [
+                      {
+                          text: path,
+                          rangeText: "",
+                          at: target.start,
+                          assigned: false,
+                          role: "object-assign-target",
+                          ...shapeFlags(shape),
+                      },
+                  ],
+        properties: values.flatMap((v) => v.properties),
+    };
 }
 
 /**
@@ -1632,7 +1681,7 @@ function computeSemanticTokens(
  * @param isGlobalName Global-name predicate.
  * @param options Extraction options.
  * @param options.objectAssignCall Splits a call to the global `Object.assign`,
- * whose literal sources' keys are written to its target's path..
+ * whose sources add to the shape of its target's path.
  * @param options.isAssignmentContext True if write-shaped syntax counts as an assignment.
  * @param options.pathOf Gets an expression's story path to find shape sources.
  * Defaults to the path of an unbound, non-global root.
@@ -1658,6 +1707,8 @@ export function extractSymbols(
     // come out in ascending source position order
     const variableTokens: Record<number, ScriptVariableOccurrence> = {};
     const propertyTokens: Record<number, ScriptPropertyOccurrence> = {};
+    // Kept apart as each starts where its target's own occurrence can
+    const objectAssignTargets: ScriptVariableOccurrence[] = [];
 
     // Helper function to add a variable occurrence if it's an unbound (story)
     // variable and not a global
@@ -1695,8 +1746,10 @@ export function extractSymbols(
     };
 
     // Capture the properties that a value assigned to a path sets
-    const captureAssignedProperties = (value: AssignedValueDescription) => {
-        for (const prop of value.properties) propertyTokens[prop.at] = prop;
+    const captureAssignedProperties = ({
+        properties,
+    }: Pick<AssignedValueDescription, "properties">) => {
+        for (const prop of properties) propertyTokens[prop.at] = prop;
     };
 
     acornWalk.fullAncestor(ast, (rawNode, _, ancestors) => {
@@ -1786,8 +1839,8 @@ export function extractSymbols(
                 break;
             }
 
-            // Object.assign(target, { ... }). The keys of a source that is,
-            // or could be, a literal are always written to the target's path
+            // `Object.assign(target, ...)` always counts, even outside of an
+            // assignment context
             case "CallExpression": {
                 const assign = objectAssignCall(node);
                 const path = assign && pathOf(assign.target);
@@ -1797,18 +1850,19 @@ export function extractSymbols(
                     isGlobalObjectScope(path, isGlobalName)
                 )
                     break;
-                for (const source of assign.sources) {
-                    captureAssignedProperties(
-                        describeAssignedValue(source, path, pathOf),
-                    );
-                }
+                const added = objectAssignOccurrences(assign, path, pathOf);
+                objectAssignTargets.push(...added.variables);
+                captureAssignedProperties(added);
                 break;
             }
         }
     });
 
     return {
-        variables: Object.values(variableTokens),
+        variables: [
+            ...Object.values(variableTokens),
+            ...objectAssignTargets,
+        ].sort((a, b) => a.at - b.at),
         properties: Object.values(propertyTokens),
     };
 }

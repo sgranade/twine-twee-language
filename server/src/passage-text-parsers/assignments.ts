@@ -39,6 +39,8 @@ export interface NeverSetCheck {
     propertyKind: number;
     /** Symbol kind for a story property assignment. */
     propertySetKind: number;
+    /** Symbol kind for the shape an `Object.assign` target takes on. */
+    objectAssignTargetKind: number;
     /** Variables the story format sets itself. */
     builtInVariables: Iterable<string>;
     /** Properties the story format sets itself. */
@@ -75,7 +77,11 @@ export function generateNeverAssignedToDiagnostics(
         ...check.builtInProperties,
         ...propSets.map((ref) => ref.contents),
     ]);
-    const shapes = new ShapeSources([...varSets, ...propSets]);
+    const shapes = new ShapeSources([
+        ...varSets,
+        ...propSets,
+        ...index.getProjectReferences([check.objectAssignTargetKind]),
+    ]);
     const indexed = new Set(check.indexedBuiltInVariables);
     // The story format sets its own variables' properties where we can't
     // see them, unless their properties are indexed

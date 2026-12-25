@@ -215,6 +215,7 @@ function generateVariableAndPropertyCompletions(
                 OSugarCubeSymbolKind.PropertySet,
                 OSugarCubeSymbolKind.Property,
             ],
+            objectAssignTargetKind: OSugarCubeSymbolKind.ObjectAssignTarget,
             // No passage sets a widget's special variable, so the index
             // never has them
             extraVariables: widgetSpecialVariableNames(
