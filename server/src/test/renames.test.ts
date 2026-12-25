@@ -385,7 +385,7 @@ describe("Renames", () => {
                     {
                         uri: "file:///s.js",
                         content:
-                            "State.variables.gold = 2;\nvariables().gold;\nconst v = State.variables;\nv.gold;\nState.variables['gold'];\n",
+                            "State.variables.gold = 2;\nvariables().gold;\nconst v = State.variables;\nv.gold;\nState.variables['gold'];\nState.active.variables.gold;\nconst m = State.active;\nm.variables.gold;\n",
                         role: "story-script",
                     },
                 ]);
@@ -402,7 +402,7 @@ describe("Renames", () => {
                     "file:///story.tw":
                         sugarcube + ":: Start\n<<set $coins to 1>>\n",
                     "file:///s.js":
-                        "State.variables.coins = 2;\nvariables().coins;\nconst v = State.variables;\nv.coins;\nState.variables['coins'];\n",
+                        "State.variables.coins = 2;\nvariables().coins;\nconst v = State.variables;\nv.coins;\nState.variables['coins'];\nState.active.variables.coins;\nconst m = State.active;\nm.variables.coins;\n",
                 });
             });
 

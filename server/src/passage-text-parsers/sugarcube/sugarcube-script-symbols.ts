@@ -306,6 +306,20 @@ function createRootTracer(
     const isStateObject = (node: acorn.Node): boolean =>
         isSugarCubeGlobal(node, "State");
 
+    // `true` if an expression is the active moment (`State.active`), whose
+    // `variables` are the same object as `State.variables`, or a
+    // never-reassigned alias of it
+    const isActiveMoment = (node: acorn.Node): true | undefined => {
+        if (node.type === "Identifier")
+            return aliasRoot(node as acorn.Identifier, isActiveMoment);
+        if (node.type !== "MemberExpression") return undefined;
+        const member = node as acorn.MemberExpression;
+        return memberName(member)?.name === "active" &&
+            isStateObject(member.object)
+            ? true
+            : undefined;
+    };
+
     // A browser global: `name` or `window.name` w/the root unbound
     const isWindowGlobal = (node: acorn.Node, name: string): boolean => {
         if (node.type === "Identifier") {
@@ -330,8 +344,14 @@ function createRootTracer(
         switch (node.type) {
             case "MemberExpression": {
                 const member = node as acorn.MemberExpression;
-                if (!isStateObject(member.object)) return undefined;
-                return sigilForRootName(memberName(member)?.name);
+                const name = memberName(member)?.name;
+                // Temporary variables aren't part of a moment
+                if (
+                    !isStateObject(member.object) &&
+                    !(name === "variables" && isActiveMoment(member.object))
+                )
+                    return undefined;
+                return sigilForRootName(name);
             }
             case "CallExpression": {
                 const call = node as acorn.CallExpression;
@@ -599,6 +619,7 @@ function createRootTracer(
         sugarCubeApiChain,
         rootTypeOf,
         rootMemberChain,
+        isActiveMoment,
         rootSigil,
         statePathOf: pathThrough(stateRootPath),
         storyDataPathOf: pathThrough(storyDataObjectOf),
@@ -1086,12 +1107,13 @@ export function createSugarCubeScriptExtractor({
     return ({ ast, text, scopeManager }) => {
         /**
          * In script code a story variable is reached only through a state root:
-         * `State.variables`, `State.temporary`, `variables()`, `temporary()`,
-         * `SugarCube.State.*` (w/ or w/o `window.`), or `State.getVar`/`setVar`
-         * w/ a literal key. A setup property is reached through `setup`, or
-         * `SugarCube.setup` (w/ or w/o `window.`), and a setting the same way
-         * through `settings`. A `Setting` call with a literal name (`addToggle`,
-         * `getValue`, …) also reaches a setting. A never-reassigned binding
+         * `State.variables`, `State.active.variables`, `State.temporary`,
+         * `variables()`, `temporary()`, `SugarCube.State.*` (w/ or w/o
+         * `window.`), or `State.getVar`/`setVar` w/ a literal key. A setup
+         * property is reached through `setup`, or `SugarCube.setup` (w/ or w/o
+         * `window.`), and a setting the same way through `settings`. A
+         * `Setting` call with a literal name (`addToggle`, `getValue`, …) also
+         * reaches a setting. A never-reassigned binding
          * initialized with any kind of root is also that kind of root. Bare
          * identifiers are never story variables.
          *
@@ -1178,7 +1200,7 @@ function findApiCallNames(
 
 /**
  * Extract setup properties and settings from SugarCube JavaScript code, along
- * w/what `Object.assign` calls add to any target with a path.
+ * w/what `Object.assign` calls add to any target w/a path.
  *
  * @param ast Parsed code.
  * @param tracer Root helpers for the code.
@@ -1355,12 +1377,17 @@ export function createTwineScriptExtractor({
  * to `State.temporary`, or `variables()` to `temporary()`.
  *
  * @param root Root expression, already known to reach story variables.
- * @returns The edit, or undefined if the root is an alias.
+ * @param isActiveMoment Judges whether an expression is the active moment.
+ * @returns The edit, or undefined if the root is an alias or is reached through
+ * the active moment, which has no `temporary`.
  */
 function directRootTemporaryForm(
     root: acorn.Node,
+    isActiveMoment: RootTracer["isActiveMoment"],
 ): TextReplacement | undefined {
     const node = root as acorn.AnyNode;
+    if (node.type === "MemberExpression" && isActiveMoment(node.object))
+        return undefined;
     const word =
         node.type === "MemberExpression" && !node.computed
             ? node.property
@@ -1383,6 +1410,7 @@ function directRootTemporaryForm(
 function extractStateRootSymbols(
     ast: acorn.Node,
     {
+        isActiveMoment,
         rootSigil,
         stateVarCall,
         staticKeyName,
@@ -1455,7 +1483,7 @@ function extractStateRootSymbols(
 
                 const temporaryForm =
                     sigil === "$"
-                        ? directRootTemporaryForm(node.object)
+                        ? directRootTemporaryForm(node.object, isActiveMoment)
                         : undefined;
                 if (isWriteTarget(node, ancestors, true)) {
                     addWrittenVariable(

@@ -732,6 +732,30 @@ describe(".js File Story Variable References", () => {
                 "$typo",
             ],
             [
+                "a write to State.active.variables in a .js",
+                "State.active.variables.gold = 1;\n",
+                "<<print $gold + $typo>>",
+                "$typo",
+            ],
+            [
+                "a write to State.active.variables in <<script>>",
+                "",
+                "<<script>>State.active.variables.gold = 1;<</script>><<print $gold + $typo>>",
+                "$typo",
+            ],
+            [
+                "a write to State.active.variables in <<run>>",
+                "",
+                "<<run State.active.variables.gold = 1>><<print $gold + $typo>>",
+                "$typo",
+            ],
+            [
+                "a literal assigned to State.active.variables",
+                "Object.assign(State.active.variables, { gold: 1 });\n",
+                "<<print $gold + $typo>>",
+                "$typo",
+            ],
+            [
                 "a literal assigned to State.temporary",
                 "Object.assign(State.temporary, { gold: 1 });\n",
                 "<<print _gold + _typo>>",

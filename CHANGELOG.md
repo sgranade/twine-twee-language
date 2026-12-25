@@ -31,7 +31,7 @@ Four big changes:
 - Go to Definition now works on properties of story variables like `{player.hp}` or `$player.hp`.
 - When building a story, duplicated passages are replaced by the final defined version of those passages and a warning raised.
 - Builds now warn you if a file in `storySourceFiles`, or the folder that a pattern there starts from, doesn't exist, such as `scirpts` for `scirpts/**/*.js`. You'll only get the warning once until you change `tt3.config.json` or reload the window/VS Code.
-- SugarCube: Story variables and properties in script passages and `<<script>>` macros are now indexed, including `State.variables.var` and `state.temporary.temp` variables.
+- SugarCube: Story variables and properties in script passages and `<<script>>` macros are now indexed, including `State.variables.var`, `State.active.variables.var`, and `state.temporary.temp` variables.
 - SugarCube: Macros defined with `Macro.add("name", …)` in story JavaScript, `script` passages and `<<script>>` are now indexed.
 - SugarCube: Rename widgets from their definitions or anywhere they're used, as long as they're not built-in macros or defined only in a T3LT config file and not in a story file.
 - SugarCube: Widgets, `Macro.add` macros and child tags in Twee and `.js` files whose names clash now raise an error, since SugarCube throws an error on them.

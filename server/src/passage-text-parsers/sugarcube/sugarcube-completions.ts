@@ -81,10 +81,11 @@ const sugarCubeGlobalPrefixRegex = new RegExp(
 );
 
 // A path's state root that matches story or temporary vars w/o a
-// sigil, i.e. `State.variables.`, `variables().`,
-// `State.temporary.`, or `temporary().`
+// sigil, i.e. `State.variables.`, `State.active.variables.`, `variables().`,
+// `State.temporary.`, or `temporary().`. Keep these in step with the
+// roots that `rootSigil` in `sugarcube-script-symbols.ts` recognizes.
 const stateRootRegex =
-    /^(?:State\.(?<member>variables|temporary)|(?<call>variables|temporary)\(\))\./;
+    /^(?:State\.(?:active\.(?=variables\.))?(?<member>variables|temporary)|(?<call>variables|temporary)\(\))\./;
 
 /**
  * Get the widget special variables SugarCube sets at a position.

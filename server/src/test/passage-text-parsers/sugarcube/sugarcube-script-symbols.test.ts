@@ -105,6 +105,10 @@ describe("SugarCube Script Symbols", () => {
         "SugarCube.State.variables",
         "window.SugarCube.State.variables",
         "variables()",
+        "State.active.variables",
+        "State['active'].variables",
+        "SugarCube.State.active.variables",
+        "window.SugarCube.State.active.variables",
     ]) {
         it(`should read a variable through ${root}`, () => {
             const result = extract(`${root}.gold;`);
@@ -130,18 +134,40 @@ describe("SugarCube Script Symbols", () => {
         ]);
     });
 
-    it("should follow a single-initializer alias but not a reassigned or non-root one", () => {
-        expect(
-            extract("const v = State.variables; v.gold;").vars.map((v) => v[0]),
-        ).to.eql(["$gold"]);
-        expect(extract("let v = State.variables; v = {}; v.gold;").vars).to.eql(
-            [],
-        );
-        expect(extract("const v = State.variables.a; v.gold;").vars).to.eql([
-            ["$a", "a", false, true],
-        ]);
-        expect(extract("const v = foo(State); v.gold;").vars).to.eql([]);
-    });
+    for (const [code, expected] of [
+        ["const v = State.variables; v.gold;", ["$gold"]],
+        ["const v = State.active.variables; v.gold;", ["$gold"]],
+        ["const m = State.active; m.variables.gold;", ["$gold"]],
+        ["const m = State.active, v = m.variables; v.gold;", ["$gold"]],
+        // An alias of a variable isn't a root, so only the variable is read
+        ["const v = State.variables.a; v.gold;", ["$a"]],
+        // Reassigned
+        ["let v = State.variables; v = {}; v.gold;", []],
+        ["let m = State.active; m = {}; m.variables.gold;", []],
+        // Not initialized to a root
+        ["const v = foo(State); v.gold;", []],
+    ] as const) {
+        it(`should read ${expected.join() || "no variables"} through aliases in ${code}`, () => {
+            expect(extract(code).vars).to.eql(
+                expected.map((name) => [name, name.slice(1), false, true]),
+            );
+        });
+    }
+
+    for (const code of [
+        "State.active.title.length;",
+        "State.active.temporary.x;",
+        "const m = State.active; m.temporary.x;",
+        "State.current.variables.gold;",
+        "State.top.variables.gold;",
+        "active.variables.gold;",
+        "const a = b, b = a; a.variables.gold;",
+        "const State = {}; State.active.variables.gold;",
+    ]) {
+        it(`should not find a state root in ${code}`, () => {
+            expect(extract(code).vars).to.eql([]);
+        });
+    }
 
     it("should index destructured reads", () => {
         const result = extract("const { gold, hp: h } = State.variables;");

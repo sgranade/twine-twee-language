@@ -312,6 +312,9 @@ describe("SugarCube Completions", () => {
             ["<<= temporary().|", ["tmpOther"]],
             ["<<= SugarCube.State.variables.go|", ["gold"]],
             ["<<= window.SugarCube.State.variables.go|", ["gold"]],
+            ["<<= State.active.variables.go|", ["gold"]],
+            ["<<= SugarCube.State.active.variables.go|", ["gold"]],
+            ["<<= State.active.temporary.|", []],
             ["<<= SugarCube.setup.d|", ["difficulty"]],
             ["<<= setup.d|", ["difficulty"]],
             // Not a state root
@@ -979,7 +982,7 @@ describe("SugarCube Completions", () => {
                 ["dark", "descs"],
             ],
             [
-                "a copy's shape source listing a name it shares once",
+                "a copy's shape source, listing a name it shares once",
                 "<<set $player.hp to 1>><<print $player.mp>>\n" +
                     "<<set _p to $player>><<set _p.hp to 2>><<set _p.extra to 1>><<print _p.|",
                 ["extra", "hp", "mp"],

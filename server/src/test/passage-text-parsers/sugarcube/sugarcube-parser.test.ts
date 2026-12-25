@@ -7056,6 +7056,16 @@ describe("SugarCube Parser", () => {
                     '<<widget "w">><<script>>const v = State.variables; v.args[0];<</script>><</widget>>',
                     [withoutFix],
                 ],
+                [
+                    "State.active.variables, since State.active.temporary doesn't exist",
+                    '<<widget "w">><<run State.active.variables.args[0]>><</widget>>',
+                    [withoutFix],
+                ],
+                [
+                    "an alias of State.active",
+                    '<<widget "w">><<script>>const m = State.active; m.variables.args[0];<</script>><</widget>>',
+                    [withoutFix],
+                ],
             ] as const) {
                 it(`should ${expected.some((m) => m === withFix) ? "" : "not "}offer a fix in ${description}`, () => {
                     const errors = errorsFor(`${passage}\n`, "2.37.3");
