@@ -5,6 +5,7 @@ import { Diagnostic, WorkspaceEdit } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes, ProjectFiles, StoryFormat } from "@tt3/shared";
+import { rethrowException } from "../exceptions";
 import { generateHover } from "../hover";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
 import { IndexingQueue } from "../indexing-queue";
@@ -20,6 +21,7 @@ import {
     StoryFormatAnnouncer,
     storyFormatEditDebounceMs,
 } from "../story-format-announcer";
+import { TweeDiagnosticsPublisher } from "../twee-diagnostics-publisher";
 import { generateDiagnostics } from "../validator";
 
 import * as uut from "../workspace-file-tracker";
@@ -62,6 +64,7 @@ function build(
         indexScriptFile: (doc) => void calls.push(`script:${doc.uri}`),
         readDocument: async (uri) => twee(uri, ""),
         scriptFilesChanged: (uris) => void calls.push(`files:${uris}`),
+        clearRemovedTweeDiagnostics: () => {},
         refreshDiagnostics: async () => void calls.push("revalidate"),
         stat: async () => ({ size: 0 }),
         log: () => {},
@@ -100,7 +103,10 @@ function harness(
         Object.entries(open).map(([uri, text]) => [uri, twee(uri, text)]),
     );
     const index = new Index();
+    /** The diagnostics last sent for each file. */
     const diagnostics = new Map<string, Diagnostic[]>();
+    /** How many diagnostics each message to the client had, keyed by file. */
+    const sent: [string, number][] = [];
     const counts = {
         resolves: 0,
         configSearches: 0,
@@ -133,8 +139,17 @@ function harness(
         counts.resolves++;
         return resolve();
     };
-    const validate = async (doc: TextDocument) =>
-        void diagnostics.set(doc.uri, await generateDiagnostics(doc, index));
+    const publisher = new TweeDiagnosticsPublisher({
+        index,
+        isOpen: (uri) => openDocs.has(uri),
+        mayBeInProject: (uri) => tracker.mayBeInProject(uri),
+        sendDiagnostics: (uri, found) => {
+            diagnostics.set(uri, found);
+            sent.push([uri, found.length]);
+        },
+        reportException: rethrowException,
+    });
+    const validate = (doc: TextDocument) => publisher.validate(doc);
     const refreshDiagnostics = async () => {
         for (const doc of openDocs.values()) await validate(doc);
         counts.revalidations++;
@@ -191,6 +206,7 @@ function harness(
         index,
         getOpenDocument: (uri) => openDocs.get(uri),
         getAllOpenDocuments: () => [...openDocs.values()],
+        mayBeInProject: (uri) => tracker.mayBeInProject(uri),
         readDocument,
         findProjectFiles: () => tracker.fetchScannableFileSets(),
         indexStoryData: (doc) =>
@@ -212,7 +228,9 @@ function harness(
         fileSetsResolved: (sets) => tracker.setFileSets(sets),
         refreshDiagnostics,
         indexingStarted: () => void counts.workspaceIndexes++,
-        indexingComplete: noop,
+        indexingComplete: (current) => {
+            if (current) void tracker.handleWorkspaceIndexed();
+        },
         logError: noop,
     });
     tracker = new uut.WorkspaceFileTracker({
@@ -232,7 +250,8 @@ function harness(
             updateScriptFileIndex(doc, role, ParseLevel.Full, index),
         readDocument,
         scriptFilesChanged: (uris) => void registrations.push(uris),
-
+        clearRemovedTweeDiagnostics: () =>
+            publisher.clearRemovedTweeDiagnostics(),
         refreshDiagnostics,
         stat: async (uri) => ({
             size: sizes.get(uri) ?? files.get(uri)?.length ?? 0,
@@ -260,17 +279,32 @@ function harness(
         macroLists.length = 0;
         parsed.length = 0;
         announced.length = 0;
+        sent.length = 0;
     };
     /** Edit an open document as the server does. */
     const edit = (uri: string, text: string) => {
         openDocs.set(uri, twee(uri, text));
         parseDocument(openDocs.get(uri)!, ParseLevel.Full, true);
     };
+    /** Open a document as the server does. */
+    const openDoc = async (uri: string, text: string) => {
+        edit(uri, text);
+        await validate(openDocs.get(uri)!);
+    };
+    /** Close a document as the server does. */
+    const closeDoc = (uri: string) => {
+        openDocs.delete(uri);
+        return tracker.handleDocumentClosed(uri);
+    };
+    /** Wait out the file event debounce and the queue. */
+    const settle = async () => {
+        await fakeClock.tickAsync(uut.fileEventDebounceMs);
+        await drain();
+    };
     /** Send watched-file events, then wait out the debounce and the queue. */
     const change = async (...changes: uut.WatchedFileChange[]) => {
         await tracker.handleWatchedFileChanges(changes);
-        await fakeClock.tickAsync(uut.fileEventDebounceMs);
-        await drain();
+        await settle();
     };
     const messages = (uri: string) =>
         (diagnostics.get(uri) ?? []).map((d) => d.message);
@@ -288,7 +322,12 @@ function harness(
         index,
         files,
         change,
+        settle,
         edit,
+        openDoc,
+        closeDoc,
+        validate,
+        sent,
         announced,
         messages,
         macroLists,
@@ -1582,6 +1621,344 @@ describe("Workspace File Tracker", () => {
             expect(h.index.getStoryDataUri()).to.eql("file:///b/story.tw");
             expect(h.messages("file:///b/story.tw")).to.eql([]);
             expect(h.parsed).to.eql(["file:///b/story.tw"]);
+        });
+    });
+
+    describe("Files That Leave the Project", () => {
+        const brokenUri = "file:///a/broken.tw";
+        const brokenText = ":: Broken\n[[Nowhere]]\n";
+        const strayUri = "file:///ignored/stray.tw";
+        const linksToStray = storyText.replace("[[Next]]", "[[Stray]]");
+        const strayText = ":: Stray\n[[Nowhere]]\n";
+        const strayStoryData = storyText + "[[Nowhere]]\n";
+        const deleted = (uri: string) => ({ uri, kind: "deleted" as const });
+        const created = (uri: string) => ({ uri, kind: "created" as const });
+
+        /** Start with an open story and a closed file that has a problem. */
+        const startWithBroken = async (story = storyText) => {
+            /** Files the project's configuration excludes. */
+            const ignored = new Set([strayUri]);
+            const search = {
+                fails: false,
+                gate: undefined as Promise<void> | undefined,
+            };
+            const files = {
+                [storyUri]: story,
+                [otherUri]: nextText,
+                [brokenUri]: brokenText,
+            };
+            const h = harness(files, {
+                open: { [storyUri]: story },
+                findProjectFiles: async () => {
+                    await search.gate;
+                    if (search.fails) throw new Error("boom");
+                    return {
+                        tweeFiles: [...h.files.keys()].filter(
+                            (uri) => uri.endsWith(".tw") && !ignored.has(uri),
+                        ),
+                        storyScriptFiles: [],
+                        includedScripts: [],
+                    };
+                },
+            });
+            await h.start();
+            expect(h.missingPassages(brokenUri)).to.eql(1);
+            return { ...h, ignored, search };
+        };
+
+        for (const reported of [brokenUri, "file:///a"]) {
+            it(`should clear a deleted file's problems when ${reported} is reported`, async () => {
+                const h = await startWithBroken();
+
+                h.files.delete(brokenUri);
+                await h.change(deleted(reported));
+
+                expect(h.sent.filter(([uri]) => uri === brokenUri)).to.eql([
+                    [brokenUri, 0],
+                ]);
+            });
+        }
+
+        it("should clear a deleted StoryData file's problems", async () => {
+            const h = await startWithBroken();
+            await h.closeDoc(storyUri);
+            h.files.set(storyUri, strayStoryData);
+            await h.change({ uri: storyUri, kind: "changed" });
+            expect(h.missingPassages(storyUri)).to.eql(1);
+
+            h.files.delete(storyUri);
+            await h.change(deleted(storyUri));
+
+            expect(h.messages(storyUri)).to.eql([]);
+        });
+
+        it("should leave a renamed folder's problems under the new path only", async () => {
+            const h = await startWithBroken();
+            const movedUri = "file:///b/broken.tw";
+
+            h.files.delete(brokenUri);
+            h.files.set(movedUri, brokenText);
+            await h.change(created("file:///b"), deleted("file:///a"));
+
+            expect(h.messages(brokenUri)).to.eql([]);
+            expect(h.missingPassages(movedUri)).to.eql(1);
+        });
+
+        it("should clear a newly-excluded file's problems after a workspace index", async () => {
+            const h = await startWithBroken();
+
+            h.ignored.add(brokenUri);
+            h.queue.indexWorkspace();
+            await h.drain();
+
+            expect(h.messages(brokenUri)).to.eql([]);
+        });
+
+        for (const [when, duringIndex] of [
+            ["", false],
+            [" while a workspace index finishes", true],
+        ] as const) {
+            it(`should not clear a file's problems if it's deleted and recreated within the debounce${when}`, async () => {
+                const h = await startWithBroken();
+
+                h.files.delete(brokenUri);
+                await h.tracker.handleWatchedFileChanges([deleted(brokenUri)]);
+                if (duringIndex) {
+                    h.queue.indexWorkspace();
+                    await fakeClock.tickAsync(100); // Until the queue can run again
+                    await h.queue.run();
+                    expect(h.counts.workspaceIndexes).to.eql(1);
+                }
+                await fakeClock.tickAsync(100);
+                h.files.set(brokenUri, brokenText);
+                await h.change(created(brokenUri));
+
+                const counts = h.sent
+                    .filter(([uri]) => uri === brokenUri)
+                    .map(([, count]) => count);
+                expect(counts).to.include(1);
+                expect(counts).not.to.include(0);
+            });
+        }
+
+        for (const [when, changes] of [
+            ["during a workspace index", []],
+            ["after a rename", [deleted("file:///a"), created("file:///b")]],
+        ] as const) {
+            it(`should clear nothing if resolving the file sets fails ${when}`, async () => {
+                const h = await startWithBroken();
+
+                h.ignored.add(brokenUri);
+                h.search.fails = true;
+                if (changes.length === 0) h.queue.indexWorkspace();
+                await h.change(...changes);
+
+                expect(h.missingPassages(brokenUri)).to.eql(1);
+            });
+        }
+
+        it("should not clear a recreated file's problems if StoryData is deleted during a slow search", async () => {
+            const h = await startWithBroken();
+            await h.closeDoc(storyUri);
+            await h.settle();
+            let release = () => {};
+            h.search.gate = new Promise((resolve) => (release = resolve));
+
+            await h.tracker.handleWatchedFileChanges([
+                deleted(brokenUri),
+                created(brokenUri),
+            ]);
+            await fakeClock.tickAsync(uut.fileEventDebounceMs);
+            h.files.delete(storyUri);
+            await h.tracker.handleWatchedFileChanges([deleted(storyUri)]);
+            await fakeClock.tickAsync(uut.fileEventDebounceMs);
+            release();
+            await fakeClock.tickAsync(0);
+
+            expect(h.sent).not.to.deep.include([brokenUri, 0]);
+        });
+
+        it("should keep an open non-project file's problems", async () => {
+            const h = await startWithBroken();
+            await h.openDoc(strayUri, strayText);
+
+            h.files.delete(brokenUri);
+            await h.change(deleted(brokenUri));
+            h.queue.indexWorkspace();
+            await h.drain();
+
+            expect(h.missingPassages(strayUri)).to.eql(1);
+        });
+
+        it("should not bring back a deleted file's problems from a running validation", async () => {
+            const h = await startWithBroken();
+
+            const validation = h.validate(twee(brokenUri, brokenText));
+            h.files.delete(brokenUri);
+            const deletion = h.change(deleted(brokenUri));
+            await validation;
+            await deletion;
+
+            expect(h.messages(brokenUri)).to.eql([]);
+        });
+
+        it("should forget a non-project file when it's closed", async () => {
+            const h = await startWithBroken(linksToStray);
+            h.files.set(strayUri, strayText);
+            await h.openDoc(strayUri, strayText);
+            await h.refreshDiagnostics();
+            expect(h.missingPassages(storyUri)).to.eql(0);
+            expect(h.missingPassages(strayUri)).to.eql(1);
+
+            await h.closeDoc(strayUri);
+            await h.settle();
+
+            expect(h.index.hasDocument(strayUri)).to.be.false;
+            expect(h.messages(strayUri)).to.eql([]);
+            expect(h.missingPassages(storyUri)).to.eql(1);
+            expect(h.counts.workspaceIndexes).to.eql(0);
+        });
+
+        it("should not bring back a closed non-project file that was queued while open", async () => {
+            const h = await startWithBroken();
+            h.files.set(strayUri, strayText);
+            await h.openDoc(strayUri, strayText);
+
+            h.tracker.reindexTweeFiles();
+            await h.closeDoc(strayUri);
+            await h.settle();
+
+            expect(h.index.hasDocument(strayUri)).to.be.false;
+            expect(h.messages(strayUri)).to.eql([]);
+        });
+
+        it("should forget a newly-excluded file that's closed before a workspace index resolves the file sets", async () => {
+            const h = await startWithBroken();
+            await h.openDoc(brokenUri, brokenText);
+            let release = () => {};
+            h.search.gate = new Promise((resolve) => (release = resolve));
+
+            h.ignored.add(brokenUri);
+            h.queue.indexWorkspace();
+            await fakeClock.tickAsync(100); // Until the queue can run again
+            const indexing = h.queue.run();
+            await h.closeDoc(brokenUri);
+            release();
+            await indexing;
+            await h.settle();
+            await h.settle();
+
+            expect(h.counts.workspaceIndexes).to.eql(1);
+            expect(h.index.hasDocument(brokenUri)).to.be.false;
+            expect(h.messages(brokenUri)).to.eql([]);
+        });
+
+        it("should forget a closed non-project file after a failed search once a later one works", async () => {
+            const h = await startWithBroken();
+            await h.openDoc(strayUri, strayText);
+
+            h.search.fails = true;
+            await h.closeDoc(strayUri);
+            await h.change(created("file:///new.tw"));
+            const afterFailure = h.missingPassages(strayUri);
+            h.search.fails = false;
+            await h.change(created("file:///newer.tw"));
+
+            expect(afterFailure).to.eql(1);
+            expect(h.index.hasDocument(strayUri)).to.be.false;
+            expect(h.messages(strayUri)).to.eql([]);
+        });
+
+        it("should reindex once when a deleted StoryData file is closed", async () => {
+            const h = await startWithBroken();
+            h.files.delete(storyUri);
+            await h.change(deleted(storyUri));
+            expect(h.index.getStoryDataUri()).to.eql(storyUri);
+            h.counts.workspaceIndexes = 0;
+
+            await h.closeDoc(storyUri);
+            await h.settle();
+            await h.settle();
+
+            expect(h.counts.workspaceIndexes).to.eql(1);
+            expect(h.index.getStoryData()).to.be.undefined;
+            expect(h.index.hasDocument(storyUri)).to.be.false;
+        });
+
+        for (const [what, text, suppliesStoryData] of [
+            ["", strayText, false],
+            [" that supplies StoryData", strayStoryData, true],
+        ] as const) {
+            it(`should leave alone a non-project file${what} that's closed and reopened at once`, async () => {
+                const h = await startWithBroken();
+                if (suppliesStoryData) {
+                    h.openDocs.delete(storyUri);
+                    h.files.delete(storyUri);
+                    await h.change(deleted(storyUri));
+                }
+                await h.openDoc(strayUri, text);
+                await h.settle();
+                await h.settle();
+                expect(h.index.getStoryDataUri()).to.eql(
+                    suppliesStoryData ? strayUri : storyUri,
+                );
+                h.counts.workspaceIndexes = 0;
+                const problems = h.messages(strayUri);
+                expect(problems).not.to.be.empty;
+
+                await h.closeDoc(strayUri);
+                await h.openDoc(strayUri, text);
+                await h.settle();
+                await h.settle();
+
+                expect(h.index.hasDocument(strayUri)).to.be.true;
+                expect(h.messages(strayUri)).to.eql(problems);
+                expect(h.counts.workspaceIndexes).to.eql(0);
+            });
+        }
+
+        it("should keep a file that's closed just after joining the project", async () => {
+            const h = await startWithBroken();
+            const newUri = "file:///new.tw";
+            await h.openDoc(newUri, ":: Unsaved\n");
+            h.files.set(newUri, ":: Saved\n");
+
+            await h.tracker.handleWatchedFileChanges([created(newUri)]);
+            await h.closeDoc(newUri);
+            await h.settle();
+
+            expect(h.index.getPassageNames()).to.include("Saved");
+            expect(h.index.getPassageNames()).not.to.include("Unsaved");
+        });
+
+        it("should re-read a closed file that an unrelated search finds has joined the project", async () => {
+            const h = await startWithBroken();
+            h.files.set(strayUri, ":: Saved\n");
+            await h.openDoc(strayUri, ":: Unsaved\n");
+
+            await h.closeDoc(strayUri);
+            h.ignored.delete(strayUri);
+            await h.change(created("file:///new.tw"));
+
+            expect(h.index.getPassageNames()).to.include("Saved");
+            expect(h.index.getPassageNames()).not.to.include("Unsaved");
+        });
+
+        it("should do nothing when a file closes if resolving the file sets fails", async () => {
+            const h = harness(
+                {},
+                {
+                    findProjectFiles: async () => {
+                        throw new Error("boom");
+                    },
+                },
+            );
+            await h.openDoc(strayUri, strayText);
+
+            await h.closeDoc(strayUri);
+            await h.settle();
+
+            expect(h.index.hasDocument(strayUri)).to.be.true;
         });
     });
 

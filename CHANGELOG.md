@@ -74,14 +74,17 @@ Four big changes:
 
 - When running a game in VS Code, error modals are now shown in VS Code instead of being silently swallowed.
 - Deconflicted language scope names with T3LT. (issue #10)
-- Renaming or deleting files now properly updates all diagnostics.
 - Typing a new story format or version in `StoryData` no longer triggers a download prompt and reindex for every intermediate value.
 - Changing only the capitalization of a story format's name (e.g. `Sugarcube` to `SugarCube`) no longer re-downloads or reindexes.
 - Extraneous text after an expression now raises an error.
 - Checks for deprecated and not-yet-available functions/macros/inserts now works properly.
 - A bug in the extension that makes it fail on one passage or file no longer crashes its language server or stops the rest of the project from being indexed.
 - Restoring a missing story format in `StoryData` now reindexes the project, so files that aren't open no longer lose their variables and macros or keep out-of-date diagnostics.
-- Deleting, renaming, moving or adding a folder now updates everything the extension knows about the Twee, `.js` and T3LT config files in it.
+- Fixed a bunch of issues arising from files and folders being renamed, moved, or deleted.
+    - Renaming or deleting files now properly updates all diagnostics.
+    - Deleting, renaming, moving or adding a folder now updates everything the extension knows about the Twee, `.js` and T3LT config files in it.
+    - Problems in a Twee file that isn't open no longer stay in the Problems panel after the file is deleted, renamed or excluded from the project.
+- Closing a Twee file that isn't part of the project now removes its passages, so links to them are reported as missing.
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.
 - SugarCube: No longer incorrectly indexes apparent story variables in non-data HTML attributes.

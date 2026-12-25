@@ -62,7 +62,7 @@ import {
     generateSemanticTokens,
     generateSymbols,
 } from "./structure";
-import { generateDiagnostics } from "./validator";
+import { TweeDiagnosticsPublisher } from "./twee-diagnostics-publisher";
 import {
     WatchedFileChange,
     WorkspaceFileTracker,
@@ -106,6 +106,15 @@ const scriptDiagnostics = new ScriptDiagnosticsPublisher({
 const indexScriptFile = (doc: TextDocument, role: ScriptFileRole) =>
     scriptDiagnostics.indexScriptFile(doc, role);
 
+const tweeDiagnostics = new TweeDiagnosticsPublisher({
+    index: projectIndex,
+    isOpen: (uri) => documents.get(uri) !== undefined,
+    mayBeInProject: (uri) => fileTracker.mayBeInProject(uri),
+    sendDiagnostics: (uri, diagnostics) =>
+        void connection.sendDiagnostics({ uri, diagnostics }),
+    reportException,
+});
+
 const macroConfigLoader = new MacroConfigLoader({
     findMacroConfigs: () => findMacroConfigs(),
     readFile: (uri, langId) => fetchFile(uri, langId),
@@ -119,6 +128,7 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     index: projectIndex,
     getOpenDocument: (uri) => documents.get(uri),
     getAllOpenDocuments: () => documents.all(),
+    mayBeInProject: (uri) => fileTracker.mayBeInProject(uri),
     readDocument: (uri) => readDocument(uri),
     findProjectFiles: () => fileTracker.fetchScannableFileSets(),
     indexStoryData: (doc) =>
@@ -142,7 +152,7 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
         ),
     parseDocument: (doc, level, reindex) =>
         parseTextDocument(doc, level, reindex),
-    validateDocument: (doc) => validateTextDocument(doc),
+    validateDocument: (doc) => tweeDiagnostics.validate(doc),
     sendDecorationRanges: (uri) => sendDecorationRanges(uri),
     // If re-indexing finds a changed story format, announce immediately
     onStoryFormatChange: (format) => storyFormatAnnouncer.announceNow(format),
@@ -154,11 +164,12 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     refreshDiagnostics: () => refreshDiagnostics(),
     indexingStarted: () =>
         connection.sendNotification(CustomMessages.IndexingStarted),
-    indexingComplete: () => {
+    indexingComplete: (fileSetsCurrent) => {
         void connection.sendNotification(CustomMessages.IndexingComplete);
         void scriptRegistrar?.update(projectIndex.getScriptFileUris());
         scriptDiagnostics.clearRemovedScriptDiagnostics();
         scriptDiagnostics.publishAll();
+        if (fileSetsCurrent) void fileTracker.handleWorkspaceIndexed();
     },
     logError: (message) => connection.console.error(message),
 });
@@ -180,6 +191,8 @@ const fileTracker: WorkspaceFileTracker = new WorkspaceFileTracker({
         void scriptRegistrar?.update(uris);
         scriptDiagnostics.clearRemovedScriptDiagnostics();
     },
+    clearRemovedTweeDiagnostics: () =>
+        tweeDiagnostics.clearRemovedTweeDiagnostics(),
     refreshDiagnostics: () => refreshDiagnostics(),
     logError: (message) => connection.console.error(message),
     stat: (uri) => connection.sendRequest(StatFileRequest, { uri }),
@@ -287,7 +300,7 @@ connection.onInitialized(async () => {
 //     if (document !== undefined) {
 //         return {
 //             kind: DocumentDiagnosticReportKind.Full,
-//             items: await validateTextDocument(document),
+//             items: await tweeDiagnostics.validate(document),
 //         } satisfies DocumentDiagnosticReport;
 //     } else {
 //         // We don't know the document.
@@ -346,7 +359,7 @@ documents.onDidChangeContent(async (change) => {
     // The edit may have changed what script files' definitions clash with
     scriptDiagnostics.publishAll();
     // Validate
-    await validateTextDocument(change.document);
+    await tweeDiagnostics.validate(change.document);
     // Update decoration ranges
     sendDecorationRanges(change.document.uri);
 });
@@ -388,7 +401,7 @@ documents.onDidOpen(async (change) => {
     // Parse w/re-indexing
     await parseTextDocument(change.document, ParseLevel.Full, true);
     // Validate
-    await validateTextDocument(change.document);
+    await tweeDiagnostics.validate(change.document);
     // Update decoration ranges
     sendDecorationRanges(change.document.uri);
 });
@@ -649,26 +662,11 @@ function openTweeDocuments(): TextDocument[] {
 async function refreshDiagnostics() {
     scriptDiagnostics.publishAll();
     for (const doc of openTweeDocuments()) {
-        await validateTextDocument(doc);
+        await tweeDiagnostics.validate(doc);
     }
 
     // Ask the client to re-pull diagnostics
     connection.languages.diagnostics.refresh();
-}
-
-/**
- * Validate a document and get any diagnostics arising from that validation.
- *
- * @param textDocument Document to validate.
- */
-async function validateTextDocument(textDocument: TextDocument) {
-    const diagnostics = await generateDiagnostics(
-        textDocument,
-        projectIndex,
-        reportException,
-    );
-
-    connection.sendDiagnostics({ uri: textDocument.uri, diagnostics });
 }
 
 // Make the text document manager listen on the connection

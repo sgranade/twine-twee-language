@@ -22,6 +22,8 @@ export interface IndexingQueueDeps {
     /** Get an open (tracked) document (if it exists). */
     getOpenDocument(uri: string): TextDocument | undefined;
     getAllOpenDocuments(): TextDocument[];
+    /** Is the file in the resolved file sets, or are those not known yet? */
+    mayBeInProject(uri: string): boolean;
     /** Read a document (open buffer or file) via the client. */
     readDocument(uri: string): Promise<TextDocument | undefined>;
     /** Ask the client for the resolved file sets (Twee files, story script files, included scripts). */
@@ -56,7 +58,12 @@ export interface IndexingQueueDeps {
     /** Re-publish diagnostics for open Twee documents and all script files. */
     refreshDiagnostics(): Promise<void>;
     indexingStarted(): Promise<void> | void;
-    indexingComplete(): void;
+    /**
+     * A workspace index finished, even if it failed.
+     *
+     * @param fileSetsCurrent Whether it resolved the file sets and no other workspace index has been requested since it started.
+     */
+    indexingComplete(fileSetsCurrent: boolean): void;
     logError(message: string): void;
 }
 
@@ -152,7 +159,7 @@ export class IndexingQueue {
         // Parse everything before validating, since validation can depend on
         // the other files. Files are re-read so as not to hold them in memory.
         for (const uri of uris) {
-            const doc = await deps.readDocument(uri);
+            const doc = await this.readRequestedFile(uri);
             if (doc !== undefined) {
                 await deps.parseDocument(
                     doc,
@@ -162,13 +169,28 @@ export class IndexingQueue {
             }
         }
         for (const uri of uris) {
-            const doc = await deps.readDocument(uri);
+            const doc = await this.readRequestedFile(uri);
             if (doc !== undefined) {
                 await deps.validateDocument(doc);
                 deps.sendDecorationRanges(doc.uri);
             }
         }
         await deps.refreshDiagnostics();
+    }
+
+    /**
+     * Read an individually-requested file.
+     *
+     * @returns The document, or undefined if it couldn't be read or was closed and isn't in the project.
+     */
+    private async readRequestedFile(
+        uri: string,
+    ): Promise<TextDocument | undefined> {
+        const { deps } = this;
+        const doc = await deps.readDocument(uri);
+        const isWanted =
+            deps.getOpenDocument(uri) !== undefined || deps.mayBeInProject(uri);
+        return isWanted ? doc : undefined;
     }
 
     /**
@@ -189,9 +211,11 @@ export class IndexingQueue {
             }
         }
 
+        let resolved = false;
         try {
             const projectFiles = await this.resolveFileSets();
             if (projectFiles !== undefined) {
+                resolved = true;
                 await this.indexFileSets(projectFiles);
             }
         } catch (err) {
@@ -202,7 +226,7 @@ export class IndexingQueue {
             deps.onStoryFormatMissing();
         }
 
-        deps.indexingComplete();
+        deps.indexingComplete(resolved && !this.workspaceIndexRequested);
     }
 
     /**

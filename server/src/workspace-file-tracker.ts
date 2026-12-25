@@ -50,6 +50,8 @@ export interface WorkspaceFileTrackerDeps {
     indexScriptFile(document: TextDocument, role: ScriptFileRole): void;
     readDocument(uri: string): Promise<TextDocument | undefined>;
     scriptFilesChanged(uris: string[]): void;
+    /** Clear published diagnostics for closed Twee files that aren't in the project. */
+    clearRemovedTweeDiagnostics(): void;
     /** Re-publish diagnostics for open Twee documents and all script files. */
     refreshDiagnostics(): Promise<void>;
     /** Get a file's on-disk metadata. */
@@ -72,10 +74,10 @@ export interface WatchedFileChange {
 /**
  * Post-delete follow-up work due since we last flushed all file events.
  */
-interface PendingPostDeleteWork {
-    /** A deleted file held StoryData (requires re-indexing the whole workspace). */
+interface PendingForgetWork {
+    /** A forgotten file held StoryData (requires re-indexing the whole workspace). */
     storyData: boolean;
-    /** A deleted file was a resolved `.js` file (requires re-registering features). */
+    /** A forgotten file was a resolved `.js` file (requires re-registering features). */
     scriptFiles: boolean;
     /** Something was removed from the index (requires re-validation of open Twee docs). */
     any: boolean;
@@ -88,7 +90,7 @@ function isAtOrIn(uri: string, fileOrFolder: string): boolean {
     return uri === fileOrFolder || uri.startsWith(fileOrFolder + "/");
 }
 
-function noPendingPostDeleteWork(): PendingPostDeleteWork {
+function noPendingForgetWork(): PendingForgetWork {
     return { storyData: false, scriptFiles: false, any: false };
 }
 
@@ -103,7 +105,9 @@ export class WorkspaceFileTracker {
     private pendingCreates = new Set<string>();
     /** T3LT config files that have changed, with the latest kind of change */
     private pendingConfigs = new Map<string, WatchedFileChange["kind"]>();
-    private pendingPostDeleteWork = noPendingPostDeleteWork();
+    /** Closed files that weren't in the project when they closed */
+    private pendingCloses = new Set<string>();
+    private pendingForgetWork = noPendingForgetWork();
     private fileEventTimer: ReturnType<typeof setTimeout> | undefined;
     /** Files and folders deleted since the running file set resolve began, or undefined if there isn't one */
     private deletedDuringResolve: string[] | undefined;
@@ -155,6 +159,30 @@ export class WorkspaceFileTracker {
     setFileSets(files: ProjectFiles): void {
         this.tweeFiles = new Set(files.tweeFiles);
         this.scriptRoles = projectFilesToScriptFileRoles(files);
+    }
+
+    /**
+     * Is a file in the resolved file sets, or are those not known yet?
+     */
+    mayBeInProject(uri: string): boolean {
+        return this.tweeFiles === undefined || this.isInProject(uri);
+    }
+
+    /**
+     * Handle a finished workspace index that resolved the file sets.
+     */
+    handleWorkspaceIndexed(): Promise<void> {
+        return this.serializeResolve(async () => {
+            // A file that was open when the index started, but has closed since
+            // and isn't in the project, is still in the index
+            for (const uri of this.deps.index.getIndexedUris()) {
+                if (!this.deps.isOpen(uri) && !this.isInProject(uri)) {
+                    this.pendingCloses.add(uri);
+                    this.scheduleFileEventFlush();
+                }
+            }
+            this.clearDiagnosticsUnlessFlushDue();
+        });
     }
 
     /**
@@ -232,10 +260,16 @@ export class WorkspaceFileTracker {
         // Re-read a closed file from disk to get rid of unsaved edits
         if (this.isTrackedTweeFile(uri)) {
             this.deps.queue.indexFile(uri);
+            return;
+        }
+        const scripts = await this.withoutSizeChanges([uri]);
+        if (this.isInProject(uri)) {
+            await this.reindexScriptsFromDisk(scripts);
         } else {
-            await this.reindexScriptsFromDisk(
-                await this.withoutSizeChanges([uri]),
-            );
+            // Wait before forgetting it, since VS Code closes and reopens a
+            // document to change its language
+            this.pendingCloses.add(uri);
+            this.scheduleFileEventFlush();
         }
     }
 
@@ -379,27 +413,41 @@ export class WorkspaceFileTracker {
         for (const uri of knownFiles) {
             if (isAtOrIn(uri, deletedUri)) {
                 knownFiles.delete(uri);
-                this.forgetDeletedFile(uri);
+                this.forgetFile(uri, this.pendingForgetWork);
+                this.scheduleFileEventFlush();
             }
         }
     }
 
     /**
-     * Forget a deleted Twee or `.js` file.
+     * Forget a Twee or `.js` file that was deleted, or was closed and isn't in
+     * the project.
+     *
+     * @param uri URI of the file.
+     * @param pending Follow-up work to add to.
      */
-    private forgetDeletedFile(uri: string): void {
-        const pending = this.pendingPostDeleteWork;
+    private forgetFile(uri: string, pending: PendingForgetWork): void {
         const hadStoryData = this.deps.index.getStoryDataUri() === uri;
         if (hadStoryData) pending.storyData = true;
         if (this.scriptRoles?.delete(uri)) pending.scriptFiles = true;
-        // We'll remove it from the index immediately (so it can't be found by
-        // e.g. variable location requests) and schedule follow-up work for later.
+        // Remove it from the index immediately (so it can't be found by
+        // e.g. variable location requests) and leave follow-up work for later.
         this.tweeFiles?.delete(uri);
         this.deps.index.removeDocument(uri);
         if (hadStoryData) this.deps.storyDataDeleted();
         pending.any = true;
-        // Schedule post-delete follow-ups
-        this.scheduleFileEventFlush();
+    }
+
+    /**
+     * Clear the diagnostics of closed Twee files that have left the project.
+     *
+     * If a flush is due, leave it to clear them, in case a deleted file is
+     * recreated or a closed one reopened before then.
+     */
+    private clearDiagnosticsUnlessFlushDue(): void {
+        if (this.fileEventTimer === undefined) {
+            this.deps.clearRemovedTweeDiagnostics();
+        }
     }
 
     /**
@@ -501,7 +549,7 @@ export class WorkspaceFileTracker {
     }
 
     /**
-     * Act on the config changes, creates and post-delete work since the last flush.
+     * Act on the config changes, creates, closes and deletes since the last flush.
      */
     private flushFileEvents(): Promise<void> {
         this.fileEventTimer = undefined;
@@ -509,24 +557,28 @@ export class WorkspaceFileTracker {
         this.pendingConfigs = new Map();
         const created = [...this.pendingCreates];
         this.pendingCreates.clear();
-        const postDeleteWork = this.pendingPostDeleteWork;
-        this.pendingPostDeleteWork = noPendingPostDeleteWork();
-        if (postDeleteWork.storyData) {
+        const closed = [...this.pendingCloses];
+        this.pendingCloses.clear();
+        const forgetWork = this.pendingForgetWork;
+        this.pendingForgetWork = noPendingForgetWork();
+        if (forgetWork.storyData) {
             // A workspace index re-resolves, re-registers and revalidates
             // everything so we don't care if there's other pending work. It
-            // first resolves the file sets and so waits its turn behind the
-            // config changes.
+            // also drops closed files that aren't in the project. It first
+            // resolves the file sets and so waits its turn behind the config
+            // changes.
             const configsApplied = this.serializeResolve(async () => {
                 if (await this.applyConfigChanges(configs)) {
                     this.reindexTweeFiles();
                 }
+                // Created files may be deleted ones that are back, which we
+                // won't know until the workspace index resolves the file sets
+                if (created.length === 0) this.clearDiagnosticsUnlessFlushDue();
             });
             this.deps.queue.indexWorkspace();
             return configsApplied;
         }
         return this.serializeResolve(async () => {
-            let reregister = postDeleteWork.scriptFiles;
-            let revalidate = postDeleteWork.any;
             let tweeQueued = false;
             const previous = this.scriptRoles;
             const resolved = created.length > 0 && (await this.fetchFileSets());
@@ -536,6 +588,24 @@ export class WorkspaceFileTracker {
                     configs.set(uri, "created");
                 }
             }
+            if (created.length > 0 && !resolved) {
+                // We can't tell which files have left, so try again next time
+                for (const uri of closed) this.pendingCloses.add(uri);
+            } else {
+                for (const uri of closed) {
+                    if (this.deps.isOpen(uri)) continue; // It was reopened
+                    if (this.isTrackedTweeFile(uri)) {
+                        // It's joined the project since it closed
+                        this.deps.queue.indexFile(uri);
+                        tweeQueued = true;
+                    } else if (!this.isInProject(uri)) {
+                        this.forgetFile(uri, forgetWork);
+                    }
+                }
+                this.clearDiagnosticsUnlessFlushDue();
+            }
+            let reregister = forgetWork.scriptFiles;
+            let revalidate = forgetWork.any;
             // Update the macros before anything's parsed
             const reindexAll = await this.applyConfigChanges(configs);
             if (resolved) {
@@ -559,7 +629,10 @@ export class WorkspaceFileTracker {
             }
             // The queue revalidates after indexing so revalidating now would
             // briefly show diagnostics from a half-applied rename
-            if (revalidate && !tweeQueued) {
+            if (forgetWork.storyData) {
+                // A closed file held StoryData
+                this.deps.queue.indexWorkspace();
+            } else if (revalidate && !tweeQueued) {
                 await this.deps.refreshDiagnostics();
             }
         });
@@ -570,6 +643,13 @@ export class WorkspaceFileTracker {
      */
     private isTrackedTweeFile(uri: string): boolean {
         return this.tweeFiles?.has(uri) ?? false;
+    }
+
+    /**
+     * Is a file in the resolved file sets?
+     */
+    private isInProject(uri: string): boolean {
+        return this.isTrackedTweeFile(uri) || !!this.scriptRoles?.has(uri);
     }
 
     /**

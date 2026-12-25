@@ -1,0 +1,117 @@
+import "mocha";
+import { expect } from "chai";
+import { Diagnostic } from "vscode-languageserver";
+
+import { DiagnosticCodes } from "@tt3/shared";
+import { rethrowException } from "../exceptions";
+import { updateProjectIndex } from "../indexer";
+import { ParseLevel } from "../parser-types";
+import { Index } from "../project-index";
+
+import { buildDocument } from "./builders";
+import * as uut from "../twee-diagnostics-publisher";
+
+const uri = "file:///t.tw";
+const broken = ":: Start\n[[Missing]]\n";
+const fixed = ":: Start\nHello\n";
+
+function harness() {
+    const h = {
+        index: new Index(),
+        open: new Set<string>(),
+        project: new Set([uri]),
+        published: [] as { uri: string; diagnostics: Diagnostic[] }[],
+        publisher: undefined as unknown as uut.TweeDiagnosticsPublisher,
+        /** Index a file and start validating it. */
+        validate(content: string) {
+            const doc = buildDocument({ uri, content });
+            updateProjectIndex(doc, ParseLevel.Full, h.index);
+            return h.publisher.validate(doc);
+        },
+    };
+    // Links are only checked when there's a story format
+    h.index.setStoryData(
+        {
+            ifid: "x",
+            storyFormat: { format: "Chapbook", formatVersion: "2.0.0" },
+        },
+        "story-data-uri",
+    );
+    h.publisher = new uut.TweeDiagnosticsPublisher({
+        index: h.index,
+        isOpen: (uri) => h.open.has(uri),
+        mayBeInProject: (uri) => h.project.has(uri),
+        sendDiagnostics: (uri, diagnostics) =>
+            h.published.push({ uri, diagnostics }),
+        reportException: rethrowException,
+    });
+    return h;
+}
+
+describe("Twee Diagnostics Publisher", () => {
+    it("should publish a file's diagnostics", async () => {
+        const h = harness();
+
+        await h.validate(broken);
+        const result = h.published.map((p) => [
+            p.uri,
+            p.diagnostics.map((d) => d.code),
+        ]);
+
+        expect(result).to.eql([[uri, [DiagnosticCodes.MissingPassage]]]);
+    });
+
+    it("should clear a closed file's diagnostics once when it leaves the project", async () => {
+        const h = harness();
+        await h.validate(broken);
+        h.published = [];
+        h.project.clear();
+
+        h.publisher.clearRemovedTweeDiagnostics();
+        h.publisher.clearRemovedTweeDiagnostics();
+        const result = h.published;
+
+        expect(result).to.eql([{ uri, diagnostics: [] }]);
+    });
+
+    it("should send nothing when clearing a file whose problems were fixed", async () => {
+        const h = harness();
+        await h.validate(broken);
+        await h.validate(fixed);
+        h.published = [];
+        h.project.clear();
+
+        h.publisher.clearRemovedTweeDiagnostics();
+        const result = h.published;
+
+        expect(result).to.be.empty;
+    });
+
+    for (const [where, open, inProject] of [
+        ["open but not in the project", true, false],
+        ["closed but in the project", false, true],
+    ] as const) {
+        it(`should publish and keep diagnostics for a file that's ${where}`, async () => {
+            const h = harness();
+            if (open) h.open.add(uri);
+            if (!inProject) h.project.clear();
+
+            await h.validate(broken);
+            h.publisher.clearRemovedTweeDiagnostics();
+            const result = h.published.map((p) => p.diagnostics.length);
+
+            expect(result).to.eql([1]);
+        });
+    }
+
+    it("should drop a running validation's results if its file leaves the project", async () => {
+        const h = harness();
+
+        const validation = h.validate(broken);
+        h.project.clear();
+        await validation;
+        const result = h.published;
+
+        expect(result).to.be.empty;
+    });
+});
