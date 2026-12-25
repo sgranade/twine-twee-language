@@ -86,6 +86,7 @@ Four big changes:
     - Problems in a Twee file that isn't open no longer stay in the Problems panel after the file is deleted, renamed or excluded from the project.
 - If the project's files aren't found when re-indexing, the extension no longer forgets the passages, variables and story format in files that aren't open.
 - Closing a Twee file that isn't part of the project now removes its passages, so links to them are reported as missing.
+- Editing or renaming while the project is being reindexed no longer shows false warnings about missing passages and unset variables, or misses files when renaming.
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.
 - SugarCube: No longer incorrectly indexes apparent story variables in non-data HTML attributes.

@@ -20,6 +20,9 @@ export interface StoryFormatAnnouncerDeps {
 /**
  * Announces story format changes and reindexes the workspace when an edit
  * changes the format or brings back a missing one.
+ *
+ * Twee files parsed while the format is missing lose their variables and
+ * macros, so they need reindexing even if the same format returns.
  */
 export class StoryFormatAnnouncer {
     private lastAnnounced: StoryFormat | undefined;
@@ -32,17 +35,15 @@ export class StoryFormatAnnouncer {
     constructor(private readonly deps: StoryFormatAnnouncerDeps) {}
 
     /**
-     * A document was parsed, which may have changed the format.
+     * A document in the index was parsed, which may have changed the format.
+     *
+     * A changed format is announced and the workspace reindexed after a
+     * debounce.
      *
      * @param uri The document's URI.
      * @param previous The format before parsing.
-     * @param reindexOnChange If true, a changed format is announced and the workspace reindexed after a debounce. If false, as in a workspace index, a changed format is only announced, and at once. The workspace is still reindexed if there was no format before, since files parsed earlier in that index were parsed without one.
      */
-    documentParsed(
-        uri: string,
-        previous: StoryFormat | undefined,
-        reindexOnChange: boolean,
-    ): void {
+    documentParsed(uri: string, previous: StoryFormat | undefined): void {
         const format = this.deps.getStoryFormat();
         if (format === undefined && uri !== this.deps.getStoryDataUri()) {
             // This document needs reparsing however soon the format returns.
@@ -50,16 +51,7 @@ export class StoryFormatAnnouncer {
             // there reparses it.
             this.reindexOnReturn = true;
         }
-        if (!storyFormatsDiffer(format, previous)) return;
-        if (format === undefined || reindexOnChange) {
-            this.formatMayHaveChanged();
-        } else if (previous === undefined) {
-            this.missingSince = undefined;
-            this.reindexOnReturn = true;
-            this.flushEdits();
-        } else {
-            this.announceNow(format);
-        }
+        if (storyFormatsDiffer(format, previous)) this.formatMayHaveChanged();
     }
 
     /**
@@ -104,8 +96,33 @@ export class StoryFormatAnnouncer {
     }
 
     /**
-     * A workspace index found no format, and so parses every file without one.
-     * They need reindexing however soon the format returns.
+     * A workspace index replaced the index's contents.
+     *
+     * A changed format is announced at once. If it isn't the one that closed
+     * files were parsed with, the workspace is reindexed too, and both wait for
+     * any edit in progress.
+     *
+     * @param parsedWith The format that closed files were parsed with.
+     */
+    indexReplaced(parsedWith: StoryFormat | undefined): void {
+        const format = this.deps.getStoryFormat();
+        if (format === undefined) {
+            this.formatMissingFromIndex();
+        } else if (storyFormatsDiffer(format, parsedWith)) {
+            this.missingSince = undefined;
+            this.reindexOnReturn = true;
+            // If there's an edit in progress, its debounce does this instead
+            if (this.editTimer === undefined) this.flushEdits();
+        } else if (storyFormatsDiffer(format, this.lastAnnounced)) {
+            this.announceNow(format);
+        } else {
+            this.forgetMissing();
+        }
+    }
+
+    /**
+     * A workspace index ended with no format, so files may have been parsed
+     * without one. They need reindexing however soon the format returns.
      */
     formatMissingFromIndex(): void {
         this.missingSince ??= Date.now();
@@ -113,19 +130,9 @@ export class StoryFormatAnnouncer {
     }
 
     /**
-     * A workspace index found the same format the project already had, and is
-     * about to parse every file with it.
-     */
-    formatUnchangedByIndex(): void {
-        this.forgetMissing();
-    }
-
-    /**
      * Announce a story format immediately, and forget that it was missing.
-     *
-     * Announced whether or not the format changes.
      */
-    announceNow(format: StoryFormat): void {
+    private announceNow(format: StoryFormat): void {
         this.forgetMissing();
         this.lastAnnounced = format;
         this.deps.announce(format);

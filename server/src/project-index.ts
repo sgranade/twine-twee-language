@@ -903,6 +903,21 @@ export class Index implements ProjectIndex {
         }
     }
 
+    /**
+     * Replace everything in this index with another index's contents.
+     *
+     * @param other Index to take the contents of. The two share them afterwards, so don't use it again.
+     */
+    replaceContents(other: Index): void {
+        // Spelled out since these may not exist as properties on an index
+        // that never had them and so might not be copied
+        this._storyTitle = undefined;
+        this._storyTitleUri = undefined;
+        this._storyData = undefined;
+        this._storyDataUri = undefined;
+        Object.assign(this, other);
+    }
+
     renameDocument(oldUri: string, newUri: string): void {
         if (oldUri in this._passages) {
             this._passages[newUri] = this._passages[oldUri];

@@ -1680,6 +1680,47 @@ describe("Project Index", () => {
         });
     });
 
+    describe("Replacing Contents", () => {
+        const filled = (uri: string, name: string) => {
+            const index = new uut.Index();
+            index.setPassages(uri, [buildPassage({ label: name })]);
+            index.setScriptFileRole(uri, "story-script");
+            return index;
+        };
+
+        it("should take on the other index's contents and drop its own", () => {
+            const index = filled("old-uri", "Old");
+            index.setStoryTitle("Old Title", "old-uri");
+            index.setStoryData({ ifid: "old" }, "old-uri");
+            const other = filled("new-uri", "New");
+            other.setStoryTitle("New Title", "new-uri");
+            other.setStoryData({ ifid: "new" }, "new-uri");
+
+            index.replaceContents(other);
+
+            expect(index.getIndexedUris()).to.eql(["new-uri"]);
+            expect(index.getScriptFileUris()).to.eql(["new-uri"]);
+            expect(index.getPassageNames()).to.eql(["New"]);
+            expect(index.getStoryTitle()).to.eql("New Title");
+            expect(index.getStoryTitleUri()).to.eql("new-uri");
+            expect(index.getStoryData()).to.eql({ ifid: "new" });
+            expect(index.getStoryDataUri()).to.eql("new-uri");
+        });
+
+        it("should drop a story title and StoryData that the other index lacks", () => {
+            const index = filled("old-uri", "Old");
+            index.setStoryTitle("Old Title", "old-uri");
+            index.setStoryData({ ifid: "old" }, "old-uri");
+
+            index.replaceContents(new uut.Index());
+
+            expect(index.getStoryTitle()).to.be.undefined;
+            expect(index.getStoryTitleUri()).to.be.undefined;
+            expect(index.getStoryData()).to.be.undefined;
+            expect(index.getStoryDataUri()).to.be.undefined;
+        });
+    });
+
     describe("Renaming Documents", () => {
         it("should keep the story title if a renamed document contained it", () => {
             const index = new uut.Index();

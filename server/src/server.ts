@@ -129,34 +129,42 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     getOpenDocument: (uri) => documents.get(uri),
     getAllOpenDocuments: () => documents.all(),
     mayBeInProject: (uri) => fileTracker.mayBeInProject(uri),
+    getScriptFileRole: (uri) => fileTracker.getScriptFileRole(uri),
     readDocument: (uri) => readDocument(uri),
     findProjectFiles: () => fileTracker.fetchScannableFileSets(),
-    indexStoryData: (doc) =>
+    indexStoryData: (doc, index) =>
         updateProjectIndex(
             doc,
             ParseLevel.StoryData,
-            projectIndex,
+            index,
             undefined,
             reportException,
         ),
-    // Don't publish diagnostics until indexing is complete, since they'd miss
-    // clashes with files that aren't indexed yet
-    indexScriptFile: (doc, role) =>
+    indexTweeFile: (doc, index) =>
+        updateProjectIndex(
+            doc,
+            ParseLevel.Full,
+            index,
+            undefined,
+            reportException,
+        ),
+    indexScriptFile: (doc, role, index) =>
         updateScriptFileIndex(
             doc,
             role,
             ParseLevel.Full,
-            projectIndex,
+            index,
             undefined,
             reportException,
         ),
-    parseDocument: (doc, level, reindex) =>
-        parseTextDocument(doc, level, reindex),
+    parseDocument: (doc) => parseTextDocument(doc),
     validateDocument: (doc) => tweeDiagnostics.validate(doc),
     sendDecorationRanges: (uri) => sendDecorationRanges(uri),
-    // If re-indexing finds a changed story format, announce immediately
-    onStoryFormatChange: (format) => storyFormatAnnouncer.announceNow(format),
-    onStoryFormatUnchanged: () => storyFormatAnnouncer.formatUnchangedByIndex(),
+    indexReplaced: (previousTitle, parsedWith) => {
+        announceStoryTitle(previousTitle);
+        storyFormatAnnouncer.indexReplaced(parsedWith);
+        connection.languages.semanticTokens.refresh();
+    },
     onStoryFormatMissing: () => storyFormatAnnouncer.formatMissingFromIndex(),
     reindexTweeFiles: () => void fileTracker.reindexTweeFiles(),
     loadAllMacroConfigs: () => macroConfigLoader.loadAll(),
@@ -164,12 +172,14 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     refreshDiagnostics: () => refreshDiagnostics(),
     indexingStarted: () =>
         connection.sendNotification(CustomMessages.IndexingStarted),
-    indexingComplete: (fileSetsCurrent) => {
+    indexingComplete: (fileSetsCurrent, indexReplaced) => {
         void connection.sendNotification(CustomMessages.IndexingComplete);
         void scriptRegistrar?.update(projectIndex.getScriptFileUris());
         scriptDiagnostics.clearRemovedScriptDiagnostics();
         scriptDiagnostics.publishAll();
-        if (fileSetsCurrent) void fileTracker.handleWorkspaceIndexed();
+        if (fileSetsCurrent && indexReplaced) {
+            void fileTracker.handleWorkspaceIndexed();
+        }
     },
     logError: (message) => connection.console.error(message),
 });
@@ -355,7 +365,7 @@ documents.onDidChangeContent(async (change) => {
     }
 
     // Parse w/re-indexing
-    await parseTextDocument(change.document, ParseLevel.Full, true);
+    await parseTextDocument(change.document);
     // The edit may have changed what script files' definitions clash with
     scriptDiagnostics.publishAll();
     // Validate
@@ -399,7 +409,7 @@ documents.onDidOpen(async (change) => {
     if (projectIndex.isScriptFile(change.document.uri)) return;
 
     // Parse w/re-indexing
-    await parseTextDocument(change.document, ParseLevel.Full, true);
+    await parseTextDocument(change.document);
     // Validate
     await tweeDiagnostics.validate(change.document);
     // Update decoration ranges
@@ -552,41 +562,31 @@ async function readMacroConfigs(): Promise<ConfigFileText[]> {
 }
 
 /**
- * Parse a document.
+ * Parse a document in full and update the index.
  *
  * This does not update the diagnostics.
  *
+ * If the story format changes or returns after being missing, the workspace is
+ * re-indexed after a debounce.
+ *
  * @param document Document to process.
- * @param parseLevel What level of parsing to do.
- * @param reindexOnStoryFormatChange If true and the story format changes or returns after being missing, re-index the workspace after a debounce. If false, just announce a story format change.
  */
-async function parseTextDocument(
-    document: TextDocument,
-    parseLevel: ParseLevel,
-    reindexOnStoryFormatChange: boolean,
-) {
+async function parseTextDocument(document: TextDocument) {
     // Keep track of the story title and format so, if either changes, we can notify
-    // listeners and (optionally, for changed story format) request a full re-index
+    // listeners and (for a changed story format) request a full re-index
     const storyTitle = projectIndex.getStoryTitle();
     const storyFormat = projectIndex.getStoryData()?.storyFormat;
 
     updateProjectIndex(
         document,
-        parseLevel,
+        ParseLevel.Full,
         projectIndex,
         undefined,
         reportException,
     );
 
-    const newStoryTitle = projectIndex.getStoryTitle();
-    if (newStoryTitle && newStoryTitle !== storyTitle) {
-        onStoryTitleChange(newStoryTitle);
-    }
-    storyFormatAnnouncer.documentParsed(
-        document.uri,
-        storyFormat,
-        reindexOnStoryFormatChange,
-    );
+    announceStoryTitle(storyTitle);
+    storyFormatAnnouncer.documentParsed(document.uri, storyFormat);
 
     // Request a refresh of semantic tokens since we've potentially changed them
     connection.languages.semanticTokens.refresh();
@@ -616,12 +616,15 @@ function onStoryFormatChange(format: StoryFormat) {
 }
 
 /**
- * Handle a changed story title.
+ * Tell the client the story title if there is one and it's changed.
  *
- * @param title New story title.
+ * @param previous Story title before the index was updated.
  */
-function onStoryTitleChange(title: string) {
-    connection.sendNotification(CustomMessages.UpdatedStoryTitle, title);
+function announceStoryTitle(previous: string | undefined) {
+    const title = projectIndex.getStoryTitle();
+    if (title && title !== previous) {
+        connection.sendNotification(CustomMessages.UpdatedStoryTitle, title);
+    }
 }
 
 /**

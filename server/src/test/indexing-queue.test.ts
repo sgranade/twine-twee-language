@@ -4,6 +4,7 @@ import * as sinon from "sinon";
 
 import { DiagnosticCodes } from "@tt3/shared";
 import { updateProjectIndex } from "../indexer";
+import { ParseLevel } from "../parser-types";
 import { getStoryFormatParser } from "../passage-text-parsers";
 import { StoryFormatParser } from "../passage-text-parsers/types";
 import { Index } from "../project-index";
@@ -20,6 +21,7 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         getOpenDocument: () => undefined,
         getAllOpenDocuments: () => [],
         mayBeInProject: () => true,
+        getScriptFileRole: () => undefined,
         readDocument: async (uri) => buildDocument({ uri }),
         findProjectFiles: async () => ({
             tweeFiles: ["file:///a.tw", "file:///b.tw"],
@@ -29,12 +31,11 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         indexStoryData: (d) => void calls.push(`story:${d.uri}`),
         indexScriptFile: (d, role) =>
             void calls.push(`script:${role}:${d.uri}`),
-        parseDocument: async (d, _level, reindex) =>
-            void calls.push(`parse:${d.uri}:${reindex}`),
+        indexTweeFile: (d) => void calls.push(`build:${d.uri}`),
+        parseDocument: async (d) => void calls.push(`parse:${d.uri}`),
         validateDocument: async (d) => void calls.push(`validate:${d.uri}`),
         sendDecorationRanges: (uri) => void calls.push(`decor:${uri}`),
-        onStoryFormatChange: () => {},
-        onStoryFormatUnchanged: () => {},
+        indexReplaced: () => {},
         onStoryFormatMissing: () => {},
         reindexTweeFiles: () => void calls.push("reindexTwee"),
         loadAllMacroConfigs: async () => {
@@ -77,8 +78,8 @@ describe("Indexing Queue", () => {
             "started",
             "story:file:///a.tw",
             "story:file:///b.tw",
-            "parse:file:///a.tw:false",
-            "parse:file:///b.tw:false",
+            "build:file:///a.tw",
+            "build:file:///b.tw",
             "validate:file:///a.tw",
             "validate:file:///b.tw",
             "complete",
@@ -169,11 +170,22 @@ describe("Indexing Queue", () => {
         const { queue, calls, index } = build({
             readDocument: async (uri) =>
                 buildDocument({ uri, content: contents[uri] }),
-            parseDocument: async (doc, level) =>
+            indexStoryData: (_doc, target) =>
+                target.setStoryData(
+                    {
+                        ifid: "x",
+                        storyFormat: {
+                            format: "SugarCube",
+                            formatVersion: "2.37.3",
+                        },
+                    },
+                    "file:///data.tw",
+                ),
+            indexTweeFile: (doc, target) =>
                 updateProjectIndex(
                     doc,
-                    level,
-                    index,
+                    ParseLevel.Full,
+                    target,
                     getParser,
                     (_error, { uri, passageName }) =>
                         reported.push(`${passageName} in ${uri}`),
@@ -184,14 +196,6 @@ describe("Indexing Queue", () => {
                 ).map((d) => d.code);
             },
         });
-        index.setStoryData(
-            {
-                ifid: "x",
-                storyFormat: { format: "SugarCube", formatVersion: "2.37.3" },
-            },
-            "file:///data.tw",
-        );
-
         queue.indexWorkspace();
         await queue.run();
 
@@ -220,7 +224,7 @@ describe("Indexing Queue", () => {
         expect(calls).to.eql([
             "started",
             "story:file:///a.tw",
-            "parse:file:///a.tw:false",
+            "build:file:///a.tw",
             "script:story-script:file:///s.js",
             "script:included-script:file:///i.js",
             "validate:file:///a.tw",
@@ -235,7 +239,7 @@ describe("Indexing Queue", () => {
         await queue.run();
 
         expect(calls).to.eql([
-            "parse:file:///c.tw:true",
+            "parse:file:///c.tw",
             "validate:file:///c.tw",
             "decor:file:///c.tw",
         ]);
@@ -269,8 +273,8 @@ describe("Indexing Queue", () => {
         await queue.run();
 
         expect(calls).to.eql([
-            "parse:file:///c.tw:true",
-            "parse:file:///d.tw:true",
+            "parse:file:///c.tw",
+            "parse:file:///d.tw",
             "validate:file:///c.tw",
             "decor:file:///c.tw",
             "validate:file:///d.tw",
@@ -297,15 +301,12 @@ describe("Indexing Queue", () => {
         await queue.run();
 
         expect(firstBatch).to.eql([
-            "parse:file:///c.tw:true",
-            "parse:file:///d.tw:true",
+            "parse:file:///c.tw",
+            "parse:file:///d.tw",
             "validate:file:///c.tw",
             "validate:file:///d.tw",
         ]);
-        expect(calls).to.eql([
-            "parse:file:///c.tw:true",
-            "validate:file:///c.tw",
-        ]);
+        expect(calls).to.eql(["parse:file:///c.tw", "validate:file:///c.tw"]);
     });
 
     it("should index the workspace again if that's requested partway through indexing it", async () => {
@@ -345,7 +346,7 @@ describe("Indexing Queue", () => {
         expect(calls.slice(calls.indexOf("requested"))).to.eql([
             "requested",
             "complete",
-            "parse:file:///a.tw:true",
+            "parse:file:///a.tw",
             "decor:file:///a.tw",
         ]);
     });
@@ -376,8 +377,8 @@ describe("Indexing Queue", () => {
             "story:file:///a.tw",
             "story:file:///b.tw",
             "macros",
-            "parse:file:///a.tw:false",
-            "parse:file:///b.tw:false",
+            "build:file:///a.tw",
+            "build:file:///b.tw",
             "validate:file:///a.tw",
             "validate:file:///b.tw",
             "complete",
@@ -389,17 +390,16 @@ describe("Indexing Queue", () => {
         ["Chapbook", 0],
     ] as const) {
         it(`should load macro configs ${loads} times in a workspace index when the format is still ${format}`, async () => {
-            const { queue, calls, index } = build({
-                // Keep StoryData, as if it were open
-                getOpenDocument: (uri) => buildDocument({ uri }),
+            const { queue, calls } = build({
+                indexStoryData: (doc, target) =>
+                    target.setStoryData(
+                        {
+                            ifid: "x",
+                            storyFormat: { format, formatVersion: "2.0.0" },
+                        },
+                        doc.uri,
+                    ),
             });
-            index.setStoryData(
-                {
-                    ifid: "x",
-                    storyFormat: { format, formatVersion: "2.0.0" },
-                },
-                "file:///a.tw",
-            );
 
             queue.indexWorkspace();
             for (let i = 0; i < 3; i++) {
@@ -410,7 +410,7 @@ describe("Indexing Queue", () => {
             expect(calls.filter((c) => c === "macros")).to.have.length(loads);
             if (loads > 0) {
                 expect(calls.indexOf("macros")).to.be.lessThan(
-                    calls.indexOf("parse:file:///a.tw:false"),
+                    calls.indexOf("build:file:///a.tw"),
                 );
             }
             expect(calls).not.to.include("reindexTwee");

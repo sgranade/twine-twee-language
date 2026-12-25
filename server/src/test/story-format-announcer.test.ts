@@ -20,6 +20,11 @@ function harness() {
             h.current = format;
             h.announcer.formatMayHaveChanged();
         },
+        /** Finish a workspace index that parsed every file with a format. */
+        index(format: StoryFormat) {
+            h.current = format;
+            h.announcer.indexReplaced(format);
+        },
     };
     h.announcer = new StoryFormatAnnouncer({
         getStoryFormat: () => h.current,
@@ -88,7 +93,7 @@ describe("Story Format Announcer", () => {
     it("should announce a format found during a workspace index at once", () => {
         const h = harness();
 
-        h.announcer.announceNow({ format: "Chapbook", formatVersion: "2.2.0" });
+        h.index({ format: "Chapbook", formatVersion: "2.2.0" });
 
         expect(h.announced).to.eql([
             { format: "Chapbook", formatVersion: "2.2.0" },
@@ -99,7 +104,7 @@ describe("Story Format Announcer", () => {
     it("should not re-announce after an edit burst ends on a format a workspace index announced", () => {
         const h = harness();
         h.edit({ format: "Chapbook", formatVersion: "2.2.0" });
-        h.announcer.announceNow({ format: "Chapbook", formatVersion: "2.2.0" });
+        h.index({ format: "Chapbook", formatVersion: "2.2.0" });
         h.announced = [];
 
         fakeClock.tick(storyFormatEditDebounceMs);
@@ -114,8 +119,7 @@ describe("Story Format Announcer", () => {
         /** A harness that's already announced SugarCube. */
         const announced = () => {
             const h = harness();
-            h.current = sugarCube;
-            h.announcer.announceNow(sugarCube);
+            h.index(sugarCube);
             h.announced = [];
             return h;
         };
@@ -185,13 +189,35 @@ describe("Story Format Announcer", () => {
             expect(h.reindexes).to.equal(1);
         });
 
+        for (const [what, parsedWith] of [
+            ["returned", undefined],
+            ["changed", chapbook],
+        ] as const) {
+            it(`should announce and reindex once if the format ${what} after a workspace index began parsing`, () => {
+                for (const stillEditing of [false, true]) {
+                    const h = announced();
+                    const format = { ...sugarCube, formatVersion: "2.37.0" };
+
+                    if (stillEditing) h.edit(format);
+                    h.current = format;
+                    h.announcer.indexReplaced(parsedWith);
+                    const atOnce = h.reindexes;
+                    fakeClock.runAll();
+
+                    expect(atOnce).to.equal(stillEditing ? 0 : 1);
+                    expect(h.announced).to.eql([format]);
+                    expect(h.reindexes).to.equal(1);
+                }
+            });
+        }
+
         it("should not reindex again when a workspace index finds the format before the debounce ends", () => {
             const h = announced();
 
             h.edit(undefined);
             fakeClock.tick(storyFormatEditDebounceMs);
             h.edit(sugarCube);
-            h.announcer.formatUnchangedByIndex();
+            h.index(sugarCube);
             fakeClock.runAll();
             // Nor does a later edit that doesn't change the format
             h.edit(sugarCube);

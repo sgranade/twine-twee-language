@@ -31,7 +31,13 @@ export interface WorkspaceFileTrackerDeps {
         | "hasDocument"
         | "removeDocument"
     >;
-    queue: Pick<IndexingQueue, "indexFile" | "indexWorkspace">;
+    queue: Pick<
+        IndexingQueue,
+        | "getFormatBeingIndexed"
+        | "indexFile"
+        | "indexWorkspace"
+        | "scriptFileReread"
+    >;
     /** Ask the client for the project's resolved file sets. */
     findProjectFiles(): Promise<ProjectFiles>;
     /** Does the editor have the document open? */
@@ -169,7 +175,15 @@ export class WorkspaceFileTracker {
     }
 
     /**
-     * Handle a finished workspace index that resolved the file sets.
+     * Get a `.js` file's role in the resolved file sets, if it's in them.
+     */
+    getScriptFileRole(uri: string): ScriptFileRole | undefined {
+        return this.scriptRoles?.get(uri);
+    }
+
+    /**
+     * Handle a finished workspace index that replaced the index's contents and
+     * whose file sets are current.
      */
     handleWorkspaceIndexed(): Promise<void> {
         return this.serializeResolve(async () => {
@@ -381,7 +395,7 @@ export class WorkspaceFileTracker {
     /**
      * Get every Twee and `.js` file we know about.
      *
-     * The index isn't enough, as a workspace index temporarily removes closed files from it.
+     * The index isn't enough, as it's missing new files until a workspace index finishes.
      */
     private knownTweeAndScriptFiles(): Set<string> {
         return new Set([
@@ -478,6 +492,7 @@ export class WorkspaceFileTracker {
             const doc = await this.deps.readDocument(uri);
             if (doc === undefined) continue;
             this.deps.indexScriptFile(doc, role);
+            this.deps.queue.scriptFileReread(doc);
             reindexed = true;
         }
         return reindexed;
@@ -544,8 +559,12 @@ export class WorkspaceFileTracker {
             uris.filter((uri) => configs.get(uri) !== "deleted"),
             uris.filter((uri) => configs.get(uri) === "deleted"),
         );
-        // Only SugarCube has custom macros
-        return isSugarCube(this.deps.index.getStoryData()?.storyFormat);
+        // Only SugarCube has custom macros. A running workspace index may have
+        // parsed files with the old ones.
+        return (
+            isSugarCube(this.deps.index.getStoryData()?.storyFormat) ||
+            isSugarCube(this.deps.queue.getFormatBeingIndexed())
+        );
     }
 
     /**
