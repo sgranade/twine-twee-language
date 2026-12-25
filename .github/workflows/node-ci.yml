@@ -35,6 +35,8 @@ jobs:
               run: npm run check-package-versions
             - name: Build
               run: npm run build --if-present
+            - name: Lint
+              run: npm run lint
             - name: Test
               run: npm test
 
