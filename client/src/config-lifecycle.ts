@@ -1,4 +1,9 @@
-import { ConfigFilename, resetConfig, updateConfigFromJson } from "./config";
+import {
+    ConfigFilename,
+    currentConfig,
+    resetConfig,
+    updateConfigFromJson,
+} from "./config";
 
 /**
  * How long to wait after the last config file event before reloading.
@@ -20,9 +25,12 @@ export interface ConfigFileDeps {
 /**
  * Update the project's configuration from the configuration file.
  *
- * @returns True if the config file was found; false otherwise.
+ * @returns Whether the file was loaded, was missing, or couldn't be used, in
+ * which case the user's been shown why and the configuration is unchanged.
  */
-export async function loadConfigFile(deps: ConfigFileDeps): Promise<boolean> {
+export async function loadConfigFile(
+    deps: ConfigFileDeps,
+): Promise<"loaded" | "missing" | "invalid"> {
     let contents: string | undefined;
     try {
         contents = await deps.readConfigFile();
@@ -30,19 +38,65 @@ export async function loadConfigFile(deps: ConfigFileDeps): Promise<boolean> {
         deps.showError(
             `There are issues with ${ConfigFilename}:\n${(e as Error).message}`,
         );
-        return true;
+        return "invalid";
     }
-    if (contents === undefined) return false;
+    if (contents === undefined) return "missing";
 
+    const previousConfig = currentConfig;
     const configError = updateConfigFromJson(contents);
     if (configError) {
         deps.showError(
             `There are issues with ${ConfigFilename}:\n${configError}`,
         );
-    } else {
-        // TODO If disabled diagnostics have changed, let the server know
+        // Unknown diagnostic codes are reported, but the rest is still used
+        if (currentConfig === previousConfig) return "invalid";
     }
-    return true;
+    // TODO If disabled diagnostics have changed, let the server know
+    return "loaded";
+}
+
+let initialConfig: Promise<void> = Promise.resolve();
+
+/**
+ * Load the project's configuration for the first time.
+ *
+ * @param load Function that loads the configuration.
+ * @param showError Function to show an error message to the user.
+ */
+export function loadInitialConfig(
+    load: () => Promise<void>,
+    showError: (message: string) => void,
+): void {
+    initialConfig = load().catch((e) =>
+        showError(
+            `Unable to load the project's configuration:\n${(e as Error).message}`,
+        ),
+    );
+}
+
+/**
+ * Wait for the project's initial configuration to load, whether or not it succeeds.
+ *
+ * Until then, `currentConfig` holds the defaults.
+ */
+export function configReady(): Promise<void> {
+    return initialConfig;
+}
+
+/**
+ * Bring the project's configuration up to date with the configuration file.
+ *
+ * VS Code takes a moment to report a changed file and saves files right before
+ * it runs a build task, so the config watcher may not have caught up.
+ *
+ * @returns True if the configuration can be used; false if the file has an
+ * error, which the user's been shown.
+ */
+export async function refreshConfig(deps: ConfigFileDeps): Promise<boolean> {
+    await configReady();
+    const result = await loadConfigFile(deps);
+    if (result === "missing") resetConfig();
+    return result !== "invalid";
 }
 
 type Listen = (listener: () => unknown) => { dispose(): unknown };
@@ -86,9 +140,7 @@ export function watchConfigFile(
         try {
             do {
                 reloadAgain = false;
-                if (!(await loadConfigFile(deps))) {
-                    resetConfig();
-                }
+                await refreshConfig(deps);
             } while (reloadAgain && !disposed);
             if (!disposed) deps.requestReindex();
         } finally {

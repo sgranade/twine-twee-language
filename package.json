@@ -28,7 +28,7 @@
         "interactive fiction"
     ],
     "engines": {
-        "vscode": "^1.90.0"
+        "vscode": "^1.91.0"
     },
     "icon": "images/icon.png",
     "capabilities": {
@@ -289,6 +289,7 @@
         "watch:tsc": "tsc -b --noEmit --watch",
         "package": "npm-run-all2 check-types check-package-versions prebuild \"esbuild -- --production\"",
         "test": "mocha --import=tsx",
+        "test:vscode": "npm run build && tsx client/vscode-tests/run.ts",
         "coverage": "nyc npm run test && nyc report --reporter=text-lcov > coverage.lcov",
         "lint": "eslint ./client/src ./server/src ./shared/src"
     },
@@ -298,6 +299,7 @@
         "@types/mocha": "^10.0.6",
         "@types/node": "^20.19.43",
         "@types/sinon": "^21.0.1",
+        "@vscode/test-electron": "^4.0.0",
         "@vscode/vsce": "^4.0.0",
         "chai": "^6.2.2",
         "esbuild": "^0.28.0",

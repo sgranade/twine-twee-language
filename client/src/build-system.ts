@@ -4,6 +4,8 @@ import { URI, Utils as UriUtils } from "vscode-uri";
 import { StoryFormat, storyFormatsDiffer } from "@tt3/shared";
 import { addTrailingAnnotation } from "./annotations";
 import { currentConfig } from "./config";
+import { createConfigFileDeps } from "./config-file";
+import { refreshConfig } from "./config-lifecycle";
 import { Configuration, CustomWhenContext } from "./constants";
 import { includeCopies, removeEndingSlash, resolveFileSets } from "./file-sets";
 import {
@@ -15,6 +17,7 @@ import {
     storyFormatSupportsDownloading,
     workspacePathToWriteStoryFormatTo,
 } from "./manage-storyformats";
+import { getBuildAndStoryUris } from "./story-uris";
 import { WorkspaceProvider } from "./workspace-provider";
 import {
     addFileToStory,
@@ -92,45 +95,6 @@ async function recordDirectoryExistence(
             throw e;
         }
     }
-}
-
-interface BuildDirAndStoryUris {
-    /**
-     * URI to the build directory.
-     */
-    build: URI;
-    /**
-     * URI to the story file.
-     */
-    story: URI;
-}
-
-/**
- * Get URIs to the build directory and story file.
- *
- * @param workspaceProvider Workspace provider.
- * @param storyName Name (title) of the story, if known.
- * @returns URIs to the build directory and story file.
- */
-export function getBuildAndStoryUris(
-    workspaceProvider: WorkspaceProvider,
-    storyName?: string,
-): BuildDirAndStoryUris {
-    const buildDir = currentConfig.build.outputPath;
-    let storyFilename = currentConfig.build.outputFilename;
-    if (!storyFilename) {
-        storyFilename = (storyName ?? "story").replace(/ /g, "-");
-        if (!storyFilename.endsWith(".")) {
-            storyFilename += ".";
-        }
-        storyFilename += "html";
-    }
-    const buildDirUri = UriUtils.joinPath(
-        workspaceProvider.rootWorkspaceUri() ?? URI.file("."),
-        buildDir,
-    );
-    const storyUri = UriUtils.joinPath(buildDirUri, storyFilename);
-    return { build: buildDirUri, story: storyUri };
 }
 
 /**
@@ -369,6 +333,11 @@ export async function build(
     const rootUri = workspaceProvider.rootWorkspaceUri();
     if (rootUri === undefined) {
         // No workspace has been opened
+        return;
+    }
+
+    // Don't build with the wrong settings if the config file has an error
+    if (!(await refreshConfig(createConfigFileDeps(workspaceProvider)))) {
         return;
     }
 

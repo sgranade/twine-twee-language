@@ -51,6 +51,16 @@ function buildDeps(contents: string | undefined) {
     return deps;
 }
 
+/** Start an initial load that lasts until the returned function is called. */
+function startInitialLoad(): () => void {
+    let finishLoading: () => void = () => {};
+    uut.loadInitialConfig(
+        () => new Promise<void>((r) => (finishLoading = r)),
+        () => {},
+    );
+    return finishLoading;
+}
+
 describe("Config Lifecycle", () => {
     beforeEach(() => {
         resetConfig();
@@ -62,7 +72,7 @@ describe("Config Lifecycle", () => {
 
             const result = await uut.loadConfigFile(deps);
 
-            expect(result).to.be.true;
+            expect(result).to.equal("loaded");
             expect(currentConfig.build.outputPath).to.equal("out");
             expect(deps.errors).to.be.empty;
         });
@@ -73,7 +83,7 @@ describe("Config Lifecycle", () => {
 
             const result = await uut.loadConfigFile(deps);
 
-            expect(result).to.be.true;
+            expect(result).to.equal("invalid");
             expect(currentConfig.build.outputPath).to.equal("good");
             expect(deps.errors).to.have.length(1);
             expect(deps.errors[0]).to.include("tt3.config.json");
@@ -86,7 +96,7 @@ describe("Config Lifecycle", () => {
 
             const result = await uut.loadConfigFile(deps);
 
-            expect(result).to.be.true;
+            expect(result).to.equal("invalid");
             expect(currentConfig.build.outputPath).to.equal("good");
             expect(deps.errors[0]).to.include("permission denied");
         });
@@ -97,9 +107,81 @@ describe("Config Lifecycle", () => {
 
             const result = await uut.loadConfigFile(deps);
 
-            expect(result).to.be.false;
+            expect(result).to.equal("missing");
             expect(currentConfig.build.outputPath).to.equal("good");
             expect(deps.errors).to.be.empty;
+        });
+    });
+
+    describe("Initial Config", () => {
+        it("should make those who need the config wait until it has loaded", async () => {
+            const finishLoading = startInitialLoad();
+            let ready = false;
+            const waiting = uut.configReady().then(() => (ready = true));
+
+            await new Promise((r) => setImmediate(r));
+            expect(ready).to.be.false;
+            finishLoading();
+            await waiting;
+
+            expect(ready).to.be.true;
+        });
+
+        it("should show an error and stop waiting if loading fails", async () => {
+            const errors: string[] = [];
+            uut.loadInitialConfig(
+                async () => {
+                    throw new Error("oh no");
+                },
+                (message) => errors.push(message),
+            );
+
+            await uut.configReady();
+
+            expect(errors).to.have.length(1);
+            expect(errors[0]).to.include("oh no");
+        });
+    });
+
+    describe("Refresh Config", () => {
+        for (const [description, contents, usable, outputPath] of [
+            [
+                "use the file's settings",
+                '{"build":{"outputPath":"new"}}',
+                true,
+                "new",
+            ],
+            ["use the defaults if there's no file", undefined, true, "build"],
+            ["refuse a file with an error", "{", false, "old"],
+            [
+                "accept a file whose only problem is an unknown diagnostic",
+                '{"build":{"outputPath":"new"},"tt3":{"disabledDiagnostics":["nope"]}}',
+                true,
+                "new",
+            ],
+        ] as const) {
+            it(`should ${description}`, async () => {
+                updateConfigFromJson('{"build":{"outputPath":"old"}}');
+
+                const result = await uut.refreshConfig(buildDeps(contents));
+
+                expect(result).to.equal(usable);
+                expect(currentConfig.build.outputPath).to.equal(outputPath);
+            });
+        }
+
+        it("should wait for the initial config to load", async () => {
+            const finishLoading = startInitialLoad();
+            const deps = buildDeps("{}");
+
+            const refreshing = uut.refreshConfig(deps);
+            await new Promise((r) => setImmediate(r));
+            const readsWhileLoading = deps.reads;
+            finishLoading();
+            await refreshing;
+
+            expect(readsWhileLoading).to.equal(0);
+            expect(deps.reads).to.equal(1);
         });
     });
 
@@ -220,6 +302,22 @@ describe("Config Lifecycle", () => {
             expect(deps.reads).to.equal(2);
             expect(deps.reindexes).to.equal(1);
             expect(currentConfig.build.outputPath).to.equal("second");
+        });
+
+        it("should not reload until the initial config has loaded", async () => {
+            const { watcher, fire } = buildWatcher();
+            const deps = buildDeps("{}");
+            const finishLoading = startInitialLoad();
+            uut.watchConfigFile(watcher, deps);
+
+            fire("change");
+            await clock.tickAsync(uut.ConfigReloadDelayMs);
+            const readsWhileLoading = deps.reads;
+            finishLoading();
+            await clock.tickAsync(0);
+
+            expect(readsWhileLoading).to.equal(0);
+            expect(deps.reads).to.equal(1);
         });
 
         it("should stop reacting to events once disposed", async () => {

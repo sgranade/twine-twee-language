@@ -38,6 +38,28 @@ jobs:
             - name: Test
               run: npm test
 
+    vscode-startup:
+        runs-on: ubuntu-latest
+
+        strategy:
+            fail-fast: false
+            matrix:
+                # "minimum" is the oldest version that package.json allows
+                vscode-version: ["stable", "minimum"]
+
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v6
+            - name: Use Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: "24.x"
+                  cache: "npm"
+            - name: Install Packages
+              run: npm ci
+            - name: Test Startup in VS Code
+              run: xvfb-run -a npm run test:vscode -- ${{ matrix.vscode-version }}
+
     window-globals:
         runs-on: ubuntu-latest
 

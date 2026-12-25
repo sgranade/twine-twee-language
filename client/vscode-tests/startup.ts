@@ -1,0 +1,235 @@
+/**
+ * Startup tests that run inside VS Code. See `run.ts`.
+ *
+ * The tests in a suite share one window, so they run in order: the server
+ * can't be stopped once a Twee file has been opened.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as vscode from "vscode";
+
+import {
+    name as PackageName,
+    publisher as PackagePublisher,
+} from "../../package.json";
+import { ConfigFilename } from "../src/config";
+import { CustomCommands } from "../src/constants";
+
+type Tests = Record<string, () => Promise<void>>;
+
+const EXTENSION_ID = `${PackagePublisher}.${PackageName}`;
+
+const errors: string[] = []; // Error messages the extension has shown
+
+function projectFile(name: string): vscode.Uri {
+    return vscode.Uri.joinPath(vscode.workspace.workspaceFolders![0].uri, name);
+}
+
+async function read(name: string): Promise<string | undefined> {
+    try {
+        return new TextDecoder().decode(
+            await vscode.workspace.fs.readFile(projectFile(name)),
+        );
+    } catch {
+        return undefined;
+    }
+}
+
+/** Run a command and return the error messages it showed. */
+async function runCommand(command: string): Promise<string[]> {
+    errors.length = 0;
+    await vscode.commands.executeCommand(command);
+    return [...errors];
+}
+
+/** Get the config file's contents with a different output path. */
+async function configWithOutputPath(outputPath: string): Promise<string> {
+    const config = JSON.parse((await read(ConfigFilename))!);
+    config.build.outputPath = outputPath;
+    return JSON.stringify(config);
+}
+
+/** Run the Build task and wait for it to end. */
+async function runBuildTask() {
+    const tasks = await vscode.tasks.fetchTasks({ type: "twine" });
+    const ended = new Promise<void>((resolve) => {
+        const listener = vscode.tasks.onDidEndTask(() => {
+            listener.dispose();
+            resolve();
+        });
+    });
+    await vscode.tasks.executeTask(tasks.find((t) => t.name === "Build")!);
+    await ended;
+}
+
+async function waitUntil(what: string, check: () => Promise<boolean>) {
+    const deadline = Date.now() + 10_000;
+    while (!(await check())) {
+        assert.ok(Date.now() < deadline, `Timed out waiting until ${what}`);
+        await new Promise((r) => setTimeout(r, 200));
+    }
+}
+
+/** Whether the server has started, judging by what the author's told. */
+async function serverStarted(): Promise<boolean> {
+    const shown = await runCommand(CustomCommands.DownloadStoryFormat);
+    return !shown.some((e) => e.includes("Open a Twee file first"));
+}
+
+const project: Tests = {
+    "Run Game asks for a build when it doesn't know the file": async () => {
+        assert.deepEqual(await runCommand(CustomCommands.RunGame), [
+            "Build the game first, or open a Twee file",
+        ]);
+        assert.equal(
+            vscode.window.tabGroups.all.flatMap((g) => g.tabs).length,
+            0,
+        );
+    },
+
+    "builds use the config file's settings and leave it alone": async () => {
+        const config = await read(ConfigFilename);
+
+        assert.deepEqual(await runCommand(CustomCommands.BuildGame), []);
+        const built = await read("out/Test-Story.html");
+        assert.deepEqual(await runCommand(CustomCommands.BuildGameTest), []);
+        const builtForTest = await read("out/Test-Story.html");
+
+        assert.match(built ?? "", /Hello\./);
+        assert.match(builtForTest ?? "", /options="debug"/);
+        assert.equal(await read(ConfigFilename), config);
+    },
+
+    "build tasks are offered and work": async () => {
+        await vscode.workspace.fs.delete(projectFile("out/Test-Story.html"));
+        const tasks = await vscode.tasks.fetchTasks({ type: "twine" });
+        assert.deepEqual(tasks.map((t) => t.name).sort(), [
+            "Build",
+            "Build (test mode)",
+            "Watch",
+            "Watch (test mode)",
+        ]);
+
+        await runBuildTask();
+
+        assert.match((await read("out/Test-Story.html")) ?? "", /Hello\./);
+    },
+
+    "builds use a config file that was only just saved": async () => {
+        await vscode.workspace.fs.writeFile(
+            projectFile(ConfigFilename),
+            Buffer.from(await configWithOutputPath("changed")),
+        );
+
+        assert.deepEqual(await runCommand(CustomCommands.BuildGame), []);
+
+        assert.ok(await read("changed/Test-Story.html"));
+    },
+
+    "build tasks use config file edits that VS Code saves for them":
+        async () => {
+            const uri = projectFile(ConfigFilename);
+            await vscode.window.showTextDocument(uri);
+            // Repeat it, since a build that loses this race only does so sometimes
+            for (const outputPath of ["edited1", "edited2", "edited3"]) {
+                const edit = new vscode.WorkspaceEdit();
+                edit.replace(
+                    uri,
+                    new vscode.Range(0, 0, 999, 0),
+                    await configWithOutputPath(outputPath),
+                );
+                await vscode.workspace.applyEdit(edit);
+
+                await runBuildTask();
+
+                assert.ok(
+                    await read(`${outputPath}/Test-Story.html`),
+                    outputPath,
+                );
+            }
+        },
+
+    "builds stop if the config file has an error": async () => {
+        const config = (await read(ConfigFilename))!;
+        await vscode.workspace.fs.delete(
+            projectFile("edited3/Test-Story.html"),
+        );
+        await vscode.workspace.fs.writeFile(
+            projectFile(ConfigFilename),
+            Buffer.from("{"),
+        );
+
+        const shown = await runCommand(CustomCommands.BuildGame);
+
+        assert.match(shown[0] ?? "", /issues with tt3\.config\.json/);
+        assert.equal(await read("edited3/Test-Story.html"), undefined);
+        await vscode.workspace.fs.writeFile(
+            projectFile(ConfigFilename),
+            Buffer.from(config),
+        );
+    },
+
+    "the server starts only when a Twee file is opened": async () => {
+        assert.equal(await serverStarted(), false);
+
+        await vscode.workspace.openTextDocument(
+            projectFile("story/story.twee"),
+        );
+
+        // The format comes from the server, so this also shows that startup
+        // ran to the end, which registering a command twice would prevent
+        await waitUntil("the server reports the story format", async () => {
+            // The command doesn't wait for this error, so it may come later
+            await vscode.commands.executeCommand(
+                CustomCommands.DownloadStoryFormat,
+            );
+            return errors.some((e) =>
+                e.includes("story format Test isn't currently supported"),
+            );
+        });
+        const tasks = await vscode.tasks.fetchTasks({ type: "twine" });
+        assert.equal(tasks.length, 4);
+    },
+};
+
+const noFolder: Tests = {
+    "starts without errors": async () => {
+        // Give anything that startup left running a chance to fail
+        await new Promise((r) => setTimeout(r, 1000));
+        assert.deepEqual(errors, []);
+        assert.deepEqual(await runCommand(CustomCommands.BuildGame), []);
+        assert.equal(await serverStarted(), false);
+    },
+};
+
+const suites: Record<string, Tests> = { project, "no-folder": noFolder };
+
+/** Report a result where `run.ts` will find it, away from VS Code's own output. */
+function report(result: string) {
+    fs.appendFileSync(process.env.TT3_RESULTS!, `  ${result}\n`);
+}
+
+/** Entry point that VS Code calls. */
+export async function run(): Promise<void> {
+    vscode.window.showErrorMessage = async (message: string) => {
+        errors.push(message);
+        return undefined;
+    };
+    process.on("unhandledRejection", (e) => {
+        errors.push(`Unhandled rejection: ${e}`);
+    });
+    await vscode.extensions.getExtension(EXTENSION_ID)!.activate();
+
+    let failures = 0;
+    const tests = suites[process.env.TT3_SUITE!];
+    for (const [name, test] of Object.entries(tests)) {
+        try {
+            await test();
+            report(`✔ ${name}`);
+        } catch (e) {
+            failures++;
+            report(`✘ ${name}\n${(e as Error).stack}`);
+        }
+    }
+    if (failures > 0) throw new Error(`${failures} startup test(s) failed`);
+}

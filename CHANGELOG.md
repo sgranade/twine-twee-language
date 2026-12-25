@@ -66,8 +66,11 @@ Four big changes:
 
 ### Changed
 
+- The extension now needs VS Code 1.91 or later.
 - The extension now offers to set up the workspace's directories when the extension starts instead of waiting until a `.twee` file is opened.
+- Building stops if `tt3.config.json` has an error in it, instead of using the last settings that worked.
 - The "Run Twine game" button doesn't appear until after a game is built.
+- Run Game no longer tries to open `story.html` when it doesn't know the game's filename. It opens the last game you built or, if you haven't built one, asks you to build the game or open a Twee file.
 - When a passage, template, audio ID, or widget name is defined more than once, Go to Definition offers every definition, Find All References lists them all, and Rename renames them all, instead of picking one based on file order.
 
 ### Fixed
