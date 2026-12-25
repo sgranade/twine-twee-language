@@ -27,6 +27,7 @@ export enum CustomCommands {
     RunGame = "twineTweeLanguage.runGame",
     ReloadGame = "twineTweeLanguage.reloadGame",
     DownloadStoryFormat = "twineTweeLanguage.downloadStoryFormat",
+    ReindexProject = "twineTweeLanguage.reindexProject",
     DisableDiagnosticGlobally = "twineTweeLanguage.disableDiagnosticGlobally",
 }
 
@@ -37,4 +38,5 @@ export enum CustomCommands {
 export enum CustomWhenContext {
     Building = "twineTweeLanguage.building",
     Running = "twineTweeLanguage.running",
+    ServerRunning = "twineTweeLanguage.serverRunning",
 }

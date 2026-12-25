@@ -40,15 +40,33 @@ function buildDeps(contents: string | undefined) {
         reads: 0,
         errors: [] as string[],
         reindexes: 0,
+        reindexesByAuthor: 0,
         readConfigFile: async () => {
             deps.reads++;
             if (deps.readError) throw deps.readError;
             return deps.contents;
         },
         showError: (message: string) => deps.errors.push(message),
-        requestReindex: () => deps.reindexes++,
+        requestReindex: (byAuthor: boolean) => {
+            deps.reindexes++;
+            if (byAuthor) deps.reindexesByAuthor++;
+        },
     };
     return deps;
+}
+
+/** Make the first read of the config file last until the returned function is called. */
+function holdFirstRead(deps: ReturnType<typeof buildDeps>): () => void {
+    let finishFirstRead: () => void = () => {};
+    const fastRead = deps.readConfigFile;
+    deps.readConfigFile = async () => {
+        if (deps.reads > 0) return fastRead();
+        const contents = deps.contents;
+        deps.reads++;
+        await new Promise<void>((r) => (finishFirstRead = r));
+        return contents;
+    };
+    return () => finishFirstRead();
 }
 
 /** Start an initial load that lasts until the returned function is called. */
@@ -278,17 +296,7 @@ describe("Config Lifecycle", () => {
         it("should reload again but reindex once when an event arrives mid-reload", async () => {
             const { watcher, fire } = buildWatcher();
             const deps = buildDeps('{"build":{"outputPath":"first"}}');
-            let finishFirstRead: () => void = () => {};
-            const fastRead = deps.readConfigFile;
-            deps.readConfigFile = async () => {
-                if (deps.reads === 0) {
-                    const contents = deps.contents;
-                    deps.reads++;
-                    await new Promise<void>((r) => (finishFirstRead = r));
-                    return contents;
-                }
-                return fastRead();
-            };
+            const finishFirstRead = holdFirstRead(deps);
             uut.watchConfigFile(watcher, deps);
 
             fire("change");
@@ -318,6 +326,75 @@ describe("Config Lifecycle", () => {
 
             expect(readsWhileLoading).to.equal(0);
             expect(deps.reads).to.equal(1);
+        });
+
+        it("should not say the author asked for a reindex when the file changes", async () => {
+            const { watcher, fire } = buildWatcher();
+            const deps = buildDeps("{}");
+            const reloader = uut.watchConfigFile(watcher, deps);
+            await reloader.reindexForAuthor();
+
+            fire("change");
+            await clock.tickAsync(uut.ConfigReloadDelayMs);
+
+            expect(deps.reindexes).to.equal(2);
+            expect(deps.reindexesByAuthor).to.equal(1);
+        });
+
+        for (const [description, contents, outputPath, errors] of [
+            ["new settings", '{"build":{"outputPath":"new"}}', "new", 0],
+            ["the defaults if there's no file", undefined, "build", 0],
+            ["the last good settings if the file's invalid", "{", "old", 1],
+        ] as const) {
+            it(`should reindex for the author at once with ${description}`, async () => {
+                updateConfigFromJson('{"build":{"outputPath":"old"}}');
+                const deps = buildDeps(contents);
+                const reloader = uut.watchConfigFile(
+                    buildWatcher().watcher,
+                    deps,
+                );
+
+                await reloader.reindexForAuthor();
+
+                expect(currentConfig.build.outputPath).to.equal(outputPath);
+                expect(deps.errors).to.have.length(errors);
+                expect(deps.reindexesByAuthor).to.equal(1);
+            });
+        }
+
+        it("should reread the file and reindex once for the author if they ask mid-reload", async () => {
+            const { watcher, fire } = buildWatcher();
+            const deps = buildDeps('{"build":{"outputPath":"first"}}');
+            const finishFirstRead = holdFirstRead(deps);
+            const reloader = uut.watchConfigFile(watcher, deps);
+
+            fire("change");
+            await clock.tickAsync(uut.ConfigReloadDelayMs);
+            deps.contents = '{"build":{"outputPath":"second"}}';
+            void reloader.reindexForAuthor();
+            await clock.tickAsync(0);
+            const readsMidReload = deps.reads;
+            finishFirstRead();
+            await clock.tickAsync(uut.ConfigReloadDelayMs * 10);
+
+            expect(readsMidReload).to.equal(1);
+            expect(deps.reads).to.equal(2);
+            expect(deps.reindexes).to.equal(1);
+            expect(deps.reindexesByAuthor).to.equal(1);
+            expect(currentConfig.build.outputPath).to.equal("second");
+        });
+
+        it("should reindex only once if the author asks right after the file changes", async () => {
+            const { watcher, fire } = buildWatcher();
+            const deps = buildDeps("{");
+            const reloader = uut.watchConfigFile(watcher, deps);
+
+            fire("change");
+            await reloader.reindexForAuthor();
+            await clock.tickAsync(uut.ConfigReloadDelayMs * 10);
+
+            expect(deps.errors).to.have.length(1);
+            expect(deps.reindexes).to.equal(1);
         });
 
         it("should stop reacting to events once disposed", async () => {

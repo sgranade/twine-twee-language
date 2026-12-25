@@ -40,7 +40,7 @@ export class FirstIndexGate {
             );
         }
         return refuseRename(
-            "The project couldn't be indexed so nothing can be renamed. Reload the window to try again.",
+            "The project couldn't be indexed so nothing can be renamed. Run the Reindex Project command to try again.",
         );
     }
 

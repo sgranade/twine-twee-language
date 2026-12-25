@@ -190,6 +190,32 @@ const project: Tests = {
         const tasks = await vscode.tasks.fetchTasks({ type: "twine" });
         assert.equal(tasks.length, 4);
     },
+
+    "Reindex Project picks up a file that was added without an event":
+        async () => {
+            const story = projectFile("story/story.twee");
+            await vscode.window.showTextDocument(story);
+            const duplicateReported = async () =>
+                vscode.languages
+                    .getDiagnostics(story)
+                    .some((d) => d.code === "multiple-passage-definitions");
+            const added = projectFile("story/unwatched/added.twee");
+            await vscode.workspace.fs.writeFile(
+                added,
+                Buffer.from(":: Start\nHello again.\n"),
+            );
+            // Longer than it takes to handle a file event
+            await new Promise((r) => setTimeout(r, 2000));
+            assert.equal(await duplicateReported(), false);
+
+            assert.deepEqual(
+                await runCommand(CustomCommands.ReindexProject),
+                [],
+            );
+            await waitUntil("the added file is indexed", duplicateReported);
+
+            assert.deepEqual(errors, []);
+        },
 };
 
 const noFolder: Tests = {

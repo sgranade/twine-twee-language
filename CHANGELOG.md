@@ -19,6 +19,7 @@ Four big changes:
 ### Added
 
 - `tt3.config.json` to set story build configuration.
+- A `Reindex Project` command that rereads `tt3.config.json` and indexes the project again, in case the extension missed a file change and you want to make sure the project's indexed properly.
 - JavaScript files are now parsed and story variables within them indexed so you can find and rename them.
 - JavaScript diagnostics (warnings and errors) in Twee files are now reported.
 - Diagnostics can now be disabled in a passage by adding `tt3-disable` followed by comma-separated list of diagnostics to the passage's tags: `[tt3-disable <diagnostic-code-1>,<diagnostic-code-2>]`.

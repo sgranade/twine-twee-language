@@ -11,7 +11,7 @@ import * as uut from "../first-index-gate";
 
 const stillIndexing = "Still indexing the project. Try again in a moment.";
 const failed =
-    "The project couldn't be indexed so nothing can be renamed. Reload the window to try again.";
+    "The project couldn't be indexed so nothing can be renamed. Run the Reindex Project command to try again.";
 
 const files: ProjectFiles = {
     tweeFiles: ["file:///a.tw"],
@@ -63,6 +63,7 @@ function harness() {
         refreshDiagnostics: async () => {},
         indexingStarted: () => {},
         indexingComplete: () => h.gate.indexingComplete(),
+        authorReindexFailed: () => {},
         logError: () => {},
     });
     h.gate = new uut.FirstIndexGate({

@@ -250,6 +250,7 @@ function harness(
         indexingComplete: (current, replaced) => {
             if (current && replaced) void tracker.handleWorkspaceIndexed();
         },
+        authorReindexFailed: noop,
         logError: noop,
     });
     tracker = new uut.WorkspaceFileTracker({

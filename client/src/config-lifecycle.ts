@@ -111,8 +111,22 @@ export interface ConfigFileWatcher {
 }
 
 export interface ConfigReloaderDeps extends ConfigFileDeps {
-    /** Ask the server to reindex. */
-    requestReindex: () => void;
+    /**
+     * Ask the server to reindex.
+     *
+     * @param byAuthor Whether the author asked for this, and so should be told if it fails.
+     */
+    requestReindex: (byAuthor: boolean) => void;
+}
+
+/**
+ * Reloads the config and reindexes the project.
+ */
+export interface ConfigReloader {
+    /** Reload the config now, then reindex, because the author asked to. */
+    reindexForAuthor(): Promise<void>;
+    /** Stop watching the config file. */
+    dispose(): void;
 }
 
 /**
@@ -120,18 +134,22 @@ export interface ConfigReloaderDeps extends ConfigFileDeps {
  *
  * @param watcher Config file Watcher.
  * @param deps Dependencies.
- * @returns Disposable that stops watching.
+ * @returns Reloader that watches until it's disposed.
  */
 export function watchConfigFile(
     watcher: ConfigFileWatcher,
     deps: ConfigReloaderDeps,
-): { dispose(): void } {
+): ConfigReloader {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let reloading = false; // Are we reloading?
     let reloadAgain = false; // Do we need to reload again?
+    let byAuthor = false; // Did the author ask for the next reindex?
     let disposed = false;
 
     async function reload() {
+        // We're about to read the file, so don't also do it for an earlier event
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
         if (reloading) {
             reloadAgain = true;
             return;
@@ -142,7 +160,10 @@ export function watchConfigFile(
                 reloadAgain = false;
                 await refreshConfig(deps);
             } while (reloadAgain && !disposed);
-            if (!disposed) deps.requestReindex();
+            if (!disposed) {
+                deps.requestReindex(byAuthor);
+                byAuthor = false;
+            }
         } finally {
             reloading = false;
         }
@@ -150,10 +171,7 @@ export function watchConfigFile(
 
     function trigger() {
         if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => {
-            timer = undefined;
-            void reload();
-        }, ConfigReloadDelayMs);
+        timer = setTimeout(() => void reload(), ConfigReloadDelayMs);
     }
 
     const subscriptions = [
@@ -163,6 +181,10 @@ export function watchConfigFile(
     ];
 
     return {
+        reindexForAuthor() {
+            byAuthor = true;
+            return reload();
+        },
         dispose() {
             disposed = true;
             if (timer !== undefined) clearTimeout(timer);

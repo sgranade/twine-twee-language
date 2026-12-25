@@ -47,6 +47,7 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         indexingStarted: () => void calls.push("started"),
         indexingComplete: (current) =>
             void calls.push(current ? "complete" : "complete:stale sets"),
+        authorReindexFailed: () => void calls.push("tell author"),
         logError: (m) => void calls.push(`error:${m}`),
         ...overrides,
     };
@@ -57,8 +58,25 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
     };
 }
 
+/** Make an `indexStoryData` that finds a story format in every document. */
+function useFormat(format: string): uut.IndexingQueueDeps["indexStoryData"] {
+    return (doc, target) =>
+        target.setStoryData(
+            { ifid: "x", storyFormat: { format, formatVersion: "2.0.0" } },
+            doc.uri,
+        );
+}
+
 describe("Indexing Queue", () => {
     let clock: sinon.SinonFakeTimers;
+
+    /** Run the queue until there's nothing left to do. */
+    async function runAll(queue: uut.IndexingQueue) {
+        for (let i = 0; i < 4; i++) {
+            await queue.run();
+            clock.tick(100);
+        }
+    }
 
     beforeEach(() => {
         clock = sinon.useFakeTimers({ now: 1000 });
@@ -391,21 +409,11 @@ describe("Indexing Queue", () => {
     ] as const) {
         it(`should load macro configs ${loads} times in a workspace index when the format is still ${format}`, async () => {
             const { queue, calls } = build({
-                indexStoryData: (doc, target) =>
-                    target.setStoryData(
-                        {
-                            ifid: "x",
-                            storyFormat: { format, formatVersion: "2.0.0" },
-                        },
-                        doc.uri,
-                    ),
+                indexStoryData: useFormat(format),
             });
 
             queue.indexWorkspace();
-            for (let i = 0; i < 3; i++) {
-                await queue.run();
-                clock.tick(100);
-            }
+            await runAll(queue);
 
             expect(calls.filter((c) => c === "macros")).to.have.length(loads);
             if (loads > 0) {
@@ -416,6 +424,117 @@ describe("Indexing Queue", () => {
             expect(calls).not.to.include("reindexTwee");
         });
     }
+
+    describe("Reindexes the Author Asked For", () => {
+        const fail = async () => {
+            throw new Error("boom");
+        };
+
+        for (const [description, failures, overrides] of [
+            ["it works", 0, {}],
+            ["the search for files fails", 1, { findProjectFiles: fail }],
+            ["reading files fails", 1, { readDocument: fail }],
+            ["validating files fails", 1, { validateDocument: fail }],
+            [
+                "the search for T3LT configs fails",
+                1,
+                {
+                    indexStoryData: useFormat("SugarCube"),
+                    loadAllMacroConfigs: async () => false,
+                },
+            ],
+            [
+                "T3LT configs aren't searched for",
+                0,
+                {
+                    indexStoryData: useFormat("Chapbook"),
+                    loadAllMacroConfigs: async () => false,
+                },
+            ],
+        ] as [string, number, Partial<uut.IndexingQueueDeps>][]) {
+            it(`should ${failures ? "tell the author once" : "not tell the author"}, and never do for other reindexes, if ${description}`, async () => {
+                const asked = build(overrides);
+                const automatic = build(overrides);
+
+                asked.queue.indexWorkspace({ byAuthor: true });
+                await runAll(asked.queue);
+                automatic.queue.indexWorkspace();
+                await runAll(automatic.queue);
+                const told = [asked, automatic].map(
+                    ({ calls }) =>
+                        calls.filter((c) => c === "tell author").length,
+                );
+
+                expect(told).to.eql([failures, 0]);
+            });
+        }
+
+        for (const [description, first, during, failing, result] of [
+            [
+                "only the later one's failure if asked during an automatic one",
+                false,
+                true,
+                [1, 2],
+                ["started", "started", "tell author"],
+            ],
+            [
+                "nothing if asked during an automatic one that fails and the later one works",
+                false,
+                true,
+                [1],
+                ["started", "started"],
+            ],
+            [
+                "nothing if asked again during one that fails and the later one works",
+                true,
+                true,
+                [1],
+                ["started", "started"],
+            ],
+            [
+                "a failure even if an automatic one follows",
+                true,
+                false,
+                [1, 2],
+                ["started", "tell author", "started"],
+            ],
+        ] as [string, boolean, boolean, number[], string[]][]) {
+            it(`should tell the author ${description}`, async () => {
+                let searches = 0;
+                const { queue, calls } = build({
+                    findProjectFiles: async () => {
+                        searches++;
+                        if (searches === 1) {
+                            queue.indexWorkspace({ byAuthor: during });
+                        }
+                        if (failing.includes(searches)) return fail();
+                        return {
+                            tweeFiles: [],
+                            storyScriptFiles: [],
+                            includedScripts: [],
+                        };
+                    },
+                });
+
+                queue.indexWorkspace({ byAuthor: first });
+                await runAll(queue);
+
+                expect(
+                    calls.filter((c) => ["started", "tell author"].includes(c)),
+                ).to.eql(result);
+            });
+        }
+
+        it("should tell the author of a failure if an automatic reindex is requested before theirs starts", async () => {
+            const { queue, calls } = build({ findProjectFiles: fail });
+
+            queue.indexWorkspace({ byAuthor: true });
+            queue.indexWorkspace();
+            await runAll(queue);
+
+            expect(calls.filter((c) => c === "tell author")).to.have.length(1);
+        });
+    });
 
     it("should wait the minimum time between runs", async () => {
         const { queue, calls } = build();

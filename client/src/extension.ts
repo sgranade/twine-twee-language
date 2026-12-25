@@ -5,6 +5,7 @@ import {
     LanguageClient,
     LanguageClientOptions,
     ServerOptions,
+    State,
     TransportKind,
     URI,
 } from "vscode-languageclient/node";
@@ -17,6 +18,7 @@ import {
     ReadDocumentRequest,
     FindProjectFilesRequest,
     ReadFileRequest,
+    ReindexRequestInfo,
     SC2MacroInfo,
     StatFileRequest,
     StoryFormat,
@@ -31,13 +33,14 @@ import { DisableDiagnosticCodeActionProvider } from "./code-actions";
 import { ConfigFilename, currentConfig, updateConfig } from "./config";
 import { createConfigFileDeps } from "./config-file";
 import {
+    ConfigReloader,
     configReady,
     loadConfigFile,
     loadInitialConfig,
     refreshConfig,
     watchConfigFile,
 } from "./config-lifecycle";
-import { Configuration, CustomCommands } from "./constants";
+import { Configuration, CustomCommands, CustomWhenContext } from "./constants";
 import { addListener, signalContextEvent } from "./context";
 import { setEditorDecorationRanges, updateDecoration } from "./decorations";
 import { resolveFileSets } from "./file-sets";
@@ -57,12 +60,24 @@ import { TwineTaskProvider } from "./tasks";
 import { VSCodeWorkspaceProvider } from "./vscode-workspace-provider";
 
 let client: LanguageClient | undefined;
+let configReloader: ConfigReloader | undefined; // Undefined if no folder is open
 let currentStoryTitle: string | undefined;
 let lastBuiltStory: VSCodeURI | undefined;
 let currentStoryFormatLanguageID: string;
 let currentStoryFormatLanguageConfiguration: vscode.Disposable | undefined; // Any current language settings
 
 const workspaceProvider = new VSCodeWorkspaceProvider();
+
+/**
+ * If the server's running, ask it to reindex the project.
+ *
+ * @param byAuthor Whether the author asked for this and so should be told if it fails.
+ */
+function requestReindex(byAuthor: boolean) {
+    client?.sendNotification(CustomMessages.RequestReindex, {
+        byAuthor,
+    } satisfies ReindexRequestInfo);
+}
 
 /**
  * Register the extension's custom commands.
@@ -113,6 +128,11 @@ function registerCommands(context: vscode.ExtensionContext) {
                     );
                 }
             },
+        ),
+        vscode.commands.registerCommand(CustomCommands.ReindexProject, () =>
+            configReloader === undefined
+                ? requestReindex(true)
+                : configReloader.reindexForAuthor(),
         ),
         vscode.commands.registerCommand(
             CustomCommands.DisableDiagnosticGlobally,
@@ -381,12 +401,10 @@ function startProjectConfiguration(
     const configWatcher = vscode.workspace.createFileSystemWatcher(
         new vscode.RelativePattern(root, ConfigFilename),
     );
-    const configReloader = watchConfigFile(configWatcher, {
+    configReloader = watchConfigFile(configWatcher, {
         ...configFileDeps,
-        // Since the new configuration can change what files are part of the
-        // story, request a re-index on change if the server's running
-        requestReindex: () =>
-            client?.sendNotification(CustomMessages.RequestReindex),
+        // The new configuration can change what files are part of the story
+        requestReindex,
     });
     context.subscriptions.push(configWatcher, configReloader);
 }
@@ -503,6 +521,17 @@ export function startClient(context: vscode.ExtensionContext) {
         "Twine (Twee 3)",
         serverOptions,
         clientOptions,
+    );
+
+    // Commands that need the server are hidden while it isn't running
+    context.subscriptions.push(
+        client.onDidChangeState(({ newState }) => {
+            vscode.commands.executeCommand(
+                "setContext",
+                CustomWhenContext.ServerRunning,
+                newState === State.Running,
+            );
+        }),
     );
 
     // Handle notifications

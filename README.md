@@ -59,6 +59,8 @@ Open the folder with your game and the extension will index all files that end i
 
 The extension determines what story format to use based on the `format` property in your `StoryData` passage.
 
+It automatically updates its index as files change, but if it seems to have missed one (such as one made on a network drive), open the [command palette] and run `Reindex Project`. It rereads your [configuration file] and indexes all of the project's files again. The command is available once you've opened a Twee file.
+
 ## Building Your Game
 
 The extension can turn your game into a playable file. It bundles all files in the source directory (default: `src`), combines them with the appropriate story format in the story formats directory (default: `.storyformats`), and creates an `.html` file in the build directory (default: `build`). The extension bundles all files [supported by Tweego][Tweego files] except for `.tw2`, `.twee2`, `.htm`, and `.html`.

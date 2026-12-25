@@ -15,6 +15,14 @@ export enum CustomMessages {
 }
 
 /**
+ * Information sent as part of the RequestReindex message.
+ */
+export interface ReindexRequestInfo {
+    /** Whether the author asked for the reindex and so should be told if it fails. */
+    byAuthor: boolean;
+}
+
+/**
  * Story format information sent as part of the UpdatedStoryFormat message.
  */
 export interface StoryFormat {

@@ -37,6 +37,7 @@ import {
     isSugarCube,
     ReadDocumentRequest,
     ReadFileRequest,
+    ReindexRequestInfo,
     StatFileRequest,
     StoryFormat,
 } from "@tt3/shared";
@@ -191,6 +192,10 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
             void fileTracker.handleWorkspaceIndexed();
         }
     },
+    authorReindexFailed: () =>
+        void connection.window.showErrorMessage(
+            `Couldn't reindex the project. See the "Twine (Twee 3)" output for details.`,
+        ),
     logError: (message) => connection.console.error(message),
 });
 
@@ -448,9 +453,12 @@ connection.onHover(
     },
 );
 
-connection.onNotification(CustomMessages.RequestReindex, () => {
-    indexingQueue.indexWorkspace();
-});
+connection.onNotification(
+    CustomMessages.RequestReindex,
+    (info: ReindexRequestInfo) => {
+        indexingQueue.indexWorkspace(info);
+    },
+);
 
 connection.onNotification(CustomMessages.RequestDecorationRanges, (uri) => {
     sendDecorationRanges(uri);

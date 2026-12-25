@@ -71,6 +71,8 @@ export interface IndexingQueueDeps {
      * @param indexReplaced Whether it replaced the live index's contents. If not, they're as they were.
      */
     indexingComplete(fileSetsCurrent: boolean, indexReplaced: boolean): void;
+    /** A workspace index that the author asked for failed, at least in part. */
+    authorReindexFailed(): void;
     logError(message: string): void;
 }
 
@@ -101,6 +103,7 @@ export class IndexingQueue {
 
     private requestedFileIndexes: Set<string> = new Set(); // Files to index
     private workspaceIndexRequested = false; // Whether a full project indexing has been requested
+    private authorRequestedIndex = false; // Whether the author asked for the requested full project indexing
     private workspaceIndexRunning = false; // Whether a full project indexing is running
     private workspaceIndexFailed = false; // Whether the latest full project indexing left the live index as it was
     private sugarcubeMacroIndexRequested = false; // Whether we're to index custom SugarCube macro files
@@ -134,9 +137,13 @@ export class IndexingQueue {
 
     /**
      * Index the Twee 3 files in the workspace.
+     *
+     * @param byAuthor Whether the author asked for this, and so should be told if it fails.
      */
-    indexWorkspace(): void {
+    indexWorkspace({ byAuthor = false } = {}): void {
         this.workspaceIndexRequested = true;
+        // An automatic request doesn't cancel the author's
+        if (byAuthor) this.authorRequestedIndex = true;
     }
 
     /**
@@ -259,18 +266,22 @@ export class IndexingQueue {
         const { deps } = this;
         // Clear this now so a request made while we're indexing isn't lost
         this.workspaceIndexRequested = false;
+        const byAuthor = this.authorRequestedIndex;
+        this.authorRequestedIndex = false;
         await deps.indexingStarted();
 
         let resolved = false;
         let replaced = false;
+        let succeeded = false; // Whether every step worked, including ones after the index was replaced
         try {
             const projectFiles = await this.resolveFileSets();
             if (projectFiles !== undefined) {
                 resolved = true;
                 deps.fileSetsResolved(projectFiles); // Let folks know we're done
-                await this.replaceIndex(projectFiles);
+                const macrosLoaded = await this.replaceIndex(projectFiles);
                 replaced = true;
                 await this.validateAll(projectFiles);
+                succeeded = macrosLoaded;
             }
         } catch (err) {
             deps.logError(`Workspace indexing stopped early: ${stackOf(err)}`);
@@ -284,6 +295,10 @@ export class IndexingQueue {
             resolved && !this.workspaceIndexRequested,
             replaced,
         );
+        // If the author's asked again meanwhile, report only that one's result
+        if (byAuthor && !succeeded && !this.authorRequestedIndex) {
+            deps.authorReindexFailed();
+        }
     }
 
     /**
@@ -305,8 +320,11 @@ export class IndexingQueue {
      * then replace the live index's contents.
      *
      * If this throws, the live index is as it was.
+     *
+     * @returns False if the search for T3LT config files failed, in which case
+     * the index was replaced but the custom macros are as they were.
      */
-    private async replaceIndex(projectFiles: ProjectFiles): Promise<void> {
+    private async replaceIndex(projectFiles: ProjectFiles): Promise<boolean> {
         // These are covered by this index, but only if it works. Ones requested
         // from now on aren't, as we may have already read those files.
         const covered = this.requestedFileIndexes;
@@ -326,7 +344,8 @@ export class IndexingQueue {
             const loadMacros =
                 this.sugarcubeMacroIndexRequested ||
                 isSugarCube(build.storyFormat);
-            if (loadMacros) await this.indexT3LTMacroFiles();
+            const macrosLoaded =
+                !loadMacros || (await this.indexT3LTMacroFiles());
 
             await this.indexClosedFiles(build, projectFiles);
             // Don't await anything between those two, or files could change
@@ -335,6 +354,7 @@ export class IndexingQueue {
             // If a story format was announced and so requested the macros
             // again, we've already loaded them
             if (loadMacros) this.sugarcubeMacroIndexRequested = false;
+            return macrosLoaded;
         } catch (err) {
             this.requestedFileIndexes = new Set([
                 ...covered,
@@ -348,7 +368,7 @@ export class IndexingQueue {
 
     /**
      * Look for a story format, first in open documents and then in the
-     * resolved Twee files, stopping at the first one found.
+     * resolved Twee files, stopping at the first one.
      */
     private async findStoryFormat(
         build: WorkspaceBuild,

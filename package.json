@@ -156,6 +156,12 @@
                 "title": "Download Story Format",
                 "category": "Twine (Twee 3) Language",
                 "enablement": "isWorkspaceTrusted"
+            },
+            {
+                "command": "twineTweeLanguage.reindexProject",
+                "title": "Reindex Project",
+                "category": "Twine (Twee 3) Language",
+                "enablement": "isWorkspaceTrusted"
             }
         ],
         "menus": {
@@ -177,6 +183,10 @@
                 },
                 {
                     "command": "twineTweeLanguage.downloadStoryFormat"
+                },
+                {
+                    "command": "twineTweeLanguage.reindexProject",
+                    "when": "twineTweeLanguage.serverRunning"
                 }
             ]
         },

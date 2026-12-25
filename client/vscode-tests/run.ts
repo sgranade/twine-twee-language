@@ -43,6 +43,10 @@ async function writeProject(dir: string) {
                 outputPath: "out",
             },
         }),
+        // Lets the tests change files without the extension hearing of it
+        ".vscode/settings.json": JSON.stringify({
+            "files.watcherExclude": { "**/unwatched/**": true },
+        }),
         "extras/readme.txt": "Copied as is",
         "story/story.twee":
             ':: StoryTitle\nTest Story\n\n:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "Test", "format-version": "1.0.0", "start": "Start"}\n\n:: Start\nHello.\n',
