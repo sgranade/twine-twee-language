@@ -50,6 +50,7 @@ function build(
         queue: {
             indexFile: (uri) => void queued.push(uri),
             indexWorkspace: () => void calls.push("indexWorkspace"),
+            retryFailedWorkspaceIndex: () => {},
             getFormatBeingIndexed: () => undefined,
             scriptFileReread: () => {},
         },
@@ -366,6 +367,36 @@ function harness(
         logs,
         warnings,
     };
+}
+
+/**
+ * A search for the project's files that a test can make slow or fail.
+ *
+ * @param getUris Gets every file on disk.
+ */
+function fakeSearch(getUris: () => Iterable<string>, scripts: string[] = []) {
+    /** Files the project's configuration excludes. */
+    const ignored = new Set<string>();
+    const search = {
+        fails: false,
+        /** Lets one search work even if they're failing. */
+        worksOnce: false,
+        gate: undefined as Promise<void> | undefined,
+    };
+    const findProjectFiles = async (): Promise<ProjectFiles> => {
+        await search.gate;
+        const works = search.worksOnce || !search.fails;
+        search.worksOnce = false;
+        if (!works) throw new Error("boom");
+        return {
+            tweeFiles: [...getUris()].filter(
+                (uri) => uri.endsWith(".tw") && !ignored.has(uri),
+            ),
+            storyScriptFiles: scripts,
+            includedScripts: [],
+        };
+    };
+    return { ignored, search, findProjectFiles };
 }
 
 const storyText =
@@ -2038,12 +2069,10 @@ describe("Workspace File Tracker", () => {
 
         /** Start with an open story and a closed file that has a problem. */
         const startWithBroken = async (story = storyText) => {
-            /** Files the project's configuration excludes. */
-            const ignored = new Set([strayUri]);
-            const search = {
-                fails: false,
-                gate: undefined as Promise<void> | undefined,
-            };
+            const { ignored, search, findProjectFiles } = fakeSearch(() =>
+                h.files.keys(),
+            );
+            ignored.add(strayUri);
             const files = {
                 [storyUri]: story,
                 [otherUri]: nextText,
@@ -2051,17 +2080,7 @@ describe("Workspace File Tracker", () => {
             };
             const h = harness(files, {
                 open: { [storyUri]: story },
-                findProjectFiles: async () => {
-                    await search.gate;
-                    if (search.fails) throw new Error("boom");
-                    return {
-                        tweeFiles: [...h.files.keys()].filter(
-                            (uri) => uri.endsWith(".tw") && !ignored.has(uri),
-                        ),
-                        storyScriptFiles: [],
-                        includedScripts: [],
-                    };
-                },
+                findProjectFiles,
             });
             await h.start();
             expect(h.missingPassages(brokenUri)).to.eql(1);
@@ -2462,6 +2481,169 @@ describe("Workspace File Tracker", () => {
             await h.settle();
 
             expect(h.index.hasDocument(strayUri)).to.be.true;
+        });
+    });
+
+    describe("Searches What Work Again", () => {
+        const closedUri = "file:///closed.tw";
+        const strayUri = "file:///stray.txt";
+        const openUri = "file:///open.tw";
+        const openText = ":: Open\n[[Next]] <<print $gold>>\n";
+        const created = (uri: string) => ({ uri, kind: "created" as const });
+        const changed = (uri: string) => ({ uri, kind: "changed" as const });
+
+        /**
+         * Start with one open file and a search that may fail.
+         *
+         * StoryData is closed, since parsing it in an open file makes the
+         * workspace get reindexed anyway.
+         */
+        const startProject = async (fails: boolean) => {
+            const { ignored, search, findProjectFiles } = fakeSearch(
+                () => h.files.keys(),
+                [scriptUri],
+            );
+            search.fails = fails;
+            const h = harness(
+                {
+                    [storyUri]: storyText,
+                    [openUri]: openText,
+                    [otherUri]: nextText,
+                    [closedUri]: ":: Closed\n",
+                    [scriptUri]: setsGold,
+                },
+                { findProjectFiles },
+            );
+            await h.openDoc(openUri, openText);
+            await h.start();
+            return { ...h, search, ignored };
+        };
+        type Harness = Awaited<ReturnType<typeof startProject>>;
+
+        const events: [string, (h: Harness) => Promise<void>][] = [
+            ["a Twee file is saved", (h) => h.change(changed(otherUri))],
+            ["a .js file is saved", (h) => h.change(changed(scriptUri))],
+            ["a file is created", (h) => h.change(created("file:///new.tw"))],
+            ["a folder is created", (h) => h.change(created("file:///new"))],
+            [
+                "a document is closed",
+                async (h) => {
+                    await h.openDoc(strayUri, ":: Stray\n");
+                    await h.closeDoc(strayUri);
+                    await h.settle();
+                },
+            ],
+        ];
+        for (const [event, act] of events) {
+            it(`should index the whole project if the first index's search failed, then ${event}`, async () => {
+                const h = await startProject(true);
+                const before = h.index.getPassageNames();
+
+                h.search.fails = false;
+                await act(h);
+
+                expect([...before]).to.eql(["Open"]);
+                expect(h.counts.workspaceIndexes).to.eql(1);
+                expect(h.index.getPassageNames()).to.include.members([
+                    "Open",
+                    "Start",
+                    "Next",
+                    "Closed",
+                ]);
+                expect(h.messages(openUri)).to.eql([]);
+            });
+        }
+
+        it("should index every file that joined the project if a later index's search failed, then a file is created", async () => {
+            const h = await startProject(false);
+            h.ignored.add(closedUri);
+            h.queue.indexWorkspace();
+            await h.drain();
+            const excluded = h.index.hasDocument(closedUri);
+
+            h.ignored.delete(closedUri);
+            h.search.fails = true;
+            h.queue.indexWorkspace();
+            await h.drain();
+            const afterFailure = h.index.hasDocument(closedUri);
+            h.search.fails = false;
+            await h.change(created("file:///new.txt"));
+
+            expect([excluded, afterFailure]).to.eql([false, false]);
+            expect(h.index.hasDocument(closedUri)).to.be.true;
+        });
+
+        it("should reindex after an index that stopped partway, once a file is created", async () => {
+            const h = await startProject(false);
+            h.files.set(closedUri, ":: Changed\n");
+            h.hooks.beforeRead = async () => {
+                h.hooks.beforeRead = async () => {};
+                throw new Error("boom");
+            };
+            h.queue.indexWorkspace();
+            await h.drain();
+            const afterFailure = h.index.getPassageNames();
+
+            await h.change(created("file:///new.txt"));
+
+            expect(afterFailure).to.include("Closed");
+            expect(h.index.getPassageNames()).to.include("Changed");
+        });
+
+        it("should not reindex if the event's search fails too", async () => {
+            const h = await startProject(true);
+
+            await h.change(changed(otherUri));
+            await h.change(created("file:///new.tw"));
+
+            expect(h.counts.resolves).to.eql(2);
+            expect(h.counts.workspaceIndexes).to.eql(0);
+        });
+
+        it("should reindex once per event that searches if the new index fails too", async () => {
+            const h = await startProject(true);
+
+            h.search.worksOnce = true; // For the event, but not the new index
+            await h.change(changed(otherUri));
+            await h.settle();
+            const afterFirst = h.counts.workspaceIndexes;
+            await h.change(changed(otherUri)); // This doesn't search
+            const afterSave = h.counts.workspaceIndexes;
+            h.search.worksOnce = true;
+            await h.change(created("file:///new.tw"));
+
+            expect([afterFirst, afterSave]).to.eql([1, 1]);
+            expect(h.counts.workspaceIndexes).to.eql(2);
+        });
+
+        it("should not reindex again if the event's search ends while an index is running", async () => {
+            const h = await startProject(true);
+            h.search.fails = false;
+            let whileRunning = false;
+            h.hooks.beforeRead = async () => {
+                h.hooks.beforeRead = async () => {};
+                await h.tracker.handleWatchedFileChanges([
+                    created("file:///new.txt"),
+                ]);
+                await fakeClock.tickAsync(uut.fileEventDebounceMs);
+                whileRunning = h.queue.isWorkspaceIndexPending();
+            };
+
+            h.queue.indexWorkspace();
+            await h.drain();
+
+            expect(whileRunning).to.be.true;
+            expect(h.counts.resolves).to.eql(2);
+            expect(h.counts.workspaceIndexes).to.eql(1);
+        });
+
+        it("should not reindex for a search after an index that worked", async () => {
+            const h = await startProject(false);
+
+            await h.change(created("file:///new.tw"));
+
+            expect(h.counts.resolves).to.eql(1);
+            expect(h.counts.workspaceIndexes).to.eql(0);
         });
     });
 

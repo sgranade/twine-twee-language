@@ -36,6 +36,7 @@ export interface WorkspaceFileTrackerDeps {
         | "getFormatBeingIndexed"
         | "indexFile"
         | "indexWorkspace"
+        | "retryFailedWorkspaceIndex"
         | "scriptFileReread"
     >;
     /** Ask the client for the project's resolved file sets. */
@@ -698,13 +699,17 @@ export class WorkspaceFileTracker {
     }
 
     /**
-     * Ask the client for the file sets.
+     * Ask the client for the file sets after a file event.
      *
-     * @returns True if the reequest worked, false otherwise.
+     * If that works but the latest workspace index failed, request another, as
+     * the event's own files may not be the only ones that need indexing.
+     *
+     * @returns True if the request worked, false otherwise.
      */
     private async fetchFileSets(): Promise<boolean> {
         try {
             this.setFileSets(await this.findScannableProjectFiles());
+            this.deps.queue.retryFailedWorkspaceIndex();
             return true;
         } catch (err) {
             // A re-index would cause the same failing request, so skip it
