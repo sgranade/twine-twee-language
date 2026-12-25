@@ -398,6 +398,11 @@ describe("Validator", () => {
                 "<<print _b.c>>",
             ],
             [
+                "a conditional with an opaque branch",
+                "<<set $c to 1, $x to $c ? {gold: 1} : fn()>>",
+                "<<print $x.gold + $x.typo>>",
+            ],
+            [
                 "a mix of known and opaque values",
                 "<<set $player to {hp: 10}>><<set $player to clone(fn())>>",
                 "<<print $player.hpp>>",

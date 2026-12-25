@@ -2,14 +2,13 @@ import * as acorn from "acorn";
 import * as acornWalk from "acorn-walk";
 
 import {
+    describeAssignedValue,
     ecmaScriptGlobals,
     memberChainProperties,
-    objectLiteralProperties,
     roleOccurrences,
     ScriptPropertyOccurrence,
     ScriptSymbolExtractor,
     ScriptVariableOccurrence,
-    storyVarSetArgumentShape,
 } from "../../js-parser";
 import { shapeFlags } from "../../project-index";
 import { browserGlobals } from "../host-globals";
@@ -134,8 +133,8 @@ export function createChapbookScriptExtractor({
 
         acornWalk.fullAncestor(ast, (rawNode, _, ancestors) => {
             const node = rawNode as acorn.AnyNode;
-            // A literal source's keys are written to a target w/a story path.
-            // A bare name has none since it's only a conditional reference.
+            // The keys of a source that is, or could be, a literal are written
+            // to a target w/a story path.
             const assign =
                 node.type === "CallExpression"
                     ? objectAssignCall(node)
@@ -144,12 +143,11 @@ export function createChapbookScriptExtractor({
             if (assignPath) {
                 for (const source of assign.sources) {
                     properties.push(
-                        ...objectLiteralProperties(
+                        ...describeAssignedValue(
                             source,
                             assignPath,
                             statePathOf,
-                            { assigned: true },
-                        ),
+                        ).properties,
                     );
                 }
             }
@@ -172,13 +170,18 @@ export function createChapbookScriptExtractor({
                 );
             }
             const assigned = method !== "get";
-            const value = (node as acorn.CallExpression).arguments[1];
-            const shape = assigned
-                ? storyVarSetArgumentShape(value, key.name, statePathOf)
-                : {};
+            const value = describeAssignedValue(
+                assigned
+                    ? (node as acorn.CallExpression).arguments[1]
+                    : undefined,
+                key.name,
+                statePathOf,
+            );
             let at = key.start;
             segments.forEach((segment, i) => {
-                const flag = shapeFlags(i === segments.length - 1 ? shape : {});
+                const flag = shapeFlags(
+                    i === segments.length - 1 ? value.shape : {},
+                );
                 if (i === 0) {
                     variables.push({ text: segment, at, assigned, ...flag });
                 } else {
@@ -193,13 +196,7 @@ export function createChapbookScriptExtractor({
                 }
                 at += segment.length + 1;
             });
-            if (assigned) {
-                properties.push(
-                    ...objectLiteralProperties(value, key.name, statePathOf, {
-                        assigned: true,
-                    }),
-                );
-            }
+            properties.push(...value.properties);
         });
 
         // Keyed by position so a read-and-write like `a += 1` yields one occurrence

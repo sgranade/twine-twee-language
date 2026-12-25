@@ -1601,6 +1601,40 @@ describe("JS Parser", () => {
                 properties: ["obj.x=", "obj.x.a="],
             },
             {
+                description: "obj = c ? {a: 1} : {b: d || {e: 1}}",
+                input: "obj = c ? {a: 1} : {b: d || {e: 1}}",
+                isProgram: true,
+                variables: ["obj", "c", "d"],
+                properties: ["obj.a", "obj.b", "obj.b.e"],
+            },
+            {
+                description:
+                    "obj = c ? {a: 1} : {b: d || {e: 1}}, isAssignmentContext",
+                input: "obj = c ? {a: 1} : {b: d || {e: 1}}",
+                isProgram: true,
+                isAssignmentContext: true,
+                variables: ["obj=", "c", "d"],
+                properties: ["obj.a=", "obj.b=", "obj.b.e="],
+            },
+            {
+                description:
+                    "obj = x = {a: 1}, isAssignmentContext // a key belongs to one path",
+                input: "obj = x = {a: 1}",
+                isProgram: true,
+                isAssignmentContext: true,
+                variables: ["obj=", "x="],
+                properties: ["x.a="],
+            },
+            {
+                description:
+                    "obj += {a: 1}, isAssignmentContext // obj doesn't take on the literal",
+                input: "obj += {a: 1}",
+                isProgram: true,
+                isAssignmentContext: true,
+                variables: ["obj="],
+                properties: [],
+            },
+            {
                 description: "var obj = {a: 1}",
                 input: "var obj = {a: 1}",
                 isProgram: true,

@@ -638,7 +638,7 @@ describe(".js File Story Variable References", () => {
         });
     });
 
-    describe("literal Object.assign writes in SugarCube", () => {
+    describe("object literal writes in SugarCube", () => {
         async function neverSetTexts(
             js: string,
             passageText: string,
@@ -761,6 +761,96 @@ describe(".js File Story Variable References", () => {
                 "<<set $inv to {}>><<run State.getVar('$inv').sword = 1>><<print $inv.sword + $inv.typo>>",
                 "typo",
             ],
+            [
+                "a literal after ||",
+                "",
+                "<<set $inv to $inv || {gold: 1}>><<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a literal after ??",
+                "",
+                "<<set $inv to $inv ?? {gold: 1}>><<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a literal after ??=",
+                "",
+                "<<set $inv ??= {gold: 1}>><<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a literal in either branch of a conditional",
+                "",
+                "<<set $c to 1, $inv to $c ? {gold: 1} : {hp: 2}>><<print $inv.gold + $inv.hp + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a nested key's conditional literal",
+                "",
+                "<<set $c to 1, $inv to {a: $c ? {gold: 1} : {}}>><<print $inv.a.gold + $inv.a.typo>>",
+                "typo",
+            ],
+            [
+                "a conditional literal in a .js",
+                "State.variables.inv = c ? {gold: 1} : {};\n",
+                "<<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a conditional literal passed to State.setVar",
+                "State.setVar('$inv', c ? {gold: 1} : {});\n",
+                "<<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a conditional literal assigned to a member through State.getVar",
+                "State.variables.inv = {};\nState.getVar('$inv').bag = c ? {gold: 1} : {};\n",
+                "<<print $inv.bag.gold + $inv.bag.typo>>",
+                "typo",
+            ],
+            [
+                "a conditional Object.assign source in <<run>>",
+                "",
+                "<<set $c to 1, $inv to {}>><<run Object.assign($inv, $c ? {gold: 1} : {})>><<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a conditional Object.assign source in a .js",
+                "State.variables.inv = {};\nObject.assign(State.variables.inv, c ? {gold: 1} : {});\n",
+                "<<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "an Object.assign source after && to State.variables",
+                "State.variables.inv = {};\nObject.assign(State.variables, c && {inv: c ? {gold: 1} : {}});\n",
+                "<<print $inv.gold + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a literal after || assigned to setup",
+                "setup.inv = setup.inv || {gold: 1};\n",
+                "<<print setup.inv.gold + setup.inv.typo>>",
+                "typo",
+            ],
+            [
+                "a literal after || assigned to setup in <<run>>",
+                "",
+                "<<run setup.inv = setup.inv || {gold: 1}>><<print setup.inv.gold + setup.inv.typo>>",
+                "typo",
+            ],
+            [
+                "a conditional literal assigned to a setting",
+                "settings.inv = c ? {gold: 1} : {};\n",
+                "<<print settings.inv.gold + settings.inv.typo>>",
+                "typo",
+            ],
+            [
+                "a conditional literal passed to Setting.setValue",
+                "Setting.setValue('inv', c ? {gold: 1} : {});\n",
+                "<<print settings.inv.gold + settings.inv.typo>>",
+                "typo",
+            ],
         ]) {
             it(`should count only what's set by ${desc}`, async () => {
                 expect(await neverSetTexts(js, passageText)).to.eql([expected]);
@@ -841,12 +931,24 @@ describe(".js File Story Variable References", () => {
                 "State.getVar('$inv').sword = 1; f(State.getVar('$inv')['sword']);",
                 "State.getVar('$inv').blade = 1; f(State.getVar('$inv')['blade']);",
             ],
+            [
+                "sword",
+                "blade",
+                "State.variables.inv = f() ? { sword } : { 'sword': 2 } ?? { sword: 3 };",
+                "State.variables.inv = f() ? { blade: sword } : { 'blade': 2 } ?? { blade: 3 };",
+            ],
             // Variables
             [
                 "$gold",
                 "$coins",
                 "Object.assign(State.variables, { gold: 1 }, { 'gold': 2 });",
                 "Object.assign(State.variables, { coins: 1 }, { 'coins': 2 });",
+            ],
+            [
+                "$gold",
+                "$coins",
+                "Object.assign(State.variables, f() ? { gold } : { 'gold': 2 });",
+                "Object.assign(State.variables, f() ? { coins: gold } : { 'coins': 2 });",
             ],
             [
                 "$gold",
@@ -933,7 +1035,7 @@ describe(".js File Story Variable References", () => {
             );
         });
 
-        describe("liter Object.assign writes in Chapbook", () => {
+        describe("object literal writes in Chapbook", () => {
             const chapbook = { format: "Chapbook", formatVersion: "2.3.0" };
 
             it("should count a .js literal's keys assigned to engine.state.get", async () => {
@@ -956,14 +1058,58 @@ describe(".js File Story Variable References", () => {
                 ).to.eql(["sword"]);
             });
 
-            it("should count a vars-section literal's keys assigned to a bare name", async () => {
+            for (const [desc, js, passageText] of [
+                [
+                    "a vars-section Object.assign to a bare name",
+                    "",
+                    "inv: {}\nx: Object.assign(inv, { sword: 1 })\n--\n{inv.sword} {inv.typo}",
+                ],
+                [
+                    "a vars-section literal after ||",
+                    "",
+                    "inv: inv || {sword: 1}\n--\n{inv.sword} {inv.typo}",
+                ],
+                [
+                    "a vars-section conditional literal",
+                    "",
+                    "c: true\ninv: c ? {sword: 1} : {}\n--\n{inv.sword} {inv.typo}",
+                ],
+                [
+                    "a conditional literal passed to engine.state.set",
+                    "engine.state.set('inv', c ? {sword: 1} : {});\n",
+                    "{inv.sword} {inv.typo}",
+                ],
+                [
+                    "a conditional Object.assign source in a .js",
+                    "engine.state.set('inv', {});\nObject.assign(engine.state.get('inv'), c ? {sword: 1} : {});\n",
+                    "{inv.sword} {inv.typo}",
+                ],
+            ]) {
+                it(`should count only what's set by ${desc}`, async () => {
+                    expect(
+                        await neverSetTexts(js, passageText, chapbook),
+                    ).to.eql(["typo"]);
+                });
+            }
+
+            it("should find and rename a key in every branch of a vars-section value", () => {
+                const passageText =
+                    "c: true\ninv: c ? {sword: 1} : {'sword': 2}\n--\n{inv.sword}";
+                const { index, tw } = build("", passageText, chapbook);
+                const at = tw.positionAt(tw.getText().indexOf("sword"));
+
+                const refs = getReferencesToSymbolAt(tw.uri, at, index, true);
+                const edit = generateRenames(
+                    tw.uri,
+                    at,
+                    "blade",
+                    index,
+                ) as WorkspaceEdit;
+
+                expect(refs).to.have.length(3);
                 expect(
-                    await neverSetTexts(
-                        "",
-                        "inv: {}\nx: Object.assign(inv, { sword: 1 })\n--\n{inv.sword} {inv.typo}",
-                        chapbook,
-                    ),
-                ).to.eql(["typo"]);
+                    TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
+                ).to.equal(tw.getText().replaceAll("sword", "blade"));
             });
         });
     });

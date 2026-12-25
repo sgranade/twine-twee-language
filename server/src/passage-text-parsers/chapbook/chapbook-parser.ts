@@ -9,12 +9,11 @@ import type { AcornSyntaxError } from "../../acorn-errors";
 import { createDiagnosticFor } from "../../diagnostics";
 import { EmbeddedDocument } from "../../embedded-languages";
 import {
+    describeValueText,
     markTokensAsAssigned,
     parseJSStrict,
     TokenizedJS,
     tokenizeJavaScript,
-    valueTextProperties,
-    valueTextShape,
 } from "../../js-parser";
 import {
     createSymbolFor,
@@ -2352,23 +2351,18 @@ function parseVarsSection(
             state.textDocument,
             chapbookState,
         );
-        setPathShape(
-            nameTokens,
-            name,
-            valueTextShape(value, name, chapbookState.hostGlobals),
-        );
         // An object literal's keys are set, too (`player: {hp: 3}` sets `player.hp`)
         // Skip an empty name, which isn't a valid variable
         if (name !== "") {
-            nameTokens.properties.push(
-                ...valueTextProperties(
-                    value,
-                    name,
-                    sectionIndex + valueIndex,
-                    state.textDocument,
-                    chapbookState.hostGlobals,
-                ),
+            const { shape, properties } = describeValueText(
+                value,
+                name,
+                sectionIndex + valueIndex,
+                state.textDocument,
+                chapbookState.hostGlobals,
             );
+            setPathShape(nameTokens, name, shape);
+            nameTokens.properties.push(...properties);
         }
         createVariableAndPropertyReferences(nameTokens, state, true);
         // Capture tokens for variables and properties

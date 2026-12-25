@@ -5,17 +5,17 @@ import * as eslintScope from "eslint-scope";
 import { DiagnosticCodes } from "@tt3/shared";
 import {
     analyzeScopes,
-    assignmentShape,
+    AssignedValueDescription,
+    describeAssignedValue,
+    describeAssignment,
     extractSymbols,
-    assignedValue,
     isDeleteOperand,
     isWriteTarget,
     memberChainProperties,
-    objectLiteralProperties,
     parentOf,
     parseJS,
+    possibleValues,
     roleOccurrences,
-    shapeOfAssignedValue,
     ScriptDiagnosticOccurrence,
     ScriptOccurrenceRole,
     ScriptPropertyOccurrence,
@@ -23,7 +23,6 @@ import {
     ScriptVariableOccurrence,
     StaticPathOf,
     storyPathOf,
-    storyVarSetArgumentShape,
     TextReplacement,
 } from "../../js-parser";
 import { shapeFlags, shorthandFlag, ValueShape } from "../../project-index";
@@ -1246,39 +1245,33 @@ function extractStoryDataObjectAndAssignedProperties(
                     const path = `settings.${key.name}`;
                     // A defined setting's shape is known; a set one takes
                     // its value argument's shape
-                    const value = node.arguments[1];
-                    const isSet = use === "set";
-                    properties.push({
-                        text: key.name,
-                        at: key.start,
-                        scope: "settings",
-                        assigned: use !== "read",
-                        isCallee: false,
-                        ...shapeFlags(
-                            isSet
-                                ? storyVarSetArgumentShape(value, path, pathOf)
-                                : {},
-                        ),
-                    });
-                    if (isSet) {
-                        properties.push(
-                            ...objectLiteralProperties(value, path, pathOf, {
-                                assigned: true,
-                            }),
-                        );
-                    }
+                    const value = describeAssignedValue(
+                        use === "set" ? node.arguments[1] : undefined,
+                        path,
+                        pathOf,
+                    );
+                    properties.push(
+                        {
+                            text: key.name,
+                            at: key.start,
+                            scope: "settings",
+                            assigned: use !== "read",
+                            isCallee: false,
+                            ...shapeFlags(value.shape),
+                        },
+                        ...value.properties,
+                    );
                     break;
                 }
-                // A literal source's keys are written to any target with a
-                // story, setup or settings path
+                // The keys of a source that is, or could be, a literal are
+                // written to any target with a story, setup or settings path
                 const assign = objectAssignCall(node);
                 const path = assign && pathOf(assign.target);
                 if (!assign || !path) break;
                 for (const source of assign.sources) {
                     properties.push(
-                        ...objectLiteralProperties(source, path, pathOf, {
-                            assigned: true,
-                        }),
+                        ...describeAssignedValue(source, path, pathOf)
+                            .properties,
                     );
                 }
                 break;
@@ -1431,20 +1424,20 @@ function extractStateRootSymbols(
         });
     };
 
-    // Add a write of a variable and of the properties that are set by an
-    //  object literal assigned to it
+    // Add a write of a variable and of the properties that the value assigned
+    // to it sets
     const addWrittenVariable = (
         sigil: Sigil,
         name: StaticName,
-        value: acorn.AnyNode | undefined,
-        options: Omit<Parameters<typeof addVariable>[2], "assigned">,
+        value: AssignedValueDescription,
+        options: Omit<Parameters<typeof addVariable>[2], "assigned" | "shape">,
     ) => {
-        addVariable(sigil, name, { ...options, assigned: true });
-        properties.push(
-            ...objectLiteralProperties(value, sigil + name.name, pathOf, {
-                assigned: true,
-            }),
-        );
+        addVariable(sigil, name, {
+            ...options,
+            shape: value.shape,
+            assigned: true,
+        });
+        properties.push(...value.properties);
     };
 
     acornWalk.fullAncestor(ast, (rawNode, _, ancestors) => {
@@ -1464,11 +1457,15 @@ function extractStateRootSymbols(
                     addWrittenVariable(
                         sigil,
                         name,
-                        assignedValue(node, ancestors),
+                        describeAssignment(
+                            node,
+                            ancestors,
+                            sigil + name.name,
+                            pathOf,
+                        ),
                         {
                             removed: isDeleteOperand(node, ancestors),
                             temporaryForm,
-                            shape: assignmentShape(node, ancestors, pathOf),
                         },
                     );
                 } else {
@@ -1506,12 +1503,13 @@ function extractStateRootSymbols(
             }
 
             case "CallExpression": {
-                // A literal source's keys are variables if they're written to
-                // a state root. A target w/a path is handled elsewhere.
+                // The keys of a source that is, or could be, a literal are
+                // variables, not properties, if they're written to a state
+                // root. A target w/a path is handled elsewhere.
                 const assign = objectAssignCall(node);
                 const targetSigil = assign && rootSigil(assign.target);
                 if (assign && targetSigil) {
-                    for (const source of assign.sources)
+                    for (const source of assign.sources.flatMap(possibleValues))
                         captureLiteralKeys(source, targetSigil);
                     break;
                 }
@@ -1534,15 +1532,16 @@ function extractStateRootSymbols(
                           }
                         : undefined;
                 if (call.method === "setVar") {
-                    const value = node.arguments[1];
-                    addWrittenVariable(sigil, name, value, {
-                        temporaryForm,
-                        shape: storyVarSetArgumentShape(
-                            value,
+                    addWrittenVariable(
+                        sigil,
+                        name,
+                        describeAssignedValue(
+                            node.arguments[1],
                             literal.name,
                             pathOf,
                         ),
-                    });
+                        { temporaryForm },
+                    );
                 } else {
                     addVariable(sigil, name, {
                         assigned: false,
@@ -1570,11 +1569,12 @@ function extractStateRootSymbols(
             if (prop.type !== "Property") continue;
             const name = staticKeyName(prop.key, prop.computed);
             if (!name || !isIdentifierName(name.name)) continue;
-            const path = sigil + name.name;
-            addWrittenVariable(sigil, name, prop.value, {
-                shorthand: prop.shorthand,
-                shape: shapeOfAssignedValue(prop.value, path, pathOf),
-            });
+            addWrittenVariable(
+                sigil,
+                name,
+                describeAssignedValue(prop.value, sigil + name.name, pathOf),
+                { shorthand: prop.shorthand },
+            );
         }
     }
 
