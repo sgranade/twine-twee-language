@@ -246,6 +246,41 @@ const project: Tests = {
         assert.deepEqual(errors, []);
     },
 
+    "include entries can be links to folders, and broken links are missing":
+        async () => {
+            // Creating links on Windows needs special permission
+            if (process.platform === "win32") return;
+            await vscode.workspace.fs.writeFile(
+                projectFile("linked-to/sub/linked.js"),
+                Buffer.from(""),
+            );
+            fs.symlinkSync("linked-to", projectFile("link").fsPath);
+            fs.symlinkSync("nowhere", projectFile("broken").fsPath);
+            await changeBuildSettings({
+                includeSourcePaths: ["link", "broken"],
+                outputPath: "linked-out",
+            });
+
+            const shown = await runCommand(CustomCommands.BuildGame);
+            assert.equal(shown.length, 1);
+            assert.match(
+                shown[0],
+                /^Build failed: Problems copying included files\n.*broken/,
+            );
+            assert.equal(await read("linked-out/sub/linked.js"), "");
+
+            warnings.length = 0;
+            await runCommand(CustomCommands.ReindexProject);
+            await waitUntil(
+                "a warning is shown",
+                async () => warnings.length > 0,
+            );
+            assert.deepEqual(warnings, [
+                "Reindexed the project, but these `includeSourcePaths` entries don't exist: `broken`",
+            ]);
+            assert.deepEqual(errors, []);
+        },
+
     "builds and Reindex Project report an include folder that can't be listed":
         async () => {
             // Windows ignores the folder's mode, and root can list it anyway

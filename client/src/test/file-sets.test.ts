@@ -63,6 +63,15 @@ function fakeWorkspace(
     return provider;
 }
 
+/** Make a fake workspace give a path a specific type. */
+function setType(workspace: WorkspaceProvider, path: string, type: FileType) {
+    const { stat } = workspace.fs;
+    workspace.fs.stat = async (uri) => ({
+        ...(await stat(uri)),
+        ...(uri.path === `/proj/${path}` ? { type } : {}),
+    });
+}
+
 function names(uris: URI[]): string[] {
     return uris.map((u) => u.path.replace("/proj/", "")).sort();
 }
@@ -148,6 +157,23 @@ describe("File-Set Resolution", () => {
         expect(names(result.includedScripts)).to.eql(["single.js"]);
     });
 
+    it("should follow links to folders and files", async () => {
+        const workspace = fakeWorkspace(files, ["inc"]);
+        setType(workspace, "inc", FileType.Directory | FileType.SymbolicLink);
+        setType(workspace, "single.js", FileType.File | FileType.SymbolicLink);
+
+        const result = await resolveFileSets(
+            config({ includeSourcePaths: ["inc", "single.js"] }),
+            workspace,
+        );
+
+        expect(names(result.includedScripts)).to.eql([
+            "inc/sub/y.js",
+            "inc/x.js",
+            "single.js",
+        ]);
+    });
+
     it("should subtract ignores from included scripts", async () => {
         const result = await resolveFileSets(
             config({ includeSourcePaths: ["inc"], ignores: ["inc/sub/**"] }),
@@ -200,7 +226,7 @@ describe("File-Set Resolution", () => {
         ]);
     });
 
-    for (const [description, failing, code, missing] of [
+    for (const [description, failing, code, missing, type] of [
         ["missing if it doesn't exist", "stat", "FileNotFound", true],
         ["unreadable if it can't be accessed", "stat", "NoPermissions", false],
         ["unreadable if the error has no code", "stat", undefined, false],
@@ -216,10 +242,31 @@ describe("File-Set Resolution", () => {
             "FileNotFound",
             true,
         ],
-    ] as [string, "stat" | "readDirectory", string | undefined, boolean][]) {
+        [
+            "unreadable if it's a link to a folder that can't be listed",
+            "readDirectory",
+            "NoPermissions",
+            false,
+            FileType.Directory | FileType.SymbolicLink,
+        ],
+        [
+            "missing if it's a broken link",
+            "readDirectory",
+            "FileNotFound",
+            true,
+            FileType.SymbolicLink,
+        ],
+    ] as [
+        string,
+        "stat" | "readDirectory",
+        string | undefined,
+        boolean,
+        FileType?,
+    ][]) {
         it(`should record an include entry as ${description}`, async () => {
             const error = Object.assign(new Error("boom"), { code });
             const workspace = fakeWorkspace(files, ["bad", "inc"]);
+            if (type !== undefined) setType(workspace, "bad", type);
             const original: (uri: URI) => Thenable<unknown> =
                 workspace.fs[failing];
             Object.assign(workspace.fs, {
@@ -289,6 +336,20 @@ describe("Include Copies", () => {
             ["/proj/inc/style.css", "/proj/dist/style.css"],
             ["/proj/inc/sub/y.js", "/proj/dist/sub/y.js"],
             ["/proj/inc/x.js", "/proj/dist/x.js"],
+        ]);
+    });
+
+    it("should copy a linked folder's files as it does a folder's", async () => {
+        const workspace = fakeWorkspace(files, ["inc"]);
+        setType(workspace, "inc", FileType.Directory | FileType.SymbolicLink);
+        const include = await resolveIncludeEntry("inc", undefined, workspace);
+
+        const result = includeCopies(include, URI.parse("file:///proj/dist"));
+
+        expect(result.map((c) => c.destination.path).sort()).to.eql([
+            "/proj/dist/style.css",
+            "/proj/dist/sub/y.js",
+            "/proj/dist/x.js",
         ]);
     });
 

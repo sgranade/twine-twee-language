@@ -81,18 +81,20 @@ Four big changes:
 - Typing a new story format or version in `StoryData` no longer triggers a download prompt and reindex for every intermediate value.
 - Changing only the capitalization of a story format's name (e.g. `Sugarcube` to `SugarCube`) no longer re-downloads or reindexes.
 - Extraneous text after an expression now raises an error.
-- Checks for deprecated and not-yet-available functions/macros/inserts now works properly.
-- Builds now show an error if a folder in `includeSourcePaths` can't be read, such as one without read permission, instead of silently leaving out its files.
+- Checks for deprecated and not-yet-available functions/macros/inserts now work properly.
 - Fixed a bunch of issues arising from files and folders being renamed, moved, or deleted.
     - Renaming or deleting files now properly updates all diagnostics.
     - Deleting, renaming, moving or adding a folder now updates everything the extension knows about the Twee, `.js` and T3LT config files in it.
     - Problems in a Twee file that isn't open no longer stay in the Problems panel after the file is deleted, renamed or excluded from the project.
-- Similarly, fixed issues involving project (re-)indexing.
+- Fixed issues involving project (re-)indexing.
     - The extension no longer shows false warnings about missing passages and unset variables while it's first indexing the project. Renaming is refused until the project has been indexed, since it would miss files that aren't open.
     - Editing or renaming while the project is being reindexed no longer shows false warnings about missing passages and unset variables, or misses files when renaming.
     - If the project's files aren't found when re-indexing, the extension no longer forgets the passages, variables, and story format in files that aren't open.
     - Restoring a missing story format in `StoryData` now reindexes the project, so files that aren't open no longer lose their variables and macros or keep out-of-date diagnostics.
     - A bug in the extension that makes it fail on one passage or file no longer crashes the language server or stops the rest of the project from being indexed.
+- Fixed build issues.
+    - Builds now show an error if a folder in `includeSourcePaths` can't be read, such as one without read permission, instead of silently leaving out its files.
+    - `includeSourcePaths` entries that are symbolic links to folders now work, instead of having their files left out of builds without any message. Broken links are now reported as missing.
 - Closing a Twee file that isn't part of the project now removes its passages, so links to them are reported as missing.
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.

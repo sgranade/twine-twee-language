@@ -193,7 +193,7 @@ export interface UnresolvedIncludeEntry {
  * @param ignores Glob patterns to ignore.
  * @param workspaceProvider Workspace provider.
  * @returns The resolved entry.
- * @throws If the entry can't be stat'd, or is a folder that can't be listed.
+ * @throws If the entry can't be stat'd, or is a broken link or a folder that can't be listed.
  */
 export async function resolveIncludeEntry(
     entry: string,
@@ -205,11 +205,13 @@ export async function resolveIncludeEntry(
         workspaceProvider.rootWorkspaceUri() ?? URI.file("."),
         entry,
     );
-    const isDirectory =
-        (await workspaceProvider.fs.stat(sourceUri)).type ===
-        FileType.Directory;
-    if (isDirectory) {
-        // `findFiles` finds nothing in a folder it can't list, instead of failing
+    // The type is a bitmask, since a folder can also be a symbolic link
+    const { type } = await workspaceProvider.fs.stat(sourceUri);
+    const isDirectory = (type & FileType.Directory) !== 0;
+    const isBrokenLink = type === FileType.SymbolicLink;
+    if (isDirectory || isBrokenLink) {
+        // `findFiles` finds nothing in a folder it can't list or a broken link,
+        // instead of failing. This fails, with `FileNotFound` for a broken link.
         await workspaceProvider.fs.readDirectory(sourceUri);
     }
     const files = await getFilesFromSources(
