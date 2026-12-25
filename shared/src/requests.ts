@@ -18,8 +18,8 @@ export interface FailedIncludeEntry {
 export const defaultIncludeEntry = "include";
 
 /**
- * The resolved file sets (per role) that the server indexes plus the include
- * entries that couldn't be resolved.
+ * The resolved file sets (per role) that the server indexes plus the paths in
+ * the settings that couldn't be resolved.
  *
  * @typeParam U How a file is identified. Defaults to a URI string.
  */
@@ -32,6 +32,8 @@ export interface ProjectFiles<U = URI> {
     includedScripts: U[];
     /** `includeSourcePaths` entries that added nothing because they couldn't be resolved */
     failedIncludeEntries: FailedIncludeEntry[];
+    /** Fixed paths of `storySourceFiles` patterns that don't exist, each listed once */
+    missingSourcePaths: string[];
 }
 
 /**

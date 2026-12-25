@@ -84,6 +84,40 @@ describe("Config Lifecycle", () => {
         resetConfig();
     });
 
+    describe("Config File Version", () => {
+        for (const [description, before, after, changes] of [
+            ["change if the file changes", "{}", "{ }", true],
+            ["change if the file becomes invalid", "{}", "{", true],
+            ["change if the file is created", undefined, "{}", true],
+            ["change if the file is deleted", "{}", undefined, true],
+            ["stay the same if the file does", "{}", "{}", false],
+        ] as [string, string | undefined, string | undefined, boolean][]) {
+            it(`should ${description}`, async () => {
+                const deps = buildDeps(before);
+                await uut.loadConfigFile(deps);
+                const version = uut.configFileVersion();
+
+                deps.contents = after;
+                await uut.loadConfigFile(deps);
+
+                expect(uut.configFileVersion() !== version).to.equal(changes);
+            });
+        }
+
+        it("should stay the same if the file can't be read for a moment", async () => {
+            const deps = buildDeps("{}");
+            await uut.loadConfigFile(deps);
+            const version = uut.configFileVersion();
+
+            deps.readError = new Error("boom");
+            await uut.loadConfigFile(deps);
+            deps.readError = undefined;
+            await uut.loadConfigFile(deps);
+
+            expect(uut.configFileVersion()).to.equal(version);
+        });
+    });
+
     describe("Load Config File", () => {
         it("should apply a valid file and report that it exists", async () => {
             const deps = buildDeps('{"build":{"outputPath":"out"}}');

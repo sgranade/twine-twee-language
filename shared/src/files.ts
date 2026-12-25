@@ -41,3 +41,13 @@ export function isTweeFile(path: string): boolean {
 export function isScriptFile(path: string): boolean {
     return hasFileExtension(path, scriptFileExtensions);
 }
+
+/**
+ * List paths for a message to the author.
+ *
+ * @param paths Paths, relative to the project's root.
+ * @returns The paths in backticks, separated by commas.
+ */
+export function listPaths(paths: string[]): string {
+    return paths.map((path) => `\`${path}\``).join(", ");
+}

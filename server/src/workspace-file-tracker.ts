@@ -365,6 +365,7 @@ export class WorkspaceFileTracker {
             storyScriptFiles: files.storyScriptFiles.filter(isScannable),
             includedScripts: files.includedScripts.filter(isScannable),
             failedIncludeEntries: files.failedIncludeEntries,
+            missingSourcePaths: files.missingSourcePaths,
         };
     }
 

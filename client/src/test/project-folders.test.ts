@@ -4,6 +4,7 @@ import { URI } from "vscode-uri";
 
 import {
     createProjectFolders,
+    describeFolderOffer,
     findMissingProjectFolders,
     ProjectFolderConfig,
 } from "../project-folders";
@@ -136,6 +137,24 @@ describe("Missing Project Folders", () => {
             missing: ["include", "build"],
             logged: ["locked", "LICENSE"],
         });
+    });
+});
+
+describe("Offer to Create Project Folders", () => {
+    it("should name each folder by its path in the project", () => {
+        const provider = buildWorkspaceProvider({});
+        provider.rootWorkspaceUri = () => URI.file("/my proj");
+
+        const result = describeFolderOffer(
+            ["scirpts", "story/art files"].map((path) =>
+                URI.file(`/my proj/${path}`),
+            ),
+            provider,
+        );
+
+        expect(result).to.equal(
+            "Create these project folders? `scirpts`, `story/art files`",
+        );
     });
 });
 

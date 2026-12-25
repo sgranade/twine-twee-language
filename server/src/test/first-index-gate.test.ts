@@ -18,6 +18,7 @@ const files: ProjectFiles = {
     storyScriptFiles: [],
     includedScripts: [],
     failedIncludeEntries: [],
+    missingSourcePaths: [],
 };
 const boom = async () => {
     throw new Error("boom");
@@ -65,7 +66,7 @@ function harness() {
         indexingStarted: () => {},
         indexingComplete: () => h.gate.indexingComplete(),
         authorReindexFailed: () => {},
-        warnOfMissingIncludes: () => {},
+        warnOfMissingPaths: () => {},
         log: () => {},
         logError: () => {},
     });

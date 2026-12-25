@@ -80,10 +80,10 @@ export interface IndexingQueueDeps {
     /** A workspace index that the author asked for failed, at least in part. */
     authorReindexFailed(): void;
     /**
-     * A workspace index that the author asked for worked, but these
-     * `includeSourcePaths` entries don't exist.
+     * A workspace index that the author asked for worked, but these paths from
+     * `storySourceFiles` and `includeSourcePaths` don't exist.
      */
-    warnOfMissingIncludes(entries: string[]): void;
+    warnOfMissingPaths(paths: string[]): void;
     log(message: string): void;
     logError(message: string): void;
 }
@@ -285,16 +285,27 @@ export class IndexingQueue {
         let resolved = false;
         let replaced = false;
         let succeeded = false; // Whether every step worked, including ones after the index was replaced
-        let missingIncludes: string[] = []; // Missing entries to warn the author of
+        let missingPaths: string[] = []; // Missing paths to warn the author of
         try {
             const projectFiles = await this.resolveFileSets();
             if (projectFiles !== undefined) {
                 resolved = true;
                 const failedIncludes = projectFiles.failedIncludeEntries;
+                const { missingSourcePaths } = projectFiles;
+                for (const path of missingSourcePaths) {
+                    deps.log(
+                        `The storySourceFiles path \`${path}\` doesn't exist`,
+                    );
+                }
                 this.logFailedIncludes(failedIncludes);
-                missingIncludes = failedIncludes
-                    .filter((f) => f.missing && f.entry !== defaultIncludeEntry)
-                    .map((f) => f.entry);
+                missingPaths = [
+                    ...missingSourcePaths,
+                    ...failedIncludes
+                        .filter(
+                            (f) => f.missing && f.entry !== defaultIncludeEntry,
+                        )
+                        .map((f) => f.entry),
+                ];
                 deps.fileSetsResolved(projectFiles); // Let folks know we're done
                 const macrosLoaded = await this.replaceIndex(projectFiles);
                 replaced = true;
@@ -317,8 +328,8 @@ export class IndexingQueue {
         // If the author's asked again meanwhile, report only that one's result
         if (byAuthor && !this.authorRequestedIndex) {
             if (!succeeded) deps.authorReindexFailed();
-            else if (missingIncludes.length > 0) {
-                deps.warnOfMissingIncludes([...new Set(missingIncludes)]);
+            else if (missingPaths.length > 0) {
+                deps.warnOfMissingPaths([...new Set(missingPaths)]);
             }
         }
     }

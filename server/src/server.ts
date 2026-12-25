@@ -35,6 +35,7 @@ import {
     FindFilesRequest,
     FindProjectFilesRequest,
     isSugarCube,
+    listPaths,
     ReadDocumentRequest,
     ReadFileRequest,
     ReindexRequestInfo,
@@ -196,9 +197,9 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
         void connection.window.showErrorMessage(
             `Couldn't reindex the project. See the "Twine (Twee 3)" output for details.`,
         ),
-    warnOfMissingIncludes: (entries) =>
+    warnOfMissingPaths: (paths) =>
         void connection.window.showWarningMessage(
-            `Reindexed the project, but these \`includeSourcePaths\` entries don't exist: ${entries.map((e) => `\`${e}\``).join(", ")}`,
+            `Reindexed the project, but these paths in \`tt3.config.json\` don't exist: ${listPaths(paths)}`,
         ),
     log: (message) => connection.console.log(message),
     logError: (message) => connection.console.error(message),

@@ -28,6 +28,7 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
             storyScriptFiles: [],
             includedScripts: [],
             failedIncludeEntries: [],
+            missingSourcePaths: [],
         }),
         indexStoryData: (d) => void calls.push(`story:${d.uri}`),
         indexScriptFile: (d, role) =>
@@ -49,8 +50,7 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
         indexingComplete: (current) =>
             void calls.push(current ? "complete" : "complete:stale sets"),
         authorReindexFailed: () => void calls.push("tell author"),
-        warnOfMissingIncludes: (entries) =>
-            void calls.push(`warn author:${entries}`),
+        warnOfMissingPaths: (paths) => void calls.push(`warn author:${paths}`),
         log: (m) => void calls.push(`log:${m}`),
         logError: (m) => void calls.push(`error:${m}`),
         ...overrides,
@@ -66,7 +66,16 @@ function build(overrides: Partial<uut.IndexingQueueDeps> = {}) {
 function failIncludes(
     ...failed: [entry: string, missing: boolean][]
 ): uut.IndexingQueueDeps["findProjectFiles"] {
+    return failPaths([], ...failed);
+}
+
+/** Make a `findProjectFiles` where some source paths are missing and some include entries failed. */
+function failPaths(
+    missingSourcePaths: string[],
+    ...failed: [entry: string, missing: boolean][]
+): uut.IndexingQueueDeps["findProjectFiles"] {
     return async () => ({
+        missingSourcePaths,
         tweeFiles: ["file:///a.tw"],
         storyScriptFiles: [],
         includedScripts: [],
@@ -254,6 +263,7 @@ describe("Indexing Queue", () => {
                 storyScriptFiles: ["file:///s.js"],
                 includedScripts: ["file:///i.js"],
                 failedIncludeEntries: [],
+                missingSourcePaths: [],
             }),
         });
 
@@ -299,6 +309,7 @@ describe("Indexing Queue", () => {
                 storyScriptFiles: [],
                 includedScripts: [],
                 failedIncludeEntries: [],
+                missingSourcePaths: [],
             },
         ]);
     });
@@ -448,10 +459,11 @@ describe("Indexing Queue", () => {
     }
 
     for (const byAuthor of [true, false]) {
-        it(`should log failed include entries and still replace the index if the author ${byAuthor ? "asked" : "didn't ask"}`, async () => {
+        it(`should log missing source paths and failed include entries while still replacing the index if the author ${byAuthor ? "asked" : "didn't ask"}`, async () => {
             let replacements = 0;
             const { queue, calls } = build({
-                findProjectFiles: failIncludes(
+                findProjectFiles: failPaths(
+                    ["scirpts", "src/mian.tw"],
                     ["include", true],
                     ["locked", false],
                 ),
@@ -462,6 +474,8 @@ describe("Indexing Queue", () => {
             await runAll(queue);
 
             expect(calls.filter((c) => /^(log|error):/.test(c))).to.eql([
+                "log:The storySourceFiles path `scirpts` doesn't exist",
+                "log:The storySourceFiles path `src/mian.tw` doesn't exist",
                 "log:The includeSourcePaths entry `include` doesn't exist",
                 "error:Couldn't read the includeSourcePaths entry `locked`: boom",
             ]);
@@ -536,6 +550,40 @@ describe("Indexing Queue", () => {
                 "only the default include entry is missing",
                 [],
                 { findProjectFiles: failIncludes(["include", true]) },
+            ],
+            [
+                "source paths are missing",
+                ["warn author:scirpts,include"],
+                {
+                    findProjectFiles: failPaths(
+                        ["scirpts", "include"],
+                        ["include", true],
+                    ),
+                },
+            ],
+            [
+                "source paths and include entries are missing",
+                ["warn author:scirpts,both,extrs"],
+                {
+                    findProjectFiles: failPaths(
+                        ["scirpts", "both"],
+                        ["extrs", true],
+                        ["both", true],
+                    ),
+                },
+            ],
+            [
+                "a source path is missing and an include entry is unreadable",
+                ["tell author"],
+                { findProjectFiles: failPaths(["scirpts"], ["locked", false]) },
+            ],
+            [
+                "a source path is missing and reading files fails",
+                ["tell author"],
+                {
+                    findProjectFiles: failPaths(["scirpts"]),
+                    readDocument: fail,
+                },
             ],
             [
                 "an include entry is missing and validating files fails",
@@ -625,6 +673,7 @@ describe("Indexing Queue", () => {
                             storyScriptFiles: [],
                             includedScripts: [],
                             failedIncludeEntries: [],
+                            missingSourcePaths: [],
                         };
                     },
                 });

@@ -19,7 +19,7 @@ Four big changes:
 ### Added
 
 - `tt3.config.json` to set story build configuration.
-- A `Reindex Project` command that rereads `tt3.config.json` and indexes the project again, in case the extension missed a file change and you want to make sure the project's indexed properly. It warns you about `includeSourcePaths` entries that don't exist and shows an error if any can't be read.
+- A `Reindex Project` command that rereads `tt3.config.json` and indexes the project again, in case the extension missed a file change and you want to make sure the project's indexed properly. It warns you about paths in `storySourceFiles` and `includeSourcePaths` that don't exist and shows an error if any `includeSourcePaths` can't be read.
 - JavaScript files are now parsed and story variables within them indexed so you can find and rename them.
 - JavaScript diagnostics (warnings and errors) in Twee files are now reported.
 - Diagnostics can now be disabled in a passage by adding `tt3-disable` followed by comma-separated list of diagnostics to the passage's tags: `[tt3-disable <diagnostic-code-1>,<diagnostic-code-2>]`.
@@ -30,12 +30,13 @@ Four big changes:
 - Now auto-completes object properties from expressions like `var['prop'] = { prop1: 2 }`.
 - Go to Definition now works on properties of story variables like `{player.hp}` or `$player.hp`.
 - When building a story, duplicated passages are replaced by the final defined version of those passages and a warning raised.
+- Builds now warn you if a file in `storySourceFiles`, or the folder that a pattern there starts from, doesn't exist, such as `scirpts` for `scirpts/**/*.js`. You'll only get the warning once until you change `tt3.config.json` or reload the window/VS Code.
 - SugarCube: Story variables and properties in script passages and `<<script>>` macros are now indexed, including `State.variables.var` and `state.temporary.temp` variables.
 - SugarCube: Macros defined with `Macro.add("name", …)` in story JavaScript, `script` passages and `<<script>>` are now indexed.
 - SugarCube: Rename widgets from their definitions or anywhere they're used, as long as they're not built-in macros or defined only in a T3LT config file and not in a story file.
 - SugarCube: Widgets, `Macro.add` macros and child tags in Twee and `.js` files whose names clash now raise an error, since SugarCube throws an error on them.
 - SugarCube: Go To Definition and Find All References work on widgets and `Macro.add()` macros declared by a T3LT config file.
-- SugarCube: A bunch of new additions to completions:
+- SugarCube: A bunch of new additions to completions.
     - API methods and objects.
     - The `setup` and `settings` objects.
     - Special passage names and tags.
@@ -45,12 +46,12 @@ Four big changes:
     - Templates.
     - Members of the custom macro's `this` object and passage objects from `Story.get()` or `Story.find()`.
     - Widget special variables (`$args` (before 2.36.0), and `_args` and `_contents` (after 2.36.0)).
-- SugarCube: New quick fixes:
+- SugarCube: New quick fixes.
     - Unquoted variable names in receivers.
     - `Config.saves.slots` when deprecated.
     - Deprecated macros that have drop-in replacements.
     - Deprecated `$args` in widgets when used as of SugarCube 2.36.0.
-- SugarCube: A bunch of new warnings:
+- SugarCube: A bunch of new warnings.
     - If a passage uses a name declared in story JavaScript with `var`, `let`, `const`, `function` or `class`, since SugarCube doesn't expose those variables.
     - Use of deprecated API methods, property reads, task objects (like `prerender`), `Config` settings, variables (like `$args` in widgets as of SugarCube 2.36.0), custom macro's `this` properties (like `this.contextHas()`) , and passage objects from e.g. `Story.get()`.
     - SugarCube: A macro that'll be output as plain text instead of actually run because it's inside markup, like `<a title="<<print $x>>">` or `[[<<print $x>>|P]]` or an `<svg>` element.

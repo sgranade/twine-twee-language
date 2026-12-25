@@ -22,6 +22,17 @@ export interface ConfigFileDeps {
     showError: (message: string) => void;
 }
 
+let lastContents: string | undefined; // Undefined if the file didn't exist
+let fileVersion = 0;
+
+/**
+ * Get a number that changes whenever the config file is loaded with different
+ * contents than last time, even if they can't be used.
+ */
+export function configFileVersion(): number {
+    return fileVersion;
+}
+
 /**
  * Update the project's configuration from the configuration file.
  *
@@ -39,6 +50,10 @@ export async function loadConfigFile(
             `There are issues with ${ConfigFilename}:\n${(e as Error).message}`,
         );
         return "invalid";
+    }
+    if (contents !== lastContents) {
+        lastContents = contents;
+        fileVersion++;
     }
     if (contents === undefined) return "missing";
 

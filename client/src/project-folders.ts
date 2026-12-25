@@ -1,6 +1,7 @@
 import { posix } from "path";
 import { URI, Utils as UriUtils } from "vscode-uri";
 
+import { listPaths } from "@tt3/shared";
 import {
     fixedPath,
     isFileNotFound,
@@ -114,6 +115,32 @@ export async function findMissingProjectFolders(
 }
 
 /**
+ * Get a folder's path relative to the project's root.
+ */
+function relativePath(
+    folder: URI,
+    workspaceProvider: WorkspaceProvider,
+): string {
+    const root = workspaceProvider.rootWorkspaceUri()?.path ?? "/";
+    return posix.relative(root, folder.path);
+}
+
+/**
+ * Word the offer to create project folders. It names them, as it's the
+ * author's last chance to spot a typo.
+ *
+ * @param folders URIs of the folders to create.
+ * @param workspaceProvider Workspace provider.
+ */
+export function describeFolderOffer(
+    folders: URI[],
+    workspaceProvider: WorkspaceProvider,
+): string {
+    const names = folders.map((f) => relativePath(f, workspaceProvider));
+    return `Create these project folders? ${listPaths(names)}`;
+}
+
+/**
  * Create project folders, trying each one even if others fail.
  *
  * @param folders URIs of the folders to create.
@@ -126,14 +153,13 @@ export async function createProjectFolders(
     workspaceProvider: WorkspaceProvider,
     logError: (folder: URI, error: unknown) => void,
 ): Promise<string | undefined> {
-    const root = workspaceProvider.rootWorkspaceUri()?.path ?? "/";
     const failures: string[] = [];
     for (const folder of folders) {
         try {
             await workspaceProvider.fs.createDirectory(folder);
         } catch (error) {
             logError(folder, error);
-            const name = posix.relative(root, folder.path);
+            const name = relativePath(folder, workspaceProvider);
             const reason =
                 error instanceof Error ? error.message : "unknown error";
             failures.push(`\`${name}\`: ${reason}`);

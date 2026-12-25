@@ -5,7 +5,7 @@ import { StoryFormat, storyFormatsDiffer } from "@tt3/shared";
 import { addTrailingAnnotation } from "./annotations";
 import { currentConfig } from "./config";
 import { createConfigFileDeps } from "./config-file";
-import { refreshConfig } from "./config-lifecycle";
+import { configFileVersion, refreshConfig } from "./config-lifecycle";
 import { Configuration, CustomWhenContext } from "./constants";
 import { includeCopies, isGlobPattern, resolveFileSets } from "./file-sets";
 import {
@@ -17,8 +17,10 @@ import {
     storyFormatSupportsDownloading,
     workspacePathToWriteStoryFormatTo,
 } from "./manage-storyformats";
+import { MissingPathWarnings } from "./missing-path-warnings";
 import {
     createProjectFolders,
+    describeFolderOffer,
     findMissingProjectFolders,
 } from "./project-folders";
 import { getBuildAndStoryUris } from "./story-uris";
@@ -106,7 +108,7 @@ export async function buildProjectDirectoriesIfNeeded(
     }
 
     const selection = await vscode.window.showInformationMessage(
-        "Create the project directories for story files, story formats, and built games?",
+        describeFolderOffer(missingFolders, workspaceProvider),
         "Yes",
         "Cancel",
         "Don't Ask Again",
@@ -278,6 +280,9 @@ export async function readLocalStoryFormatOrAskToDownload(
     }
 }
 
+// Shared by every kind of build
+const missingPathWarnings = new MissingPathWarnings();
+
 /**
  * Build the story, turning it into an HTML file.
  *
@@ -298,6 +303,7 @@ export async function build(
     if (!(await refreshConfig(createConfigFileDeps(workspaceProvider)))) {
         return;
     }
+    const configVersion = configFileVersion();
 
     let currentFileUri: URI | undefined; // Current file URI
     try {
@@ -319,6 +325,15 @@ export async function build(
             currentConfig,
             workspaceProvider,
         );
+
+        // Show this now, since a missing path can be why the build fails
+        const missingPathWarning = missingPathWarnings.nextWarning(
+            fileSets.missingSourcePaths,
+            configVersion,
+        );
+        if (missingPathWarning !== undefined) {
+            vscode.window.showWarningMessage(missingPathWarning);
+        }
 
         // Get all files from the source directories
         const allFiles = fileSets.storySourceFiles

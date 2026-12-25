@@ -359,6 +359,52 @@ describe("File-Set Resolution", () => {
         }
     }
 
+    for (const [description, patterns, expected, expectedLog = []] of [
+        [
+            "one for patterns that share a fixed path",
+            ["gone/**/*.tw", "gone/**/*.js", " gone/*.css ", "./gone/*.vtt"],
+            ["gone"],
+        ],
+        ["one w/o its trailing slash", ["gone/"], ["gone"]],
+        ["a file", ["src/mian.tw"], ["src/mian.tw"]],
+        [
+            "several in config order",
+            ["scirpts/**/*.js", "src/**/*.tw", "src/gone/*.tw"],
+            ["scirpts", "src/gone"],
+        ],
+        ["a broken link", ["broken/**/*.tw"], ["broken"]],
+        ["none if nothing matches", ["src/**/*.twe", "src/a.tw"], []],
+        ["none for the root", ["**/*.twe", "*.twe", "./*.twe"], []],
+        ["none if a path can't be checked", ["locked/**/*.tw"], [], ["locked"]],
+    ] as [string, string[], string[], string[]?][]) {
+        it(`should find missing source paths: ${description}`, async () => {
+            const existing = ["/proj/src", "/proj/src/a.tw", "/proj/broken"];
+            const fail = (code: string) => {
+                throw Object.assign(new Error(code), { code });
+            };
+            const workspace = fakeWorkspace(files, ["src"]);
+            setType(workspace, "broken", FileType.SymbolicLink);
+            const { stat } = workspace.fs;
+            workspace.fs.stat = async (uri) => {
+                if (uri.path === "/proj/locked") fail("NoPermissions");
+                if (!existing.includes(uri.path)) fail("FileNotFound");
+                return stat(uri);
+            };
+            workspace.fs.readDirectory = async () => fail("FileNotFound");
+            const logged: string[] = [];
+
+            const result = await resolveFileSets(
+                config({ storySourceFiles: patterns }),
+                workspace,
+                (path) => logged.push(path),
+            );
+
+            expect(result.missingSourcePaths).to.eql(expected);
+            expect(toProjectFiles(result).missingSourcePaths).to.eql(expected);
+            expect(logged).to.eql(expectedLog);
+        });
+    }
+
     it("should list as included scripts the .js files the build copies w/o story scripts", async () => {
         const workspace = fakeWorkspace(files, ["inc", "src"]);
         const cfg = config({

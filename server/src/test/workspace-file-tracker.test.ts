@@ -59,6 +59,7 @@ function build(
             storyScriptFiles: [],
             includedScripts: [],
             failedIncludeEntries: [],
+            missingSourcePaths: [],
         }),
         isOpen: () => false,
         openTweeUris: () => [],
@@ -85,6 +86,7 @@ function build(
             storyScriptFiles: [],
             includedScripts: [],
             failedIncludeEntries: [],
+            missingSourcePaths: [],
         });
     }
     return { tracker, calls, queued, index };
@@ -148,6 +150,7 @@ function harness(
             storyScriptFiles: exists(scripts.story),
             includedScripts: exists(scripts.included),
             failedIncludeEntries: [],
+            missingSourcePaths: [],
         }));
     const countedResolve = () => {
         counts.resolves++;
@@ -254,7 +257,7 @@ function harness(
             if (current && replaced) void tracker.handleWorkspaceIndexed();
         },
         authorReindexFailed: noop,
-        warnOfMissingIncludes: noop,
+        warnOfMissingPaths: noop,
         log: noop,
         logError: noop,
     });
@@ -401,6 +404,7 @@ function fakeSearch(getUris: () => Iterable<string>, scripts: string[] = []) {
             storyScriptFiles: scripts,
             includedScripts: [],
             failedIncludeEntries: [],
+            missingSourcePaths: [],
         };
     };
     return { ignored, search, findProjectFiles };
@@ -669,6 +673,7 @@ describe("Workspace File Tracker", () => {
                             storyScriptFiles: [],
                             includedScripts: [],
                             failedIncludeEntries: [],
+                            missingSourcePaths: [],
                         };
                     },
                 },
@@ -1517,6 +1522,7 @@ describe("Workspace File Tracker", () => {
                             storyScriptFiles: [scriptInFolder],
                             includedScripts: [],
                             failedIncludeEntries: [],
+                            missingSourcePaths: [],
                         };
                         whileSearching();
                         return found;
@@ -1626,6 +1632,7 @@ describe("Workspace File Tracker", () => {
                             storyScriptFiles: [],
                             includedScripts: [],
                             failedIncludeEntries: [],
+                            missingSourcePaths: [],
                         };
                     },
                 },
@@ -2742,6 +2749,7 @@ describe("Workspace File Tracker", () => {
                             storyScriptFiles: files.story,
                             includedScripts: [],
                             failedIncludeEntries: [],
+                            missingSourcePaths: [],
                         };
                     },
                 },
@@ -2841,22 +2849,25 @@ describe("Workspace File Tracker", () => {
         });
     });
 
-    it("should pass on include entries that the client couldn't resolve", async () => {
+    it("should pass on the paths that the client couldn't resolve", async () => {
         const failedIncludeEntries = [
             { entry: "scirpts", missing: true, reason: "boom" },
         ];
+        const missingSourcePaths = ["srcc"];
         const { tracker } = build({
             findProjectFiles: async () => ({
                 tweeFiles: [],
                 storyScriptFiles: [],
                 includedScripts: [],
                 failedIncludeEntries,
+                missingSourcePaths,
             }),
         });
 
         const files = await tracker.fetchScannableFileSets();
 
         expect(files.failedIncludeEntries).to.eql(failedIncludeEntries);
+        expect(files.missingSourcePaths).to.eql(missingSourcePaths);
     });
 
     describe("Oversized Script Files", () => {
@@ -2981,6 +2992,7 @@ describe("Workspace File Tracker", () => {
                 storyScriptFiles: [jsDoc.uri],
                 includedScripts: [],
                 failedIncludeEntries: [],
+                missingSourcePaths: [],
             });
 
         it("should combine a bunch of script file edits into one re-parse after the debounce", () => {
