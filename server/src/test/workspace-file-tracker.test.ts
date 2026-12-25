@@ -5,6 +5,7 @@ import { Diagnostic, WorkspaceEdit } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes, ProjectFiles, StoryFormat } from "@tt3/shared";
+import { createDocumentReader } from "../document-reader";
 import { rethrowException } from "../exceptions";
 import { generateHover } from "../hover";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
@@ -134,7 +135,8 @@ function harness(
     /** Lets a test act partway through indexing. */
     const hooks = {
         afterParse: (_uri: string) => {},
-        beforeRead: async (_uri: string) => {},
+        /** Called while a file is being read from disk, after its text is taken. */
+        duringRead: async (_uri: string) => {},
         /** Called once, after a workspace index indexes a `.js` file. */
         afterScriptIndexed: undefined as (() => unknown) | undefined,
     };
@@ -182,14 +184,15 @@ function harness(
         );
     };
     const noop = () => {};
-    const readDocument = async (uri: string) => {
-        await hooks.beforeRead(uri);
-        const text = files.get(uri);
-        return (
-            openDocs.get(uri) ??
-            (text === undefined ? undefined : twee(uri, text))
-        );
-    };
+    const readDocument = createDocumentReader({
+        getOpenDocument: (uri) => openDocs.get(uri),
+        fetchFile: async (uri) => {
+            // Get the text first, so that it's out of date if the hook changes it
+            const text = files.get(uri);
+            await hooks.duringRead(uri);
+            return text === undefined ? undefined : twee(uri, text);
+        },
+    });
     const findMacroConfigs = async () => {
         counts.configSearches++;
         return [...files.keys()].filter((uri) => uri.includes(".twee-config."));
@@ -337,8 +340,10 @@ function harness(
     };
     /** Edit an open document as the server does. */
     const edit = (uri: string, text: string) => {
-        openDocs.set(uri, twee(uri, text));
-        parseDocument(openDocs.get(uri)!);
+        const doc = twee(uri, text);
+        openDocs.set(uri, doc);
+        if (index.isScriptFile(uri)) tracker.handleScriptFileChange(doc);
+        else parseDocument(doc);
     };
     /** Open a document as the server does. */
     const openDoc = async (uri: string, text: string) => {
@@ -401,6 +406,17 @@ function harness(
         sizes,
         logs,
         warnings,
+    };
+}
+
+type Harness = ReturnType<typeof harness>;
+
+/** Do something once, while a file is being read from disk. */
+function onRead(h: Harness, uri: string, action: () => unknown) {
+    h.hooks.duringRead = async (read) => {
+        if (read !== uri) return;
+        h.hooks.duringRead = async () => {};
+        await action();
     };
 }
 
@@ -492,14 +508,14 @@ describe("Workspace File Tracker", () => {
         for (const [how, act] of [
             [
                 "is deleted",
-                async (h: ReturnType<typeof harness>) => {
+                async (h: Harness) => {
                     h.files.delete(scriptUri);
                     await h.change({ uri: scriptUri, kind: "deleted" });
                 },
             ],
             [
                 "leaves the project",
-                async (h: ReturnType<typeof harness>) => {
+                async (h: Harness) => {
                     h.scripts.story.length = 0;
                     h.files.set("file:///new.tw", ":: New\n");
                     await h.change({ uri: "file:///new.tw", kind: "created" });
@@ -507,7 +523,7 @@ describe("Workspace File Tracker", () => {
             ],
             [
                 "stops setting it",
-                async (h: ReturnType<typeof harness>) => {
+                async (h: Harness) => {
                     h.files.set(scriptUri, "// Nothing here\n");
                     await h.change({ uri: scriptUri, kind: "changed" });
                 },
@@ -539,7 +555,7 @@ describe("Workspace File Tracker", () => {
             h.files.set(otherUri, ":: Elsewhere\n");
             await h.change({ uri: otherUri, kind: "changed" });
             h.queue.indexWorkspace();
-            h.hooks.beforeRead = async (uri) => void read.push(uri);
+            h.hooks.duringRead = async (uri) => void read.push(uri);
             await recheck();
             const whileDue = [...read];
             await h.drain();
@@ -1165,7 +1181,7 @@ describe("Workspace File Tracker", () => {
         const closedText = ':: Closed\n<<print $gold>><<m "a">>\n';
         const notANumber = "Argument is not a number";
         /** Names of the variables and story macros indexed in the closed file. */
-        const indexedNames = (h: ReturnType<typeof harness>) =>
+        const indexedNames = (h: Harness) =>
             [OSugarCubeSymbolKind.Variable, OSugarCubeSymbolKind.StoryMacro]
                 .flatMap((kind) => h.index.getReferences(closedUri, kind) ?? [])
                 .map((r) => r.contents);
@@ -1186,7 +1202,7 @@ describe("Workspace File Tracker", () => {
             return h;
         };
         /** Wait out the format debounce and the queue. */
-        const settle = async (h: ReturnType<typeof harness>) => {
+        const settle = async (h: Harness) => {
             await fakeClock.tickAsync(storyFormatEditDebounceMs);
             await h.drain();
         };
@@ -1420,7 +1436,7 @@ describe("Workspace File Tracker", () => {
                 expect(chapbookNames(h)).to.eql(["gold"]);
                 return h;
             };
-            const chapbookNames = (h: ReturnType<typeof harness>) =>
+            const chapbookNames = (h: Harness) =>
                 h.index
                     .getReferences(closedUri, OChapbookSymbolKind.Variable)
                     ?.map((r) => r.contents);
@@ -1482,7 +1498,6 @@ describe("Workspace File Tracker", () => {
         const configName = "c.twee-config.json";
         const deleted = (uri: string) => ({ uri, kind: "deleted" as const });
         const created = (uri: string) => ({ uri, kind: "created" as const });
-        type Harness = ReturnType<typeof harness>;
 
         const startWith = async (
             disk: Record<string, string>,
@@ -1847,7 +1862,6 @@ describe("Workspace File Tracker", () => {
             expect(h.messages(otherUri)).to.eql([]);
             return h;
         };
-        type Harness = Awaited<ReturnType<typeof startProject>>;
         const reindex = async (h: Harness) => {
             h.queue.indexWorkspace();
             await h.drain();
@@ -1857,14 +1871,6 @@ describe("Workspace File Tracker", () => {
             h.queue.indexWorkspace();
             fakeClock.setSystemTime(Date.now() + 1000);
             await h.queue.run();
-        };
-        /** Do something once, just before a file is read. */
-        const onRead = (h: Harness, uri: string, action: () => unknown) => {
-            h.hooks.beforeRead = async (read) => {
-                if (read !== uri) return;
-                h.hooks.beforeRead = async () => {};
-                await action();
-            };
         };
         /** Do something once, when a reindex has parsed a file. */
         const onParse = (h: Harness, uri: string, action: () => void) => {
@@ -1886,7 +1892,7 @@ describe("Workspace File Tracker", () => {
             const seen = new Set<string>();
             let probes = 0;
             let probing = false;
-            h.hooks.beforeRead = async () => {
+            h.hooks.duringRead = async () => {
                 if (probing) return;
                 probing = true;
                 probes++;
@@ -2179,14 +2185,13 @@ describe("Workspace File Tracker", () => {
             onParse(h, closedUri, () => {
                 h.files.set(configUri, config("number"));
             });
-            h.hooks.beforeRead = async () => {
-                if (h.files.get(configUri) !== config("number")) return;
-                h.hooks.beforeRead = async () => {};
+            // Script files are read after Twee files
+            onRead(h, scriptUri, async () => {
                 await h.tracker.handleWatchedFileChanges([
                     { uri: configUri, kind: "changed" },
                 ]);
                 await fakeClock.tickAsync(uut.fileEventDebounceMs);
-            };
+            });
             h.scripts.story.push(scriptUri);
             h.files.set(scriptUri, setsGold);
 
@@ -2718,10 +2723,9 @@ describe("Workspace File Tracker", () => {
         it("should reindex after an index that stopped partway, once a file is created", async () => {
             const h = await startProject(false);
             h.files.set(closedUri, ":: Changed\n");
-            h.hooks.beforeRead = async () => {
-                h.hooks.beforeRead = async () => {};
+            onRead(h, closedUri, () => {
                 throw new Error("boom");
-            };
+            });
             h.queue.indexWorkspace();
             await h.drain();
             const afterFailure = h.index.getPassageNames();
@@ -2762,14 +2766,13 @@ describe("Workspace File Tracker", () => {
             const h = await startProject(true);
             h.search.fails = false;
             let whileRunning = false;
-            h.hooks.beforeRead = async () => {
-                h.hooks.beforeRead = async () => {};
+            onRead(h, storyUri, async () => {
                 await h.tracker.handleWatchedFileChanges([
                     created("file:///new.txt"),
                 ]);
                 await fakeClock.tickAsync(uut.fileEventDebounceMs);
                 whileRunning = h.queue.isWorkspaceIndexPending();
-            };
+            });
 
             h.queue.indexWorkspace();
             await h.drain();
@@ -3104,6 +3107,103 @@ describe("Workspace File Tracker", () => {
 
             expect(h.index.getScriptFileRole(bigUri)).to.eql("story-script");
             expect(h.registrations).to.eql([[bigUri]]);
+            expect(h.neverSet(storyUri)).to.eql(0);
+        });
+    });
+
+    describe("Files Opened While They're Being Read", () => {
+        const linkText = storyText.replace("[[Next]]", "[[New]]");
+        const editorText = ":: Extra\nhi\n\n:: New\n";
+
+        /** Change a closed Twee file on disk, and do something while it's being read. */
+        const changeDuringRead = async (
+            onDisk: string,
+            action: (h: Harness) => unknown,
+        ) => {
+            const h = harness(
+                { [storyUri]: linkText, [otherUri]: ":: Old\n" },
+                { open: { [storyUri]: linkText } },
+            );
+            await h.start();
+            h.files.set(otherUri, onDisk);
+            onRead(h, otherUri, () => action(h));
+            await h.change({ uri: otherUri, kind: "changed" });
+            return h;
+        };
+
+        it("should keep the editor's passages when a Twee file is opened", async () => {
+            const h = await changeDuringRead(":: Disk\n", (h) =>
+                h.openDoc(otherUri, editorText),
+            );
+
+            expect(h.index.getPassageNames()).to.have.members([
+                "StoryData",
+                "Start",
+                "Extra",
+                "New",
+            ]);
+            expect(h.missingPassages(storyUri)).to.eql(0);
+        });
+
+        it("should rename the right characters when a Twee file is opened", async () => {
+            const h = await changeDuringRead(":: New\n", (h) =>
+                h.openDoc(otherUri, editorText),
+            );
+
+            const story = h.openDocs.get(storyUri)!;
+            const edit = generateRenames(
+                storyUri,
+                story.positionAt(story.getText().indexOf("New")),
+                "Cellar",
+                h.index,
+            ) as WorkspaceEdit;
+
+            expect(
+                TextDocument.applyEdits(
+                    h.openDocs.get(otherUri)!,
+                    edit.changes![otherUri],
+                ),
+            ).to.eql(":: Extra\nhi\n\n:: Cellar\n");
+        });
+
+        for (const [how, saved, expected] of [
+            ["saved", true, "New"],
+            ["unsaved", false, "Disk"],
+        ] as const) {
+            it(`should index a Twee file from disk when it's opened, edited and closed ${how}`, async () => {
+                const h = await changeDuringRead(":: Disk\n", async (h) => {
+                    await h.openDoc(otherUri, ":: Disk\n");
+                    h.edit(otherUri, ":: New\n");
+                    if (saved) h.files.set(otherUri, ":: New\n");
+                    await h.closeDoc(otherUri);
+                });
+
+                expect(h.index.getPassageNames()).to.have.members([
+                    "StoryData",
+                    "Start",
+                    expected,
+                ]);
+            });
+        }
+
+        it("should keep the editor's variables when a .js file is opened", async () => {
+            const h = harness(
+                { [storyUri]: goldStoryText, [scriptUri]: "" },
+                { open: { [storyUri]: goldStoryText } },
+            );
+            h.scripts.story.push(scriptUri);
+            await h.start();
+            let neverSetDuringRead: number | undefined;
+            h.files.set(scriptUri, "State.variables.silver = 1;\n");
+            onRead(h, scriptUri, async () => {
+                h.edit(scriptUri, setsGold);
+                await fakeClock.tickAsync(uut.scriptReparseDebounceMs);
+                neverSetDuringRead = h.neverSet(storyUri);
+            });
+
+            await h.change({ uri: scriptUri, kind: "changed" });
+
+            expect(neverSetDuringRead).to.eql(0);
             expect(h.neverSet(storyUri)).to.eql(0);
         });
     });

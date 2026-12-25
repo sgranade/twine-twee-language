@@ -45,6 +45,7 @@ import {
 import { getCodeActionsAt } from "./code-actions";
 import { generateCompletions } from "./completions";
 import { getDefinitionAt } from "./definition";
+import { createDocumentReader } from "./document-reader";
 import { describeException, ExceptionReporter } from "./exceptions";
 import { FirstIndexGate } from "./first-index-gate";
 import { generateHover } from "./hover";
@@ -77,6 +78,10 @@ import { ConfigFileText } from "./passage-text-parsers/types";
 const connection: Connection = createConnection(ProposedFeatures.all);
 
 const documents: TextDocuments<TextDocument> = new TextDocuments(TextDocument);
+const readDocument = createDocumentReader({
+    getOpenDocument: (uri) => documents.get(uri),
+    fetchFile: (uri) => fetchFile(uri),
+});
 
 const projectIndex = new Index();
 
@@ -137,7 +142,7 @@ const projectRechecker = new ProjectRechecker({
     getOpenDocument: (uri) => documents.get(uri),
     getOpenTweeDocuments: () => openTweeDocuments(),
     getTweeFiles: () => fileTracker.getTweeFiles(),
-    readDocument: (uri) => readDocument(uri),
+    readDocument,
     validateDocument: (doc) => tweeDiagnostics.validate(doc),
     startTimer: (callback, delayMs) => {
         const timer = setTimeout(callback, delayMs);
@@ -161,7 +166,7 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     getAllOpenDocuments: () => documents.all(),
     mayBeInProject: (uri) => fileTracker.mayBeInProject(uri),
     getScriptFileRole: (uri) => fileTracker.getScriptFileRole(uri),
-    readDocument: (uri) => readDocument(uri),
+    readDocument,
     findProjectFiles: () => fileTracker.fetchScannableFileSets(),
     indexStoryData: (doc, index) =>
         updateProjectIndex(
@@ -240,7 +245,7 @@ const fileTracker: WorkspaceFileTracker = new WorkspaceFileTracker({
     findMacroConfigs: () => findMacroConfigs(),
     storyDataDeleted: () => storyFormatAnnouncer.formatMayHaveChanged(),
     indexScriptFile,
-    readDocument: async (uri) => documents.get(uri) ?? (await fetchFile(uri)),
+    readDocument,
     scriptFilesChanged: (uris) => {
         void scriptRegistrar?.update(uris);
         scriptDiagnostics.clearRemovedScriptDiagnostics();
@@ -553,17 +558,6 @@ connection.onShutdown(() => {
     indexingQueue.stop();
     projectRechecker.stop();
 });
-
-/**
- * Get a document's contents.
- *
- * @param uri URI of the document.
- * @returns The document, or undefined if it's not available.
- */
-async function readDocument(uri: string): Promise<TextDocument | undefined> {
-    // Return the open buffer or, if it's not open, the file from the client
-    return documents.get(uri) ?? (await fetchFile(uri));
-}
 
 /**
  * Fetch a file from the client.
