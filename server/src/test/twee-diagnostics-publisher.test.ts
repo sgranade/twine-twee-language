@@ -1,6 +1,7 @@
 import "mocha";
 import { expect } from "chai";
 import { Diagnostic } from "vscode-languageserver";
+import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { DiagnosticCodes } from "@tt3/shared";
 import { rethrowException } from "../exceptions";
@@ -18,14 +19,15 @@ const fixed = ":: Start\nHello\n";
 function harness() {
     const h = {
         index: new Index(),
-        open: new Set<string>(),
+        open: new Map<string, TextDocument>(),
         project: new Set([uri]),
         held: false,
         published: [] as { uri: string; diagnostics: Diagnostic[] }[],
         publisher: undefined as unknown as uut.TweeDiagnosticsPublisher,
         /** Index a file and start validating it. */
-        validate(content: string) {
+        validate(content: string, open = false) {
             const doc = buildDocument({ uri, content });
+            if (open) h.open.set(uri, doc);
             updateProjectIndex(doc, ParseLevel.Full, h.index);
             return h.publisher.validate(doc);
         },
@@ -40,11 +42,12 @@ function harness() {
     );
     h.publisher = new uut.TweeDiagnosticsPublisher({
         index: h.index,
-        isOpen: (uri) => h.open.has(uri),
+        getOpenDocument: (uri) => h.open.get(uri),
         mayBeInProject: (uri) => h.project.has(uri),
         isHeld: () => h.held,
         sendDiagnostics: (uri, diagnostics) =>
             h.published.push({ uri, diagnostics }),
+        fileValidated: () => {},
         reportException: rethrowException,
     });
     return h;
@@ -95,10 +98,9 @@ describe("Twee Diagnostics Publisher", () => {
     ] as const) {
         it(`should publish and keep diagnostics for a file that's ${where}`, async () => {
             const h = harness();
-            if (open) h.open.add(uri);
             if (!inProject) h.project.clear();
 
-            await h.validate(broken);
+            await h.validate(broken, open);
             h.publisher.clearRemovedTweeDiagnostics();
             const result = h.published.map((p) => p.diagnostics.length);
 
@@ -112,6 +114,45 @@ describe("Twee Diagnostics Publisher", () => {
         const validation = h.validate(broken);
         h.project.clear();
         await validation;
+        const result = h.published;
+
+        expect(result).to.be.empty;
+    });
+
+    it("should send a file's diagnostics only when they've changed", async () => {
+        const h = harness();
+
+        await h.validate(fixed);
+        await h.validate(broken);
+        await h.validate(broken);
+        await h.validate(fixed);
+        await h.validate(fixed);
+        const result = h.published.map((p) => p.diagnostics.length);
+
+        expect(result).to.eql([1, 0]);
+    });
+
+    it("should drop an older validation that finishes after a newer one", async () => {
+        const h = harness();
+
+        // Embedded documents, such as this JSON, are slow to validate
+        const slow = h.validate(
+            `${broken}\n:: StoryData\n{"ifid": 1, "format": "Chapbook"}\n`,
+        );
+        const fast = h.validate(fixed);
+        await Promise.all([slow, fast]);
+        const result = h.published;
+
+        expect(result).to.be.empty;
+    });
+
+    it("should ignore a closed file's text once the file is open", async () => {
+        const h = harness();
+        const fromDisk = buildDocument({ uri, content: fixed });
+        await h.validate(broken, true);
+        h.published = [];
+
+        await h.publisher.validate(fromDisk);
         const result = h.published;
 
         expect(result).to.be.empty;

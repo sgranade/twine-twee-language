@@ -133,6 +133,34 @@ describe("Indexing Queue", () => {
         ]);
     });
 
+    it("should say whether a finished index replaced the index and validated every file", async () => {
+        const boom = async () => {
+            throw new Error("boom");
+        };
+        const finished: [boolean, boolean][] = [];
+        const indexingComplete: uut.IndexingQueueDeps["indexingComplete"] = (
+            _current,
+            replaced,
+            validated,
+        ) => void finished.push([replaced, validated]);
+
+        for (const failure of [
+            {},
+            { findProjectFiles: boom },
+            { validateDocument: boom },
+        ]) {
+            const { queue } = build({ indexingComplete, ...failure });
+            queue.indexWorkspace();
+            await queue.run();
+        }
+
+        expect(finished).to.eql([
+            [true, true],
+            [false, false],
+            [true, false],
+        ]);
+    });
+
     it("should say it couldn't find files only if finding them fails", async () => {
         const fail = async () => {
             throw new Error("boom");

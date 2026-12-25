@@ -329,6 +329,11 @@ export interface ProjectIndex {
      */
     getReferences(uri: string, kind: number): References[] | undefined;
     /**
+     * Get the kinds of symbols that a document has definitions of or references to.
+     * @param uri Document URI.
+     */
+    getSymbolKinds(uri: string): number[];
+    /**
      * Get every definition of a kind across all indexed documents.
      * @param kind Kind of symbol definitions to get.
      */
@@ -629,6 +634,12 @@ export class Index implements ProjectIndex {
             return referencesPerSymbolKind[kind];
         }
         return undefined;
+    }
+    getSymbolKinds(uri: string): number[] {
+        return Object.keys({
+            ...this._definitions[uri],
+            ...this._references[uri],
+        }).map(Number);
     }
     getProjectDefinitions(kind: number): ProjSymbol[] {
         return this.getIndexedUris().flatMap(

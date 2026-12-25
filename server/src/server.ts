@@ -53,6 +53,7 @@ import { IndexingQueue } from "./indexing-queue";
 import { macroConfigGlob, MacroConfigLoader } from "./macro-config-loader";
 import { ParseLevel } from "./parser-types";
 import { Index, ScriptFileRole } from "./project-index";
+import { ProjectRechecker } from "./project-rechecker";
 import { getReferencesToSymbolAt } from "./references";
 import { prepareRename, renameWithConfigs } from "./renames";
 import { ScriptDiagnosticsPublisher } from "./script-diagnostics-publisher";
@@ -112,17 +113,37 @@ const scriptDiagnostics = new ScriptDiagnosticsPublisher({
         void connection.sendDiagnostics({ uri, diagnostics }),
     reportException,
 });
-const indexScriptFile = (doc: TextDocument, role: ScriptFileRole) =>
+const indexScriptFile = (doc: TextDocument, role: ScriptFileRole) => {
     scriptDiagnostics.indexScriptFile(doc, role);
+    projectRechecker.fileIndexed(doc.uri);
+};
 
 const tweeDiagnostics = new TweeDiagnosticsPublisher({
     index: projectIndex,
-    isOpen: (uri) => documents.get(uri) !== undefined,
+    getOpenDocument: (uri) => documents.get(uri),
     mayBeInProject: (uri) => fileTracker.mayBeInProject(uri),
     isHeld: () => firstIndexGate.isHoldingDiagnostics(),
     sendDiagnostics: (uri, diagnostics) =>
         void connection.sendDiagnostics({ uri, diagnostics }),
+    fileValidated: (uri, changed) =>
+        projectRechecker.fileValidated(uri, changed),
     reportException,
+});
+
+const projectRechecker = new ProjectRechecker({
+    index: projectIndex,
+    isWorkspaceIndexPending: () => indexingQueue.isWorkspaceIndexPending(),
+    isHeld: () => firstIndexGate.isHoldingDiagnostics(),
+    getOpenDocument: (uri) => documents.get(uri),
+    getOpenTweeDocuments: () => openTweeDocuments(),
+    getTweeFiles: () => fileTracker.getTweeFiles(),
+    readDocument: (uri) => readDocument(uri),
+    validateDocument: (doc) => tweeDiagnostics.validate(doc),
+    startTimer: (callback, delayMs) => {
+        const timer = setTimeout(callback, delayMs);
+        return () => clearTimeout(timer);
+    },
+    letOthersRun: () => new Promise((resolve) => setImmediate(resolve)),
 });
 
 const macroConfigLoader = new MacroConfigLoader({
@@ -171,6 +192,7 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     validateDocument: (doc) => tweeDiagnostics.validate(doc),
     sendDecorationRanges: (uri) => sendDecorationRanges(uri),
     indexReplaced: (previousTitle, parsedWith) => {
+        projectRechecker.indexReplaced();
         firstIndexGate.indexReplaced();
         announceStoryTitle(previousTitle);
         storyFormatAnnouncer.indexReplaced(parsedWith);
@@ -183,10 +205,11 @@ const indexingQueue: IndexingQueue = new IndexingQueue({
     refreshDiagnostics: () => refreshDiagnostics(),
     indexingStarted: () =>
         connection.sendNotification(CustomMessages.IndexingStarted),
-    indexingComplete: (fileSetsCurrent, indexReplaced) => {
+    indexingComplete: (fileSetsCurrent, indexReplaced, validated) => {
         void connection.sendNotification(CustomMessages.IndexingComplete);
         void scriptRegistrar?.update(projectIndex.getScriptFileUris());
         firstIndexGate.indexingComplete();
+        projectRechecker.workspaceIndexFinished(validated);
         scriptDiagnostics.clearRemovedScriptDiagnostics();
         scriptDiagnostics.publishAll();
         if (fileSetsCurrent && indexReplaced) {
@@ -222,6 +245,7 @@ const fileTracker: WorkspaceFileTracker = new WorkspaceFileTracker({
         void scriptRegistrar?.update(uris);
         scriptDiagnostics.clearRemovedScriptDiagnostics();
     },
+    fileRemoved: (uri) => projectRechecker.fileRemoved(uri),
     clearRemovedTweeDiagnostics: () =>
         tweeDiagnostics.clearRemovedTweeDiagnostics(),
     refreshDiagnostics: () => refreshDiagnostics(),
@@ -527,6 +551,7 @@ connection.onRequest("textDocument/semanticTokens/full", (params) => {
 
 connection.onShutdown(() => {
     indexingQueue.stop();
+    projectRechecker.stop();
 });
 
 /**
@@ -617,6 +642,7 @@ async function parseTextDocument(document: TextDocument) {
         undefined,
         reportException,
     );
+    projectRechecker.fileIndexed(document.uri);
 
     announceStoryTitle(storyTitle);
     storyFormatAnnouncer.documentParsed(document.uri, storyFormat);

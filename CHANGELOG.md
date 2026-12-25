@@ -85,6 +85,7 @@ Four big changes:
 - Checks for deprecated and not-yet-available functions/macros/inserts now work properly.
 - If one of the project's folders can't be created after you accept the offer to create them, the others now still are, and an error says which failed and why.
 - Closing a Twee file that isn't part of the project now removes its passages, so links to them are reported as missing.
+- Problems in a Twee file now update when a change to another file causes or fixes them, even if neither file is open.
 - Fixed a bunch of issues arising from files and folders being renamed, moved, or deleted.
     - Renaming or deleting files now properly updates all diagnostics.
     - Deleting, renaming, moving or adding a folder now updates everything the extension knows about the Twee, `.js` and T3LT config files in it.

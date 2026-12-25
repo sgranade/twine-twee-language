@@ -57,6 +57,8 @@ export interface WorkspaceFileTrackerDeps {
     indexScriptFile(document: TextDocument, role: ScriptFileRole): void;
     readDocument(uri: string): Promise<TextDocument | undefined>;
     scriptFilesChanged(uris: string[]): void;
+    /** A Twee or `.js` file was removed from the index. */
+    fileRemoved(uri: string): void;
     /** Clear published diagnostics for closed Twee files that aren't in the project. */
     clearRemovedTweeDiagnostics(): void;
     /** Re-publish diagnostics for open Twee documents and all script files. */
@@ -173,6 +175,13 @@ export class WorkspaceFileTracker {
      */
     mayBeInProject(uri: string): boolean {
         return this.tweeFiles === undefined || this.isInProject(uri);
+    }
+
+    /**
+     * Get the Twee files in the resolved file sets, or none if those aren't known yet.
+     */
+    getTweeFiles(): string[] {
+        return [...(this.tweeFiles ?? [])];
     }
 
     /**
@@ -450,9 +459,14 @@ export class WorkspaceFileTracker {
         // Remove it from the index immediately (so it can't be found by
         // e.g. variable location requests) and leave follow-up work for later.
         this.tweeFiles?.delete(uri);
-        this.deps.index.removeDocument(uri);
+        this.removeFromIndex(uri);
         if (hadStoryData) this.deps.storyDataDeleted();
         pending.any = true;
+    }
+
+    private removeFromIndex(uri: string): void {
+        this.deps.index.removeDocument(uri);
+        this.deps.fileRemoved(uri);
     }
 
     /**
@@ -515,7 +529,7 @@ export class WorkspaceFileTracker {
         const changed = [...current].filter(
             ([uri, role]) => previous.get(uri) !== role,
         );
-        for (const uri of removed) this.deps.index.removeDocument(uri);
+        for (const uri of removed) this.removeFromIndex(uri);
         const reindexed = await this.reindexScripts(changed);
         return {
             membershipChanged:

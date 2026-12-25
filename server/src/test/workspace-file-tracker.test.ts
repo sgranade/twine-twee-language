@@ -16,6 +16,7 @@ import { getSugarCubeMacroInfo } from "../passage-text-parsers/sugarcube";
 import { removeCustomMacroDocument } from "../passage-text-parsers/sugarcube/macros";
 import { OSugarCubeSymbolKind } from "../passage-text-parsers/sugarcube/types";
 import { Index } from "../project-index";
+import { ProjectRechecker, recheckDelayMs } from "../project-rechecker";
 import { generateRenames } from "../renames";
 import {
     StoryFormatAnnouncer,
@@ -72,6 +73,7 @@ function build(
         indexScriptFile: (doc) => void calls.push(`script:${doc.uri}`),
         readDocument: async (uri) => twee(uri, ""),
         scriptFilesChanged: (uris) => void calls.push(`files:${uris}`),
+        fileRemoved: () => {},
         clearRemovedTweeDiagnostics: () => {},
         refreshDiagnostics: async () => void calls.push("revalidate"),
         stat: async () => ({ size: 0 }),
@@ -158,13 +160,14 @@ function harness(
     };
     const publisher = new TweeDiagnosticsPublisher({
         index,
-        isOpen: (uri) => openDocs.has(uri),
+        getOpenDocument: (uri) => openDocs.get(uri),
         mayBeInProject: (uri) => tracker.mayBeInProject(uri),
         isHeld: () => false,
         sendDiagnostics: (uri, found) => {
             diagnostics.set(uri, found);
             sent.push([uri, found.length]);
         },
+        fileValidated: (uri, changed) => rechecker.fileValidated(uri, changed),
         reportException: rethrowException,
     });
     const validate = (doc: TextDocument) => publisher.validate(doc);
@@ -215,6 +218,7 @@ function harness(
     const parseDocument = (doc: TextDocument) => {
         const previous = index.getStoryData()?.storyFormat;
         updateProjectIndex(doc, ParseLevel.Full, index);
+        rechecker.fileIndexed(doc.uri);
         announcer.documentParsed(doc.uri, previous);
     };
     const queue: IndexingQueue = new IndexingQueue({
@@ -245,15 +249,18 @@ function harness(
         },
         validateDocument: validate,
         sendDecorationRanges: noop,
-        indexReplaced: (_title, parsedWith) =>
-            announcer.indexReplaced(parsedWith),
+        indexReplaced: (_title, parsedWith) => {
+            rechecker.indexReplaced();
+            announcer.indexReplaced(parsedWith);
+        },
         onStoryFormatMissing: () => announcer.formatMissingFromIndex(),
         reindexTweeFiles: () => tracker.reindexTweeFiles(),
         loadAllMacroConfigs: () => configLoader.loadAll(),
         fileSetsResolved: (sets) => tracker.setFileSets(sets),
         refreshDiagnostics,
         indexingStarted: () => void counts.workspaceIndexes++,
-        indexingComplete: (current, replaced) => {
+        indexingComplete: (current, replaced, validated) => {
+            rechecker.workspaceIndexFinished(validated);
             if (current && replaced) void tracker.handleWorkspaceIndexed();
         },
         authorReindexFailed: noop,
@@ -274,10 +281,13 @@ function harness(
         findMacroConfigs,
         storyDataDeleted: () => announcer.formatMayHaveChanged(),
         logError: (message) => void errors.push(message),
-        indexScriptFile: (doc, role) =>
-            updateScriptFileIndex(doc, role, ParseLevel.Full, index),
+        indexScriptFile: (doc, role) => {
+            updateScriptFileIndex(doc, role, ParseLevel.Full, index);
+            rechecker.fileIndexed(doc.uri);
+        },
         readDocument,
         scriptFilesChanged: (uris) => void registrations.push(uris),
+        fileRemoved: (uri) => rechecker.fileRemoved(uri),
         clearRemovedTweeDiagnostics: () =>
             publisher.clearRemovedTweeDiagnostics(),
         refreshDiagnostics,
@@ -286,6 +296,22 @@ function harness(
         }),
         log: (message) => void logs.push(message),
         showWarning: (message) => void warnings.push(message),
+    });
+    const rechecker = new ProjectRechecker({
+        index,
+        isWorkspaceIndexPending: () => queue.isWorkspaceIndexPending(),
+        isHeld: () => false,
+        getOpenDocument: (uri) => openDocs.get(uri),
+        getOpenTweeDocuments: () =>
+            [...openDocs.values()].filter((d) => !index.isScriptFile(d.uri)),
+        getTweeFiles: () => tracker.getTweeFiles(),
+        readDocument,
+        validateDocument: validate,
+        startTimer: (callback, ms) => {
+            const timer = setTimeout(callback, ms);
+            return () => clearTimeout(timer);
+        },
+        letOthersRun: async () => {},
     });
     /** Run the queue until it has nothing left to do. */
     const drain = async () => {
@@ -425,6 +451,105 @@ describe("Workspace File Tracker", () => {
 
     afterEach(() => {
         fakeClock.restore();
+    });
+
+    describe("Rechecking Closed Files", () => {
+        const recheck = () => fakeClock.tickAsync(recheckDelayMs);
+
+        it("should update a closed file when a Twee file is deleted and recreated", async () => {
+            const h = harness({ [storyUri]: storyText, [otherUri]: nextText });
+            await h.start();
+
+            h.files.delete(otherUri);
+            await h.change({ uri: otherUri, kind: "deleted" });
+            await recheck();
+            const deleted = h.missingPassages(storyUri);
+            h.files.set(otherUri, nextText);
+            await h.change({ uri: otherUri, kind: "created" });
+            await recheck();
+            const recreated = h.missingPassages(storyUri);
+
+            expect(deleted).to.eql(1);
+            expect(recreated).to.eql(0);
+        });
+
+        it("should update a closed file when a Twee file is closed with unsaved edits", async () => {
+            const h = harness({ [storyUri]: storyText, [otherUri]: nextText });
+            await h.start();
+
+            await h.openDoc(otherUri, ":: Unsaved\n");
+            await recheck();
+            const unsaved = h.missingPassages(storyUri);
+            await h.closeDoc(otherUri);
+            await h.settle();
+            await recheck();
+            const closed = h.missingPassages(storyUri);
+
+            expect(unsaved).to.eql(1);
+            expect(closed).to.eql(0);
+        });
+
+        for (const [how, act] of [
+            [
+                "is deleted",
+                async (h: ReturnType<typeof harness>) => {
+                    h.files.delete(scriptUri);
+                    await h.change({ uri: scriptUri, kind: "deleted" });
+                },
+            ],
+            [
+                "leaves the project",
+                async (h: ReturnType<typeof harness>) => {
+                    h.scripts.story.length = 0;
+                    h.files.set("file:///new.tw", ":: New\n");
+                    await h.change({ uri: "file:///new.tw", kind: "created" });
+                },
+            ],
+            [
+                "stops setting it",
+                async (h: ReturnType<typeof harness>) => {
+                    h.files.set(scriptUri, "// Nothing here\n");
+                    await h.change({ uri: scriptUri, kind: "changed" });
+                },
+            ],
+        ] as const) {
+            it(`should update a closed file when the .js file that sets its variable ${how}`, async () => {
+                const h = harness({
+                    [storyUri]: goldStoryText,
+                    [scriptUri]: setsGold,
+                });
+                h.scripts.story.push(scriptUri);
+                await h.start();
+                const before = h.neverSet(storyUri);
+
+                await act(h);
+                await recheck();
+                const after = h.neverSet(storyUri);
+
+                expect(before).to.eql(0);
+                expect(after).to.eql(1);
+            });
+        }
+
+        it("should leave the project to a workspace index that's due", async () => {
+            const h = harness({ [storyUri]: storyText, [otherUri]: nextText });
+            await h.start();
+            const read: string[] = [];
+
+            h.files.set(otherUri, ":: Elsewhere\n");
+            await h.change({ uri: otherUri, kind: "changed" });
+            h.queue.indexWorkspace();
+            h.hooks.beforeRead = async (uri) => void read.push(uri);
+            await recheck();
+            const whileDue = [...read];
+            await h.drain();
+            read.length = 0;
+            await recheck();
+
+            expect(whileDue).to.be.empty;
+            expect(read).to.be.empty;
+            expect(h.missingPassages(storyUri)).to.eql(1);
+        });
     });
 
     describe("Twee Files on Disk", () => {
@@ -2174,7 +2299,7 @@ describe("Workspace File Tracker", () => {
                 const counts = h.sent
                     .filter(([uri]) => uri === brokenUri)
                     .map(([, count]) => count);
-                expect(counts).to.include(1);
+                expect(h.missingPassages(brokenUri)).to.eql(1);
                 expect(counts).not.to.include(0);
             });
         }

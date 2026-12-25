@@ -1,7 +1,7 @@
-import { isDeepStrictEqual } from "node:util";
 import { Diagnostic } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
+import { ChangedDiagnosticsSender } from "./changed-diagnostics";
 import { ExceptionReporter } from "./exceptions";
 import { updateScriptFileIndex } from "./indexer";
 import { ParseLevel } from "./parser-types";
@@ -27,10 +27,13 @@ export interface ScriptDiagnosticsPublisherDeps {
  * `publishAll` afterwards.
  */
 export class ScriptDiagnosticsPublisher {
-    /** Diagnostics last sent for each `.js` file, if not empty. */
-    private readonly lastSent = new Map<string, Diagnostic[]>();
+    private readonly sender: ChangedDiagnosticsSender;
 
-    constructor(private readonly deps: ScriptDiagnosticsPublisherDeps) {}
+    constructor(private readonly deps: ScriptDiagnosticsPublisherDeps) {
+        this.sender = new ChangedDiagnosticsSender((uri, diagnostics) =>
+            deps.sendDiagnostics(uri, diagnostics),
+        );
+    }
 
     /**
      * Index a `.js` file and publish its diagnostics.
@@ -66,14 +69,12 @@ export class ScriptDiagnosticsPublisher {
      */
     clearRemovedScriptDiagnostics(): void {
         const current = new Set(this.deps.index.getScriptFileUris());
-        for (const uri of this.lastSent.keys()) {
-            if (!current.has(uri)) this.send(uri, []);
-        }
+        this.sender.clearWhere((uri) => !current.has(uri));
     }
 
     private publish(uri: string): void {
         if (this.deps.isHeld()) return;
-        this.send(
+        this.sender.send(
             uri,
             generateScriptFileDiagnostics(
                 uri,
@@ -81,17 +82,5 @@ export class ScriptDiagnosticsPublisher {
                 this.deps.reportException,
             ),
         );
-    }
-
-    /**
-     * Send a file's diagnostics if they differ from the ones last sent.
-     */
-    private send(uri: string, diagnostics: Diagnostic[]): void {
-        if (isDeepStrictEqual(diagnostics, this.lastSent.get(uri) ?? [])) {
-            return;
-        }
-        this.deps.sendDiagnostics(uri, diagnostics);
-        if (diagnostics.length > 0) this.lastSent.set(uri, diagnostics);
-        else this.lastSent.delete(uri);
     }
 }

@@ -75,8 +75,13 @@ export interface IndexingQueueDeps {
      *
      * @param fileSetsCurrent Whether it resolved the file sets, and no other workspace index has been requested since it started.
      * @param indexReplaced Whether it replaced the live index's contents. If not, they're as they were.
+     * @param validated Whether it then validated every Twee file.
      */
-    indexingComplete(fileSetsCurrent: boolean, indexReplaced: boolean): void;
+    indexingComplete(
+        fileSetsCurrent: boolean,
+        indexReplaced: boolean,
+        validated: boolean,
+    ): void;
     /** A workspace index that the author asked for failed, at least in part. */
     authorReindexFailed(): void;
     /**
@@ -284,6 +289,7 @@ export class IndexingQueue {
 
         let resolved = false;
         let replaced = false;
+        let validated = false;
         let succeeded = false; // Whether every step worked, including ones after the index was replaced
         let missingPaths: string[] = []; // Missing paths to warn the author of
         try {
@@ -310,6 +316,7 @@ export class IndexingQueue {
                 const macrosLoaded = await this.replaceIndex(projectFiles);
                 replaced = true;
                 await this.validateAll(projectFiles);
+                validated = true;
                 succeeded =
                     macrosLoaded && failedIncludes.every((f) => f.missing);
             }
@@ -324,6 +331,7 @@ export class IndexingQueue {
         deps.indexingComplete(
             resolved && !this.workspaceIndexRequested,
             replaced,
+            validated,
         );
         // If the author's asked again meanwhile, report only that one's result
         if (byAuthor && !this.authorRequestedIndex) {
