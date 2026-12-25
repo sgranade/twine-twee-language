@@ -82,6 +82,8 @@ Four big changes:
 - Changing only the capitalization of a story format's name (e.g. `Sugarcube` to `SugarCube`) no longer re-downloads or reindexes.
 - Extraneous text after an expression now raises an error.
 - Checks for deprecated and not-yet-available functions/macros/inserts now work properly.
+- If one of the project's folders can't be created after you accept the offer to create them, the others now still are, and an error says which failed and why.
+- Closing a Twee file that isn't part of the project now removes its passages, so links to them are reported as missing.
 - Fixed a bunch of issues arising from files and folders being renamed, moved, or deleted.
     - Renaming or deleting files now properly updates all diagnostics.
     - Deleting, renaming, moving or adding a folder now updates everything the extension knows about the Twee, `.js` and T3LT config files in it.
@@ -96,7 +98,6 @@ Four big changes:
     - Builds now show an error if a folder in `includeSourcePaths` can't be read, such as one without read permission, instead of silently leaving out its files.
     - `includeSourcePaths` entries that are symbolic links to folders now work, instead of having their files left out of builds without any message. Broken links are now reported as missing.
     - The Watch tasks now rebuild the story when a `.tw` file changes, not just a `.twee` file.
-- Closing a Twee file that isn't part of the project now removes its passages, so links to them are reported as missing.
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.
 - SugarCube: No longer incorrectly indexes apparent story variables in non-data HTML attributes.

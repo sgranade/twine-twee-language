@@ -17,7 +17,10 @@ import {
     storyFormatSupportsDownloading,
     workspacePathToWriteStoryFormatTo,
 } from "./manage-storyformats";
-import { findMissingProjectFolders } from "./project-folders";
+import {
+    createProjectFolders,
+    findMissingProjectFolders,
+} from "./project-folders";
 import { getBuildAndStoryUris } from "./story-uris";
 import { WorkspaceProvider } from "./workspace-provider";
 import {
@@ -124,8 +127,17 @@ export async function buildProjectDirectoriesIfNeeded(
         return;
     }
 
-    for (const folder of missingFolders) {
-        await workspaceProvider.fs.createDirectory(folder);
+    const errorMessage = await createProjectFolders(
+        missingFolders,
+        workspaceProvider,
+        (folder, error) =>
+            console.error(
+                `Couldn't create the project folder ${folder.toString(true)}:`,
+                error,
+            ),
+    );
+    if (errorMessage !== undefined) {
+        vscode.window.showErrorMessage(errorMessage);
     }
 }
 

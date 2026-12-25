@@ -71,6 +71,17 @@ const projects: Record<string, Record<string, string>> = {
         }),
         LICENSE: "Can't be listed, since it's a file",
     },
+    // Also has a read-only folder, `read-only`
+    "read-only-folder": {
+        [ConfigFilename]: JSON.stringify({
+            build: {
+                storySourceFiles: ["*.twee"],
+                storyFormatPaths: ["formats"],
+                includeSourcePaths: ["read-only/new"],
+                outputPath: "out",
+            },
+        }),
+    },
 };
 
 /** Write a suite's project. */
@@ -95,10 +106,15 @@ async function main() {
     console.log(`Testing on VS Code ${version}`);
     const vscodeExecutablePath = await downloadAndUnzipVSCode(version);
 
+    const suites = ["project", "folders", "no-folder"];
+    // Windows ignores the folder's mode, and root can write to it anyway
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+        suites.push("read-only-folder");
+    } else {
+        console.log("Skipping read-only-folder, which can't work here");
+    }
     const results = await Promise.all(
-        ["project", "folders", "no-folder"].map((suite) =>
-            runSuite(suite, vscodeExecutablePath),
-        ),
+        suites.map((suite) => runSuite(suite, vscodeExecutablePath)),
     );
     if (results.includes(false)) process.exitCode = 1;
 }
@@ -130,6 +146,10 @@ async function runSuite(
     let passed = true;
     try {
         if (suite in projects) await writeProject(project, projects[suite]);
+        if (suite === "read-only-folder") {
+            // Left empty, since files in it couldn't be deleted afterwards
+            await fs.mkdir(path.join(project, "read-only"), { mode: 0o555 });
+        }
         await fs.writeFile(resultsFile, "");
         await runTests({
             vscodeExecutablePath,

@@ -2,11 +2,12 @@ import "mocha";
 import { expect } from "chai";
 import { URI } from "vscode-uri";
 
-import { buildWorkspaceProvider } from "./builders";
 import {
+    createProjectFolders,
     findMissingProjectFolders,
     ProjectFolderConfig,
 } from "../project-folders";
+import { buildWorkspaceProvider } from "./builders";
 
 /**
  * Find the missing folders in a project.
@@ -119,6 +120,66 @@ describe("Missing Project Folders", () => {
         expect(result).to.eql({
             missing: ["include", "build"],
             logged: ["locked", "LICENSE"],
+        });
+    });
+});
+
+/**
+ * Create folders in a project.
+ *
+ * @param paths Folders to create.
+ * @param errors Errors from creating folders. Folders that aren't here can be created.
+ * @returns Paths of the folders that were created, the error message, and what was logged.
+ */
+async function createFolders(
+    paths: string[],
+    errors: Record<string, unknown> = {},
+) {
+    const relative = (uri: URI) => uri.path.replace("/my proj/", "");
+    const provider = buildWorkspaceProvider({});
+    provider.rootWorkspaceUri = () => URI.file("/my proj");
+    const created: string[] = [];
+    provider.fs.createDirectory = async (uri) => {
+        const path = relative(uri);
+        if (path in errors) throw errors[path];
+        created.push(path);
+    };
+    const logged: [string, unknown][] = [];
+    const message = await createProjectFolders(
+        paths.map((path) => URI.file(`/my proj/${path}`)),
+        provider,
+        (folder, error) => logged.push([relative(folder), error]),
+    );
+    return { created, message, logged };
+}
+
+describe("Creating Project Folders", () => {
+    it("should create every folder and return no message", async () => {
+        const result = await createFolders(["src", "build"]);
+
+        expect(result).to.eql({
+            created: ["src", "build"],
+            message: undefined,
+            logged: [],
+        });
+    });
+
+    it("should create the folders before and after ones that fail, and report and log those", async () => {
+        const denied = new Error("permission denied");
+
+        const result = await createFolders(
+            ["src", "ro/new", "include", "odd", "build"],
+            { "ro/new": denied, odd: "not an Error" },
+        );
+
+        expect(result).to.eql({
+            created: ["src", "include", "build"],
+            message:
+                "Couldn't create these project folders:\n`ro/new`: permission denied\n`odd`: unknown error",
+            logged: [
+                ["ro/new", denied],
+                ["odd", "not an Error"],
+            ],
         });
     });
 });

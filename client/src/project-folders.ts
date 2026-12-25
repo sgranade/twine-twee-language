@@ -1,3 +1,4 @@
+import { posix } from "path";
 import { URI, Utils as UriUtils } from "vscode-uri";
 
 import { fixedPath, isFileNotFound, removeEndingSlash } from "./file-sets";
@@ -92,4 +93,35 @@ export async function findMissingProjectFolders(
         }
     }
     return missing;
+}
+
+/**
+ * Create project folders, trying each one even if others fail.
+ *
+ * @param folders URIs of the folders to create.
+ * @param workspaceProvider Workspace provider.
+ * @param logError Called with each folder that can't be created.
+ * @returns Error message that lists the folders that couldn't be created, or undefined if they all were.
+ */
+export async function createProjectFolders(
+    folders: URI[],
+    workspaceProvider: WorkspaceProvider,
+    logError: (folder: URI, error: unknown) => void,
+): Promise<string | undefined> {
+    const root = workspaceProvider.rootWorkspaceUri()?.path ?? "/";
+    const failures: string[] = [];
+    for (const folder of folders) {
+        try {
+            await workspaceProvider.fs.createDirectory(folder);
+        } catch (error) {
+            logError(folder, error);
+            const name = posix.relative(root, folder.path);
+            const reason =
+                error instanceof Error ? error.message : "unknown error";
+            failures.push(`\`${name}\`: ${reason}`);
+        }
+    }
+    return failures.length === 0
+        ? undefined
+        : `Couldn't create these project folders:\n${failures.join("\n")}`;
 }

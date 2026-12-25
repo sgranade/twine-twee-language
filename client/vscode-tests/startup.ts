@@ -407,7 +407,28 @@ const folders: Tests = {
             for (const folder of ["art", "src", "sub"]) {
                 assert.deepEqual(await list(folder), [], folder);
             }
+            // Long enough for an error to be shown
+            await new Promise((r) => setTimeout(r, 1000));
             assert.deepEqual(errors, []);
+        },
+};
+
+const readOnlyFolder: Tests = {
+    "accepting the offer creates the other folders if one can't be, and says which":
+        async () => {
+            await waitUntil("an error is shown", async () => errors.length > 0);
+            // Long enough for a second error to be shown
+            await new Promise((r) => setTimeout(r, 1000));
+
+            assert.equal(errors.length, 1);
+            assert.match(
+                errors[0],
+                /^Couldn't create these project folders:\n`read-only\/new`: .*permission denied.*$/,
+            );
+            // The first is created before the one that fails, and the second after
+            for (const folder of ["formats", "out"]) {
+                assert.ok(fs.existsSync(projectFile(folder).fsPath), folder);
+            }
         },
 };
 
@@ -424,6 +445,7 @@ const noFolder: Tests = {
 const suites: Record<string, Tests> = {
     project,
     folders,
+    "read-only-folder": readOnlyFolder,
     "no-folder": noFolder,
 };
 
@@ -442,7 +464,7 @@ export async function run(): Promise<void> {
         warnings.push(message);
         return undefined;
     };
-    if (process.env.TT3_SUITE === "folders") {
+    if (["folders", "read-only-folder"].includes(process.env.TT3_SUITE!)) {
         // Accept the offer to create the project's folders
         vscode.window.showInformationMessage = async () => "Yes" as never;
     }
