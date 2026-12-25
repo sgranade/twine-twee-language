@@ -7,7 +7,7 @@ import { currentConfig } from "./config";
 import { createConfigFileDeps } from "./config-file";
 import { refreshConfig } from "./config-lifecycle";
 import { Configuration, CustomWhenContext } from "./constants";
-import { includeCopies, resolveFileSets } from "./file-sets";
+import { includeCopies, isGlobPattern, resolveFileSets } from "./file-sets";
 import {
     cachedStoryFormat,
     downloadStoryFormat,
@@ -374,8 +374,15 @@ export async function build(
         const includeErrors = [];
         for (const include of fileSets.includeEntries) {
             if ("error" in include) {
-                if (include.error instanceof Error)
-                    includeErrors.push(include.error.message);
+                if (include.error instanceof Error) {
+                    const { message } = include.error;
+                    // The error names only the pattern's fixed path
+                    includeErrors.push(
+                        isGlobPattern(include.entry)
+                            ? `\`${include.entry}\`: ${message}`
+                            : message,
+                    );
+                }
                 continue;
             }
             const results = await Promise.allSettled(

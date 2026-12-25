@@ -337,6 +337,90 @@ const project: Tests = {
             assert.deepEqual(errors, []);
         },
 
+    "include entries can be patterns": async () => {
+        for (const name of [
+            "assets/b.png",
+            "assets/ui/icon.png",
+            "assets/ui/icon.psd",
+            "assets/ui/skip.png",
+            "assets/**/odd.png",
+        ]) {
+            // Windows doesn't allow `*` in names
+            if (process.platform === "win32" && name.includes("*")) continue;
+            await vscode.workspace.fs.writeFile(
+                projectFile(name),
+                Buffer.from(""),
+            );
+        }
+        const listBuilt = (folder: string) =>
+            fs
+                .readdirSync(projectFile(folder).fsPath, { recursive: true })
+                .map((name) => String(name).replaceAll("\\", "/"))
+                .filter((name) => /\.(png|psd)$/.test(name))
+                .sort();
+        const odd = process.platform === "win32" ? [] : ["**/odd.png"];
+
+        for (const [index, [entry, expected]] of (
+            [
+                ["assets/**", [...odd, "b.png", "ui/icon.png", "ui/icon.psd"]],
+                ["assets/**/*.png", [...odd, "b.png", "ui/icon.png"]],
+                ["assets/ui/*.png", ["icon.png"]],
+                ["assets/ui/ico[mn].{png,gif}", ["icon.png"]],
+            ] as [string, string[]][]
+        ).entries()) {
+            const outputPath = `patterns${index}`;
+            await changeBuildSettings({
+                includeSourcePaths: [entry],
+                // Several with a group can't be searched for all at once
+                ignores: ["**/skip.{png,gif}", "**/unused/**"],
+                outputPath,
+            });
+
+            assert.deepEqual(await runCommand(CustomCommands.BuildGame), []);
+            assert.deepEqual(listBuilt(outputPath), expected, entry);
+        }
+
+        await changeBuildSettings({
+            includeSourcePaths: ["scirpts/**/*.js", "extras/*.nope"],
+            ignores: undefined,
+        });
+        const shown = await runCommand(CustomCommands.BuildGame);
+        assert.equal(shown.length, 1);
+        assert.match(
+            shown[0],
+            /^Build failed: Problems copying included files\n`scirpts\/\*\*\/\*\.js`: .*scirpts[^\n]*$/,
+        );
+        warnings.length = 0;
+        await runCommand(CustomCommands.ReindexProject);
+        await waitUntil("a warning is shown", async () => warnings.length > 0);
+        assert.deepEqual(warnings, [
+            "Reindexed the project, but these `includeSourcePaths` entries don't exist: `scirpts/**/*.js`",
+        ]);
+    },
+
+    "builds leave out what earlier builds wrote": async () => {
+        await vscode.workspace.fs.writeFile(
+            projectFile("pub/page.txt"),
+            Buffer.from(""),
+        );
+        for (const entry of ["pub", "pub/**"]) {
+            await changeBuildSettings({
+                includeSourcePaths: [entry],
+                outputPath: "pub/out",
+            });
+            for (let i = 0; i < 2; i++) {
+                assert.deepEqual(
+                    await runCommand(CustomCommands.BuildGame),
+                    [],
+                );
+                assert.deepEqual(
+                    fs.readdirSync(projectFile("pub/out").fsPath).sort(),
+                    ["Test-Story.html", "page.txt"],
+                );
+            }
+        }
+    },
+
     "builds and Reindex Project report an include folder that can't be listed":
         async () => {
             // Windows ignores the folder's mode, and root can list it anyway
@@ -397,6 +481,7 @@ const folders: Tests = {
             assert.deepEqual(await list(""), [
                 "LICENSE",
                 "art",
+                "assets",
                 "extras",
                 "formats",
                 "out",
@@ -404,7 +489,7 @@ const folders: Tests = {
                 "sub",
                 ConfigFilename,
             ]);
-            for (const folder of ["art", "src", "sub"]) {
+            for (const folder of ["art", "assets", "src", "sub"]) {
                 assert.deepEqual(await list(folder), [], folder);
             }
             // Long enough for an error to be shown

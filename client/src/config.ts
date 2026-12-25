@@ -45,7 +45,7 @@ export const Tt3ConfigSchema = z
                 includeSourcePaths: RelativePathArray.default([
                     defaultIncludeEntry,
                 ]).describe(
-                    "Paths (relative to the project's root) whose contents will be included as-is alongside the built story.",
+                    "Files and folders (relative to the project's root) to be copied as-is alongside the built story. A folder includes everything in it. Supports glob patterns; matching files keep their folder structure below the part of the path before the first wildcard.",
                 ),
                 ignores: RelativePathArray.optional().describe(
                     "Paths to files (relative to the project's root) to be excluded from storySourceFiles and includeSourcePaths. Supports glob patterns.",

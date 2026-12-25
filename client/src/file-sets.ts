@@ -11,6 +11,7 @@ export interface FileSetConfig {
         storySourceFiles: string[];
         includeSourcePaths?: string[];
         ignores?: string[];
+        outputPath: string;
     };
 }
 
@@ -45,16 +46,26 @@ export function isFileNotFound(error: unknown): boolean {
     return (error as { code?: unknown })?.code === "FileNotFound";
 }
 
+/** Matches the characters that make a path a glob pattern. */
+const wildcard = /[*?{[]/;
+
 /**
- * Get a glob pattern's fixed path (i.e. the whole path segments before the first
- * segment that contains a wildcard).
+ * Whether a path from the project's settings is a glob pattern.
+ */
+export function isGlobPattern(path: string): boolean {
+    return wildcard.test(path);
+}
+
+/**
+ * Get a glob pattern's fixed path: the whole path segments before the first
+ * segment that contains a wildcard.
  *
  * @param pattern Glob pattern.
  * @returns The fixed path, which is empty if it's the project's root. With no wildcard, it's the whole pattern.
  */
 export function fixedPath(pattern: string): string {
     const segments = pattern.split("/");
-    const firstWildcard = segments.findIndex((s) => /[*?{[]/.test(s));
+    const firstWildcard = segments.findIndex(isGlobPattern);
     return firstWildcard === -1
         ? pattern
         : segments.slice(0, firstWildcard).join("/");
@@ -72,96 +83,43 @@ export async function getFilesFromSources(
     ignores: string[] | undefined,
     workspaceProvider: WorkspaceProvider,
 ): Promise<URI[]> {
-    sources = sources.map((source) => source.trim());
-    ignores = ignores?.map((ignore) => ignore.trim());
+    const includes = joinGlobs(sources);
+    // `null` means that nothing's excluded
+    const excludes = ignores === undefined ? [null] : joinGlobs(ignores);
 
-    const joinedSources = !sources.some((p) => p.includes("{"))
-        ? "{" + sources.join(",") + "}"
-        : undefined;
-    // There's no ignores, just sources
-    if (ignores === undefined) {
-        if (joinedSources) {
-            // Simple case: no groups in sources, so we can concatenate them
-            return await workspaceProvider.findFiles(joinedSources, null);
-        } else {
-            // Moderate case: iterate over sources
-            const sourceURIs = (
-                await Promise.all(
-                    sources.map(async (source) => {
-                        return await workspaceProvider.findFiles(source, null);
-                    }),
-                )
-            ).flat();
-            return [...new Set(sourceURIs)];
-        }
-    }
-
-    const joinedIgnores = !ignores.some((p) => p.includes("{"))
-        ? "{" + ignores.join(",") + "}"
-        : undefined;
-    // There's ignores, and they can be concatentated
-    if (joinedIgnores) {
-        if (joinedSources) {
-            // Simple case: no groups in sources or ignores
-            return await workspaceProvider.findFiles(
-                joinedSources,
-                joinedIgnores,
+    const found = await Promise.all(
+        includes.map(async (include) => {
+            const [first, ...others] = await Promise.all(
+                excludes.map((exclude) =>
+                    workspaceProvider.findFiles(include, exclude),
+                ),
             );
-        } else {
-            // Moderate case: iterate over sources w/a single ignores
-            const sourceURIs = (
-                await Promise.all(
-                    sources.map(async (source) => {
-                        return await workspaceProvider.findFiles(
-                            source,
-                            joinedIgnores,
-                        );
-                    }),
-                )
-            ).flat();
-            return [...new Set(sourceURIs)];
-        }
-    }
-
-    // There's ignores, and we need to iterate over them
-    if (joinedSources) {
-        // Moderate case: iterate over ignores w/a single sources
-        const sourceURIs = (
-            await Promise.all(
-                ignores.map(async (ignore) => {
-                    return await workspaceProvider.findFiles(
-                        joinedSources,
-                        ignore,
-                    );
-                }),
-            )
-        ).flat();
-        return [...new Set(sourceURIs)];
-    } else {
-        // Complex case: iterate over sources and ignores
-        // (sigh, hello combinatoric explosion)
-        // TODO When we target es2024 (starting w/VS Code 1.123 2026-06-03), use Set operations
-        const sourceURIs: URI[] = [];
-        for (const source of sources) {
-            // For any given source, find the set intersection of files
-            // that are present in every iteration of `ignores`
-            let singleSourceList = await workspaceProvider.findFiles(
-                source,
-                ignores[0],
+            // Each search applies only one exclude, so keep what's in them all.
+            // Compare strings, since each search returns its own URI objects.
+            const otherKeys = others.map(
+                (uris) => new Set(uris.map((uri) => uri.toString())),
             );
-            for (const ignore of ignores.slice(1)) {
-                const newSourceList = await workspaceProvider.findFiles(
-                    source,
-                    ignore,
-                );
-                singleSourceList = singleSourceList.filter((source) =>
-                    newSourceList.includes(source),
-                );
-            }
-            sourceURIs.push(...singleSourceList);
-        }
-        return [...new Set(sourceURIs)];
-    }
+            return first.filter((uri) =>
+                otherKeys.every((keys) => keys.has(uri.toString())),
+            );
+        }),
+    );
+    return [
+        ...new Map(found.flat().map((uri) => [uri.toString(), uri])).values(),
+    ];
+}
+
+/**
+ * Join glob patterns into one, if they can be.
+ *
+ * @param patterns Glob patterns.
+ * @returns A single pattern, or all of them if any has a group, since groups can't be nested.
+ */
+function joinGlobs(patterns: string[]): string[] {
+    const trimmed = patterns.map((pattern) => pattern.trim());
+    return trimmed.some((pattern) => pattern.includes("{"))
+        ? trimmed
+        : ["{" + trimmed.join(",") + "}"];
 }
 
 /**
@@ -170,7 +128,9 @@ export async function getFilesFromSources(
 interface IncludeEntry {
     /** The entry w/o any trailing slash */
     entry: string;
+    /** Whether `sourceUri` is a folder, which it always is for a pattern */
     isDirectory: boolean;
+    /** The file or folder that the entry names, or a pattern's fixed path */
     sourceUri: URI;
     /** Every file the entry yields */
     files: URI[];
@@ -190,36 +150,60 @@ export interface UnresolvedIncludeEntry {
 /**
  * Resolve one `includeSourcePaths` entry.
  * @param entry Entry from `includeSourcePaths`.
- * @param ignores Glob patterns to ignore.
+ * @param build Build settings that limit which files the entry yields.
  * @param workspaceProvider Workspace provider.
  * @returns The resolved entry.
- * @throws If the entry can't be stat'd, or is a broken link or a folder that can't be listed.
+ * @throws If the entry, or a pattern's fixed path, can't be stat'd, or is a broken link or a folder that can't be listed. Also if a pattern's fixed path isn't a folder.
  */
 export async function resolveIncludeEntry(
     entry: string,
-    ignores: string[] | undefined,
+    build: Pick<FileSetConfig["build"], "ignores" | "outputPath">,
     workspaceProvider: WorkspaceProvider,
 ): Promise<IncludeEntry> {
     entry = removeEndingSlash(entry);
-    const sourceUri = UriUtils.joinPath(
-        workspaceProvider.rootWorkspaceUri() ?? URI.file("."),
-        entry,
-    );
+    const rootUri = workspaceProvider.rootWorkspaceUri() ?? URI.file(".");
+    const sourceUri = UriUtils.joinPath(rootUri, fixedPath(entry));
     // The type is a bitmask, since a folder can also be a symbolic link
     const { type } = await workspaceProvider.fs.stat(sourceUri);
-    const isDirectory = (type & FileType.Directory) !== 0;
+    const isFolder = (type & FileType.Directory) !== 0;
     const isBrokenLink = type === FileType.SymbolicLink;
-    if (isDirectory || isBrokenLink) {
+    if (isFolder || isBrokenLink || isGlobPattern(entry)) {
+        // This also fails if a pattern's fixed path isn't a folder.
         // `findFiles` finds nothing in a folder it can't list or a broken link,
         // instead of failing. This fails, with `FileNotFound` for a broken link.
         await workspaceProvider.fs.readDirectory(sourceUri);
     }
     const files = await getFilesFromSources(
-        [isDirectory ? entry + "/**/*" : entry],
-        ignores,
+        [isFolder && !isGlobPattern(entry) ? entry + "/**/*" : entry],
+        build.ignores,
         workspaceProvider,
     );
-    return { entry, isDirectory, sourceUri, files };
+    return {
+        entry,
+        isDirectory: isFolder,
+        sourceUri,
+        files: withoutBuildFolder(files, rootUri, build.outputPath),
+    };
+}
+
+/**
+ * Leave out files in the build folder so that builds don't include earlier builds' output.
+ *
+ * @param files Files to filter.
+ * @param rootUri URI of the project's root.
+ * @param outputPath Path of the build folder, relative to the root.
+ * @returns The files outside the build folder, or every file if the whole project is in it.
+ */
+function withoutBuildFolder(
+    files: URI[],
+    rootUri: URI,
+    outputPath: string,
+): URI[] {
+    const withSlash = (path: string) => removeEndingSlash(path) + "/";
+    const buildPath = withSlash(UriUtils.joinPath(rootUri, outputPath).path);
+    return withSlash(rootUri.path).startsWith(buildPath)
+        ? files
+        : files.filter((file) => !file.path.startsWith(buildPath));
 }
 
 /**
@@ -302,7 +286,7 @@ export async function resolveFileSets(
         try {
             const include = await resolveIncludeEntry(
                 entry,
-                config.build.ignores,
+                config.build,
                 workspaceProvider,
             );
             includeEntries.push(include);

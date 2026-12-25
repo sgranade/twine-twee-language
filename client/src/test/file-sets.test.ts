@@ -40,6 +40,7 @@ function fakeWorkspace(
     directories: string[] = [],
 ): WorkspaceProvider {
     const isDirectory = (uri: URI) =>
+        uri.path === "/proj" ||
         directories.includes(uri.path.replace("/proj/", ""));
     const provider = buildWorkspaceProvider({});
     provider.rootWorkspaceUri = () => URI.parse("file:///proj");
@@ -89,7 +90,13 @@ const files = [
 ];
 
 function config(build: Partial<FileSetConfig["build"]>): FileSetConfig {
-    return { build: { storySourceFiles: ["src/**/*"], ...build } };
+    return {
+        build: {
+            storySourceFiles: ["src/**/*"],
+            outputPath: "dist",
+            ...build,
+        },
+    };
 }
 
 describe("Fixed Paths", () => {
@@ -183,6 +190,37 @@ describe("File-Set Resolution", () => {
         expect(names(result.includedScripts)).to.eql(["inc/x.js"]);
     });
 
+    it("should keep only the .js files that a pattern matches", async () => {
+        const result = await resolveFileSets(
+            config({ includeSourcePaths: ["inc/*"] }),
+            fakeWorkspace(files, ["inc"]),
+        );
+
+        expect(names(result.includedScripts)).to.eql(["inc/x.js"]);
+    });
+
+    for (const [entry, outputPath, expected] of [
+        ["pub", "pub/out", ["pub/a.js", "pub/outer.js"]],
+        ["pub/**", "pub/out/", ["pub/a.js", "pub/outer.js"]],
+        ["**/*.js", "./pub", ["b.js"]],
+        ["pub/out", "pub", []],
+        ["pub/a.js", "pub", []],
+        ["pub", ".", ["pub/a.js", "pub/out/a.js", "pub/outer.js"]],
+        ["pub", "..", ["pub/a.js", "pub/out/a.js", "pub/outer.js"]],
+    ] as [string, string, string[]][]) {
+        it(`should find ${JSON.stringify(expected)} for the include entry "${entry}" when building to "${outputPath}"`, async () => {
+            const result = await resolveFileSets(
+                config({ includeSourcePaths: [entry], outputPath }),
+                fakeWorkspace(
+                    ["pub/a.js", "pub/out/a.js", "pub/outer.js", "b.js"],
+                    ["pub", "pub/out"],
+                ),
+            );
+
+            expect(names(result.includedScripts)).to.eql(expected);
+        });
+    }
+
     it("should list a file in both sets only as a story script", async () => {
         const result = await resolveFileSets(
             config({ includeSourcePaths: ["src", "inc"] }),
@@ -226,6 +264,21 @@ describe("File-Set Resolution", () => {
         ]);
     });
 
+    it("should record a pattern whose fixed path is a file as unreadable", async () => {
+        const result = await resolveFileSets(
+            config({ includeSourcePaths: ["single.js/**"] }),
+            fakeWorkspace(files),
+        );
+
+        expect(toProjectFiles(result).failedIncludeEntries).to.eql([
+            {
+                entry: "single.js/**",
+                missing: false,
+                reason: "not a directory",
+            },
+        ]);
+    });
+
     for (const [description, failing, code, missing, type] of [
         ["missing if it doesn't exist", "stat", "FileNotFound", true],
         ["unreadable if it can't be accessed", "stat", "NoPermissions", false],
@@ -263,39 +316,47 @@ describe("File-Set Resolution", () => {
         boolean,
         FileType?,
     ][]) {
-        it(`should record an include entry as ${description}`, async () => {
-            const error = Object.assign(new Error("boom"), { code });
-            const workspace = fakeWorkspace(files, ["bad", "inc"]);
-            if (type !== undefined) setType(workspace, "bad", type);
-            const original: (uri: URI) => Thenable<unknown> =
-                workspace.fs[failing];
-            Object.assign(workspace.fs, {
-                [failing]: async (uri: URI) => {
-                    if (uri.path.endsWith("/bad")) throw error;
-                    return original(uri);
-                },
-            });
+        for (const [written, entry] of [
+            ["bad/", "bad"],
+            ["bad/**/*.js", "bad/**/*.js"],
+        ]) {
+            it(`should record the include entry "${written}" as ${description}`, async () => {
+                const error = Object.assign(new Error("boom"), { code });
+                const workspace = fakeWorkspace(files, ["bad", "inc"]);
+                if (type !== undefined) setType(workspace, "bad", type);
+                const original: (uri: URI) => Thenable<unknown> =
+                    workspace.fs[failing];
+                Object.assign(workspace.fs, {
+                    [failing]: async (uri: URI) => {
+                        if (uri.path.endsWith("/bad")) throw error;
+                        return original(uri);
+                    },
+                });
 
-            const result = await resolveFileSets(
-                config({ includeSourcePaths: ["bad/", "inc"] }),
-                workspace,
-            );
-            const sent = toProjectFiles(result);
+                const result = await resolveFileSets(
+                    config({ includeSourcePaths: [written, "inc"] }),
+                    workspace,
+                );
+                const sent = toProjectFiles(result);
 
-            expect(result.includeEntries[0]).to.eql({
-                entry: "bad",
-                error,
-                missing,
+                expect(result.includeEntries[0]).to.eql({
+                    entry,
+                    error,
+                    missing,
+                });
+                expect(sent.failedIncludeEntries).to.eql([
+                    { entry, missing, reason: "boom" },
+                ]);
+                expect(sent.includedScripts).to.eql([
+                    "file:///proj/inc/x.js",
+                    "file:///proj/inc/sub/y.js",
+                ]);
+                expect(names(result.tweeFiles)).to.eql([
+                    "src/a.tw",
+                    "src/b.twee",
+                ]);
             });
-            expect(sent.failedIncludeEntries).to.eql([
-                { entry: "bad", missing, reason: "boom" },
-            ]);
-            expect(sent.includedScripts).to.eql([
-                "file:///proj/inc/x.js",
-                "file:///proj/inc/sub/y.js",
-            ]);
-            expect(names(result.tweeFiles)).to.eql(["src/a.tw", "src/b.twee"]);
-        });
+        }
     }
 
     it("should list as included scripts the .js files the build copies w/o story scripts", async () => {
@@ -326,7 +387,11 @@ describe("File-Set Resolution", () => {
 describe("Include Copies", () => {
     it("should copy a directory entry's files beneath their sub-directories", async () => {
         const workspace = fakeWorkspace(files, ["inc"]);
-        const include = await resolveIncludeEntry("inc/", undefined, workspace);
+        const include = await resolveIncludeEntry(
+            "inc/",
+            { outputPath: "dist" },
+            workspace,
+        );
 
         const result = includeCopies(include, URI.parse("file:///proj/dist"));
 
@@ -342,7 +407,11 @@ describe("Include Copies", () => {
     it("should copy a linked folder's files as it does a folder's", async () => {
         const workspace = fakeWorkspace(files, ["inc"]);
         setType(workspace, "inc", FileType.Directory | FileType.SymbolicLink);
-        const include = await resolveIncludeEntry("inc", undefined, workspace);
+        const include = await resolveIncludeEntry(
+            "inc",
+            { outputPath: "dist" },
+            workspace,
+        );
 
         const result = includeCopies(include, URI.parse("file:///proj/dist"));
 
@@ -357,7 +426,7 @@ describe("Include Copies", () => {
         const workspace = fakeWorkspace(["deep/one.js"]);
         const include = await resolveIncludeEntry(
             "deep/one.js",
-            undefined,
+            { outputPath: "dist" },
             workspace,
         );
 
@@ -367,4 +436,44 @@ describe("Include Copies", () => {
             "/proj/dist/one.js",
         ]);
     });
+
+    for (const [entry, expected, ignores] of [
+        ["assets/**", ["b.png", "ui/icon.png", "ui/icon.psd"]],
+        ["assets/**/*.png", ["b.png", "ui/icon.png"]],
+        ["assets/ui/*.png", ["icon.png"]],
+        ["assets/**/*.{png,psd}", ["b.png", "ui/icon.png", "ui/icon.psd"]],
+        ["**/*.png", ["assets/b.png", "assets/ui/icon.png"]],
+        ["assets/**/*.gif", []],
+        ["assets/**", ["b.png"], ["assets/ui/**"]],
+        ["assets/**", ["b.png"], ["**/*.{psd,gif}", "assets/ui/*.png"]],
+        [
+            "assets/**/*.{png,psd}",
+            ["b.png"],
+            ["**/*.{psd,gif}", "assets/ui/*.png"],
+        ],
+    ] as [string, string[], string[]?][]) {
+        it(`should copy the files that match "${entry}"${ignores ? ` w/o ${JSON.stringify(ignores)}` : ""} relative to its fixed path`, async () => {
+            const workspace = fakeWorkspace(
+                ["assets/b.png", "assets/ui/icon.png", "assets/ui/icon.psd"],
+                // The old offer to create folders could leave one named after a pattern
+                ["assets", "assets/ui", "assets/**"],
+            );
+            const include = await resolveIncludeEntry(
+                entry,
+                { ignores, outputPath: "dist" },
+                workspace,
+            );
+
+            const result = includeCopies(
+                include,
+                URI.parse("file:///proj/dist"),
+            );
+
+            expect(
+                result
+                    .map((c) => c.destination.path.replace("/proj/dist/", ""))
+                    .sort(),
+            ).to.eql(expected);
+        });
+    }
 });

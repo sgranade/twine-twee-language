@@ -65,7 +65,12 @@ const projects: Record<string, Record<string, string>> = {
                     "**/*.tw",
                 ],
                 storyFormatPaths: ["formats"],
-                includeSourcePaths: ["LICENSE", "singel.js", "extras"],
+                includeSourcePaths: [
+                    "LICENSE",
+                    "singel.js",
+                    "extras",
+                    "assets/**/*.png",
+                ],
                 outputPath: "out",
             },
         }),

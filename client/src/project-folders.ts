@@ -1,7 +1,12 @@
 import { posix } from "path";
 import { URI, Utils as UriUtils } from "vscode-uri";
 
-import { fixedPath, isFileNotFound, removeEndingSlash } from "./file-sets";
+import {
+    fixedPath,
+    isFileNotFound,
+    isGlobPattern,
+    removeEndingSlash,
+} from "./file-sets";
 import { WorkspaceProvider } from "./workspace-provider";
 
 /**
@@ -39,6 +44,17 @@ function storySourceFolder(pattern: string): string {
 }
 
 /**
+ * Get the folder that an `includeSourcePaths` entry names or starts from.
+ *
+ * @param entry Path or glob pattern.
+ * @returns The folder, which is empty if it's the project's root, or undefined if the entry looks like a file.
+ */
+function includeFolder(entry: string): string | undefined {
+    if (isGlobPattern(entry)) return fixedPath(entry);
+    return looksLikeFile(entry) ? undefined : entry;
+}
+
+/**
  * Find the folders that the project's settings name but that don't exist.
  *
  * @param config Project config.
@@ -67,7 +83,9 @@ export async function findMissingProjectFolders(
         ...storyFormatPaths,
         // Trimmed since that's how they're used to find files
         ...storySourceFiles.map((source) => storySourceFolder(source.trim())),
-        ...includeSourcePaths.filter((entry) => !looksLikeFile(entry)),
+        ...includeSourcePaths
+            .map(includeFolder)
+            .filter((folder) => folder !== undefined),
         outputPath,
     ];
 

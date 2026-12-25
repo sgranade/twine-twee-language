@@ -71,6 +71,21 @@ describe("Missing Project Folders", () => {
         });
     }
 
+    for (const [pattern, expected] of [
+        ["assets/**/*.png", ["assets"]],
+        ["v1.2/**", ["v1.2"]],
+        ["art [old]", []],
+        ["**/*.png", []],
+    ] as [string, string[]][]) {
+        it(`should find ${JSON.stringify(expected)} for the include entry "${pattern}"`, async () => {
+            const { missing } = await findMissing({
+                includeSourcePaths: [pattern],
+            });
+
+            expect(missing).to.eql(expected);
+        });
+    }
+
     it("should find folders from every setting, each only once", async () => {
         const { missing } = await findMissing({
             storySourceFiles: ["src/**/*.tw", "src/**/*.js"],

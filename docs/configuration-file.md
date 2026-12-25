@@ -57,7 +57,7 @@ You can configure the extension's behavior by adding a `tt3.config.json` file to
 Settings for building the story.
 
 - `storySourceFiles`: Files (relative to the project's root) to be included in the built story. Supports [glob patterns](https://code.visualstudio.com/docs/editor/glob-patterns). Allows any Tweego-supported files except for `.tw2`, `.twee2`, `.htm`, and `.html`.
-- `includeSourcePaths`: Paths (relative to the project's root) whose contents will be included as-is alongside the built story.
+- `includeSourcePaths`: Files and folders (relative to the project's root) to be copied as-is alongside the built story. A folder includes everything in it. Supports [glob patterns](https://code.visualstudio.com/docs/editor/glob-patterns); matching files keep their folder structure below the part of the path before the first wildcard (e.g. `assets/**/*.png` copies `assets/ui/icon.png` to `build/ui/icon.png`, and `assets/ui/*.png` copies it to `build/icon.png`). Files in the `outputPath` folder are never included. A path can be a symbolic link to a folder, but VS Code doesn't notice when files in a linked folder change. Either add the link to VS Code's `files.watcherInclude` setting or run the `Reindex Project` command after changing them.
 - `ignores` (Optional): Paths to files (relative to the project's root) to be excluded from storySourceFiles and includeSourcePaths. Supports [glob patterns](https://code.visualstudio.com/docs/editor/glob-patterns).
 - `outputPath` (Optional): Path (relative to the project's root) to write the story file to. If omitted, defaults to `build`.
 - `outputFilename` (Optional): Name for the story file. If omitted, defaults to the game's filename from the StoryTitle passage, with spaces replaced by hyphens.
