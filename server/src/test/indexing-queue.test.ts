@@ -325,6 +325,31 @@ describe("Indexing Queue", () => {
         expect(calls.filter((c) => c === "started")).to.have.length(2);
     });
 
+    it("should index a file afterwards if it's requested while a workspace index is reading files", async () => {
+        const { queue, calls } = build({
+            validateDocument: async () => {
+                if (!calls.includes("requested")) {
+                    calls.push("requested");
+                    queue.indexFile("file:///a.tw");
+                }
+            },
+        });
+
+        queue.indexFile("file:///b.tw"); // Covered by the workspace index
+        queue.indexWorkspace();
+        for (let i = 0; i < 3; i++) {
+            await queue.run();
+            clock.tick(100);
+        }
+
+        expect(calls.slice(calls.indexOf("requested"))).to.eql([
+            "requested",
+            "complete",
+            "parse:file:///a.tw:true",
+            "decor:file:///a.tw",
+        ]);
+    });
+
     it("should load macro configs, then reindex Twee files", async () => {
         const { queue, calls } = build();
 

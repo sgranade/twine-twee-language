@@ -1757,6 +1757,89 @@ describe("Workspace File Tracker", () => {
             });
         }
 
+        it("should keep closed files, including StoryData's, if a workspace index's search fails", async () => {
+            const h = await startWithBroken();
+            const linkUri = "file:///link.tw";
+            await h.closeDoc(storyUri);
+            await h.settle();
+            await h.openDoc(linkUri, ":: Link\n[[Next]]\n");
+            const format = h.index.getStoryData()?.storyFormat;
+
+            h.search.fails = true;
+            h.queue.indexWorkspace();
+            await h.drain();
+            await h.refreshDiagnostics();
+
+            expect(h.counts.workspaceIndexes).to.eql(1);
+            expect(h.index.getPassageNames()).to.include("Next");
+            expect(h.missingPassages(linkUri)).to.eql(0);
+            expect(format?.format).to.eql("SugarCube");
+            expect(h.index.getStoryData()?.storyFormat).to.eql(format);
+        });
+
+        it("should still re-read a closed file that changed just before a workspace index whose search fails", async () => {
+            const h = await startWithBroken();
+
+            h.files.set(otherUri, ":: Elsewhere\n");
+            await h.tracker.handleWatchedFileChanges([
+                { uri: otherUri, kind: "changed" },
+            ]);
+            h.search.fails = true;
+            h.queue.indexWorkspace();
+            await h.drain();
+
+            expect(h.counts.workspaceIndexes).to.eql(1);
+            expect(h.index.getPassageNames()).to.include("Elsewhere");
+            expect(h.index.getPassageNames()).not.to.include("Next");
+            expect(h.missingPassages(storyUri)).to.eql(1);
+        });
+
+        for (const fails of [false, true]) {
+            it(`should keep out a file deleted during a workspace index's search that ${fails ? "fails" : "succeeds"}`, async () => {
+                const h = await startWithBroken();
+                let release = () => {};
+                h.search.gate = new Promise((resolve) => (release = resolve));
+
+                h.search.fails = fails;
+                h.queue.indexFile(brokenUri);
+                h.queue.indexWorkspace();
+                await fakeClock.tickAsync(100); // Until the queue can run again
+                const indexing = h.queue.run();
+                await fakeClock.tickAsync(0); // Let the search start
+                h.files.delete(brokenUri);
+                await h.tracker.handleWatchedFileChanges([deleted(brokenUri)]);
+                release();
+                await indexing;
+                await h.settle();
+
+                expect(h.index.getIndexedUris()).to.have.members([
+                    storyUri,
+                    otherUri,
+                ]);
+                expect(h.messages(brokenUri)).to.eql([]);
+            });
+        }
+
+        it("should drop closed files that have left and find a moved StoryData in a workspace index", async () => {
+            const h = await startWithBroken();
+            const movedUri = "file:///moved.tw";
+            await h.closeDoc(storyUri);
+            await h.settle();
+
+            // As if we got no events for the changes
+            h.files.delete(storyUri);
+            h.files.set(movedUri, storyText);
+            h.ignored.add(brokenUri);
+            h.queue.indexWorkspace();
+            await h.drain();
+
+            expect(h.index.getIndexedUris()).to.have.members([
+                movedUri,
+                otherUri,
+            ]);
+            expect(h.index.getStoryDataUri()).to.eql(movedUri);
+        });
+
         it("should not clear a recreated file's problems if StoryData is deleted during a slow search", async () => {
             const h = await startWithBroken();
             await h.closeDoc(storyUri);
@@ -1867,6 +1950,24 @@ describe("Workspace File Tracker", () => {
             expect(afterFailure).to.eql(1);
             expect(h.index.hasDocument(strayUri)).to.be.false;
             expect(h.messages(strayUri)).to.eql([]);
+        });
+
+        it("should forget a non-project file closed as StoryData was deleted once a search works", async () => {
+            const h = await startWithBroken();
+            await h.closeDoc(storyUri);
+            await h.settle();
+            await h.openDoc(strayUri, strayText);
+
+            h.search.fails = true;
+            await h.closeDoc(strayUri);
+            h.files.delete(storyUri);
+            await h.change(deleted(storyUri));
+            const keptAfterFailure = h.index.hasDocument(strayUri);
+            h.search.fails = false;
+            await h.change(created("file:///new.tw"));
+
+            expect(keptAfterFailure).to.be.true;
+            expect(h.index.hasDocument(strayUri)).to.be.false;
         });
 
         it("should reindex once when a deleted StoryData file is closed", async () => {

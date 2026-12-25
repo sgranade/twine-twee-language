@@ -131,7 +131,6 @@ export class IndexingQueue {
             this.running = true;
             // Only do one of the following things during a single pass
             if (this.workspaceIndexRequested) {
-                this.requestedFileIndexes.clear(); // since we're indexing everything
                 await this.indexAllTweeFiles();
             } else if (this.requestedFileIndexes.size > 0) {
                 await this.indexRequestedFiles();
@@ -202,20 +201,15 @@ export class IndexingQueue {
         this.workspaceIndexRequested = false;
         await deps.indexingStarted();
 
-        // Remove all indexed files that aren't in our document store,
-        // as we've not opened them and aren't tracking them, and thus
-        // only fast-indexed them
-        for (const uri of deps.index.getIndexedUris()) {
-            if (deps.getOpenDocument(uri) === undefined) {
-                deps.index.removeDocument(uri);
-            }
-        }
-
         let resolved = false;
         try {
             const projectFiles = await this.resolveFileSets();
             if (projectFiles !== undefined) {
                 resolved = true;
+                // We only do these now so that a failed search leaves the index
+                // as it was and doesn't lose requests to update it
+                this.requestedFileIndexes.clear(); // since we're indexing everything
+                this.removeClosedFiles();
                 await this.indexFileSets(projectFiles);
             }
         } catch (err) {
@@ -227,6 +221,19 @@ export class IndexingQueue {
         }
 
         deps.indexingComplete(resolved && !this.workspaceIndexRequested);
+    }
+
+    /**
+     * Remove every file that isn't open from the index, so that ones that have
+     * left the project don't stay in it.
+     */
+    private removeClosedFiles(): void {
+        const { deps } = this;
+        for (const uri of deps.index.getIndexedUris()) {
+            if (deps.getOpenDocument(uri) === undefined) {
+                deps.index.removeDocument(uri);
+            }
+        }
     }
 
     /**
