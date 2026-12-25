@@ -91,7 +91,7 @@ class TwineTaskTerminal implements vscode.Pseudoterminal {
             this.fileWatcher = vscode.workspace.createFileSystemWatcher(
                 new vscode.RelativePattern(
                     vscode.workspace.workspaceFolders[0],
-                    "**/*.{twee, tw}",
+                    "**/*.{twee,tw}",
                 ),
             );
             this.fileWatcher.onDidChange((uri) => this.doBuild(uri));

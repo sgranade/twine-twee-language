@@ -95,6 +95,7 @@ Four big changes:
 - Fixed build issues.
     - Builds now show an error if a folder in `includeSourcePaths` can't be read, such as one without read permission, instead of silently leaving out its files.
     - `includeSourcePaths` entries that are symbolic links to folders now work, instead of having their files left out of builds without any message. Broken links are now reported as missing.
+    - The Watch tasks now rebuild the story when a `.tw` file changes, not just a `.twee` file.
 - Closing a Twee file that isn't part of the project now removes its passages, so links to them are reported as missing.
 - SugarCube: Improved syntax highlighting of twee links.
 - SugarCube: Fixed parsing of special variables in `<<script>>` macros.

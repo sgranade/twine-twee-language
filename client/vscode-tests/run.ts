@@ -38,7 +38,7 @@ const projects: Record<string, Record<string, string>> = {
     project: {
         [ConfigFilename]: JSON.stringify({
             build: {
-                storySourceFiles: ["story/**/*.twee"],
+                storySourceFiles: ["story/**/*.{twee,tw}"],
                 storyFormatPaths: ["formats"],
                 includeSourcePaths: ["extras"],
                 outputPath: "out",

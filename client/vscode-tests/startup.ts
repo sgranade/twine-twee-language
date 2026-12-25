@@ -62,8 +62,8 @@ async function changeBuildSettings(settings: Record<string, unknown>) {
     await new Promise((r) => setTimeout(r, 2000));
 }
 
-/** Run the Build task and wait for it to end. */
-async function runBuildTask() {
+/** Start one of the extension's tasks. */
+async function startTask(name: string) {
     const tasks = await vscode.tasks.fetchTasks({ type: "twine" });
     const ended = new Promise<void>((resolve) => {
         const listener = vscode.tasks.onDidEndTask(() => {
@@ -71,7 +71,15 @@ async function runBuildTask() {
             resolve();
         });
     });
-    await vscode.tasks.executeTask(tasks.find((t) => t.name === "Build")!);
+    const execution = await vscode.tasks.executeTask(
+        tasks.find((t) => t.name === name)!,
+    );
+    return { execution, ended };
+}
+
+/** Run the Build task and wait for it to end. */
+async function runBuildTask() {
+    const { ended } = await startTask("Build");
     await ended;
 }
 
@@ -126,6 +134,54 @@ const project: Tests = {
         await runBuildTask();
 
         assert.match((await read("out/Test-Story.html")) ?? "", /Hello\./);
+    },
+
+    "the Watch task rebuilds when .twee and .tw files change": async () => {
+        const built = async () => (await read("out/Test-Story.html")) ?? "";
+        await vscode.workspace.fs.delete(projectFile("out/Test-Story.html"));
+        const { execution, ended } = await startTask("Watch");
+        try {
+            await waitUntil("the first build ends", async () =>
+                (await built()).includes("Hello."),
+            );
+            for (const extension of ["twee", "tw"]) {
+                const name = `story/watched.${extension}`;
+                const save = (text: string) =>
+                    vscode.workspace.fs.writeFile(
+                        projectFile(name),
+                        Buffer.from(`:: Watched\n${text}\n`),
+                    );
+
+                await save("Created.");
+                await waitUntil(`${name} is built once created`, async () =>
+                    (await built()).includes("Created."),
+                );
+                await save("Changed.");
+                await waitUntil(`${name} is built once changed`, async () =>
+                    (await built()).includes("Changed."),
+                );
+                await vscode.workspace.fs.delete(projectFile(name));
+                await waitUntil(
+                    `${name} is left out once deleted`,
+                    async () => {
+                        const html = await built();
+                        return (
+                            html.includes("Hello.") &&
+                            !html.includes("Changed.")
+                        );
+                    },
+                );
+            }
+        } finally {
+            execution.terminate();
+            await ended;
+            // They're still there if the test failed partway
+            for (const extension of ["twee", "tw"]) {
+                fs.rmSync(projectFile(`story/watched.${extension}`).fsPath, {
+                    force: true,
+                });
+            }
+        }
     },
 
     "builds use a config file that was only just saved": async () => {
