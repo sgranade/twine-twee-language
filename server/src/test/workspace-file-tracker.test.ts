@@ -458,7 +458,16 @@ const nextText = ":: Next\nHello\n";
 const goldStoryText =
     ':: StoryData\n{"ifid": "x", "format": "SugarCube", "format-version": "2.36.1"}\n\n:: Start\n<<print $gold>>\n';
 const scriptUri = "file:///s.js";
+const otherScriptUri = "file:///t.js";
 const setsGold = "State.variables.gold = 1;\n";
+const setsSilver = "State.variables.silver = 1;\n";
+
+/** Get the story variables that a file sets. */
+function variablesSet(h: Harness, uri: string) {
+    return h.index
+        .getReferences(uri, OSugarCubeSymbolKind.VariableSet)
+        ?.map((r) => r.contents);
+}
 
 describe("Workspace File Tracker", () => {
     beforeEach(() => {
@@ -1833,7 +1842,6 @@ describe("Workspace File Tracker", () => {
     describe("Edits and Events During a Workspace Reindex", () => {
         const closedUri = "file:///closed.tw";
         const strayUri = "file:///stray.txt";
-        const otherScriptUri = "file:///t.js";
         const lastScriptUri = "file:///u.js";
         const configUri = "file:///a.twee-config.json";
         const storyData = storyText.slice(0, storyText.indexOf(":: Start"));
@@ -1841,7 +1849,6 @@ describe("Workspace File Tracker", () => {
             ":: Start\n[[Next]] <<print $gold>> <<print $silver>>\n";
         const nextUses = ":: Next\n[[Start]]\n";
         const closedText = ":: Closed\n[[Next]]\n";
-        const setsSilver = "State.variables.silver = 1;\n";
 
         /** Start with one open Twee file and one open script. The rest are closed. */
         const startProject = async (more: Record<string, string> = {}) => {
@@ -1880,10 +1887,6 @@ describe("Workspace File Tracker", () => {
                 action();
             };
         };
-        const variablesSet = (h: Harness, uri: string) =>
-            h.index
-                .getReferences(uri, OSugarCubeSymbolKind.VariableSet)
-                ?.map((r) => r.contents);
 
         afterEach(() => removeCustomMacroDocument(configUri));
 
@@ -1927,6 +1930,23 @@ describe("Workspace File Tracker", () => {
                     renamed: [closedUri, "file:///next.tw", otherUri],
                 }),
             ]);
+        });
+
+        it("should use the newer text when a closed .js file changes twice", async () => {
+            const h = await startProject();
+            const changed = { uri: otherScriptUri, kind: "changed" as const };
+            onRead(h, closedUri, async () => {
+                h.files.set(otherScriptUri, "State.variables.old = 1;\n");
+                onRead(h, otherScriptUri, async () => {
+                    h.files.set(otherScriptUri, setsGold);
+                    await h.tracker.handleWatchedFileChanges([changed]);
+                });
+                await h.tracker.handleWatchedFileChanges([changed]);
+            });
+
+            await reindex(h);
+
+            expect(variablesSet(h, otherScriptUri)).to.eql(["$gold"]);
         });
 
         it("should keep edits to open Twee and .js files, and validate them", async () => {
@@ -3111,28 +3131,42 @@ describe("Workspace File Tracker", () => {
         });
     });
 
-    describe("Files Opened While They're Being Read", () => {
-        const linkText = storyText.replace("[[Next]]", "[[New]]");
+    describe("Files That Change While They're Being Read", () => {
+        const openText = storyText.replace(
+            "[[Next]]",
+            "[[New]] <<print $gold>>",
+        );
         const editorText = ":: Extra\nhi\n\n:: New\n";
+        const setsCopper = "State.variables.copper = 1;\n";
+        const changed = (uri: string) => ({ uri, kind: "changed" as const });
 
-        /** Change a closed Twee file on disk, and do something while it's being read. */
+        /** Change a closed file on disk, and do something while it's being read. */
         const changeDuringRead = async (
+            uri: string,
             onDisk: string,
             action: (h: Harness) => unknown,
         ) => {
             const h = harness(
-                { [storyUri]: linkText, [otherUri]: ":: Old\n" },
-                { open: { [storyUri]: linkText } },
+                {
+                    [storyUri]: openText,
+                    [otherUri]: ":: Old\n",
+                    [scriptUri]: setsCopper,
+                    [otherScriptUri]: setsCopper,
+                },
+                { open: { [storyUri]: openText } },
             );
+            h.scripts.story.push(scriptUri, otherScriptUri);
             await h.start();
-            h.files.set(otherUri, onDisk);
-            onRead(h, otherUri, () => action(h));
-            await h.change({ uri: otherUri, kind: "changed" });
+            h.files.set(uri, onDisk);
+            onRead(h, uri, () => action(h));
+            await h.change(changed(uri));
             return h;
         };
+        const changeScriptDuringRead = (action: (h: Harness) => unknown) =>
+            changeDuringRead(scriptUri, setsSilver, action);
 
         it("should keep the editor's passages when a Twee file is opened", async () => {
-            const h = await changeDuringRead(":: Disk\n", (h) =>
+            const h = await changeDuringRead(otherUri, ":: Disk\n", (h) =>
                 h.openDoc(otherUri, editorText),
             );
 
@@ -3146,7 +3180,7 @@ describe("Workspace File Tracker", () => {
         });
 
         it("should rename the right characters when a Twee file is opened", async () => {
-            const h = await changeDuringRead(":: New\n", (h) =>
+            const h = await changeDuringRead(otherUri, ":: New\n", (h) =>
                 h.openDoc(otherUri, editorText),
             );
 
@@ -3171,12 +3205,16 @@ describe("Workspace File Tracker", () => {
             ["unsaved", false, "Disk"],
         ] as const) {
             it(`should index a Twee file from disk when it's opened, edited and closed ${how}`, async () => {
-                const h = await changeDuringRead(":: Disk\n", async (h) => {
-                    await h.openDoc(otherUri, ":: Disk\n");
-                    h.edit(otherUri, ":: New\n");
-                    if (saved) h.files.set(otherUri, ":: New\n");
-                    await h.closeDoc(otherUri);
-                });
+                const h = await changeDuringRead(
+                    otherUri,
+                    ":: Disk\n",
+                    async (h) => {
+                        await h.openDoc(otherUri, ":: Disk\n");
+                        h.edit(otherUri, ":: New\n");
+                        if (saved) h.files.set(otherUri, ":: New\n");
+                        await h.closeDoc(otherUri);
+                    },
+                );
 
                 expect(h.index.getPassageNames()).to.have.members([
                     "StoryData",
@@ -3186,25 +3224,123 @@ describe("Workspace File Tracker", () => {
             });
         }
 
-        it("should keep the editor's variables when a .js file is opened", async () => {
-            const h = harness(
-                { [storyUri]: goldStoryText, [scriptUri]: "" },
-                { open: { [storyUri]: goldStoryText } },
-            );
-            h.scripts.story.push(scriptUri);
-            await h.start();
-            let neverSetDuringRead: number | undefined;
-            h.files.set(scriptUri, "State.variables.silver = 1;\n");
-            onRead(h, scriptUri, async () => {
-                h.edit(scriptUri, setsGold);
-                await fakeClock.tickAsync(uut.scriptReparseDebounceMs);
-                neverSetDuringRead = h.neverSet(storyUri);
+        const scriptCases: [
+            how: string,
+            action: (h: Harness) => Promise<void>,
+            variables?: string[],
+        ][] = [
+            [
+                "use the editor's text when it's opened",
+                async (h) => {
+                    h.edit(scriptUri, setsGold);
+                    // Index the editor's text before the read finishes
+                    await fakeClock.tickAsync(uut.scriptReparseDebounceMs);
+                },
+                ["$gold"],
+            ],
+            [
+                "use the newer text when it changes again",
+                async (h) => {
+                    h.files.set(scriptUri, setsGold);
+                    await h.change(changed(scriptUri));
+                },
+                ["$gold"],
+            ],
+            [
+                "use the newer text when it's opened, saved and closed",
+                async (h) => {
+                    h.edit(scriptUri, setsGold);
+                    await fakeClock.tickAsync(uut.scriptReparseDebounceMs);
+                    h.files.set(scriptUri, setsGold);
+                    await h.closeDoc(scriptUri);
+                },
+                ["$gold"],
+            ],
+            [
+                "use the newer text when it's deleted and recreated before a workspace reindex",
+                async (h) => {
+                    h.files.set(scriptUri, setsGold);
+                    await h.tracker.handleWatchedFileChanges([
+                        { uri: scriptUri, kind: "deleted" },
+                        { uri: scriptUri, kind: "created" },
+                    ]);
+                    h.queue.indexWorkspace();
+                    await h.drain();
+                },
+                ["$gold"],
+            ],
+            [
+                "use the newer text when workspace reindexes drop it and add it back",
+                async (h) => {
+                    h.scripts.story.shift();
+                    h.queue.indexWorkspace();
+                    await h.drain();
+                    h.files.set(scriptUri, setsGold);
+                    h.scripts.story.push(scriptUri);
+                    h.queue.indexWorkspace();
+                    await h.drain();
+                },
+                ["$gold"],
+            ],
+            [
+                "leave it out when it's deleted",
+                async (h) => {
+                    h.files.delete(scriptUri);
+                    await h.change({ uri: scriptUri, kind: "deleted" });
+                },
+            ],
+            [
+                "leave it out when it leaves the project",
+                async (h) => {
+                    h.scripts.story.shift();
+                    h.files.set("file:///new.tw", ":: New\n");
+                    await h.change({ uri: "file:///new.tw", kind: "created" });
+                },
+            ],
+        ];
+        for (const [how, action, variables] of scriptCases) {
+            it(`should ${how} (.js file)`, async () => {
+                const h = await changeScriptDuringRead(action);
+
+                expect(variablesSet(h, scriptUri)).to.eql(variables);
+                const isIndexed = variables !== undefined;
+                expect(h.index.isScriptFile(scriptUri)).to.eql(isIndexed);
+                expect(h.neverSet(storyUri)).to.eql(isIndexed ? 0 : 1);
+            });
+        }
+
+        it("should leave the index alone when a .js file changes again but can't be reread", async () => {
+            const h = await changeScriptDuringRead(async (h) => {
+                h.files.delete(scriptUri);
+                await h.change(changed(scriptUri));
             });
 
-            await h.change({ uri: scriptUri, kind: "changed" });
+            expect(variablesSet(h, scriptUri)).to.eql(["$copper"]);
+            expect(h.counts.revalidations).to.eql(0);
+        });
 
-            expect(neverSetDuringRead).to.eql(0);
-            expect(h.neverSet(storyUri)).to.eql(0);
+        it("should use a .js file's new role when that changes", async () => {
+            const h = await changeScriptDuringRead(async (h) => {
+                h.scripts.story.shift();
+                h.scripts.included.push(scriptUri);
+                h.queue.indexWorkspace();
+                await h.drain();
+            });
+
+            expect(h.index.getScriptFileRole(scriptUri)).to.eql(
+                "included-script",
+            );
+            expect(variablesSet(h, scriptUri)).to.eql(["$silver"]);
+        });
+
+        it("should still use a .js file's text when a different one changes", async () => {
+            const h = await changeScriptDuringRead(async (h) => {
+                h.files.set(otherScriptUri, setsGold);
+                await h.change(changed(otherScriptUri));
+            });
+
+            expect(variablesSet(h, scriptUri)).to.eql(["$silver"]);
+            expect(variablesSet(h, otherScriptUri)).to.eql(["$gold"]);
         });
     });
 

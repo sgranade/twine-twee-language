@@ -95,6 +95,7 @@ Four big changes:
     - The extension no longer shows false warnings about missing passages and unset variables while it's first indexing the project. Renaming is refused until the project has been indexed, since it would miss files that aren't open.
     - Editing or renaming while the project is being reindexed no longer shows false warnings about missing passages and unset variables, or misses files when renaming.
     - If the project's files aren't found when re-indexing, the extension no longer forgets the passages, variables, and story format in files that aren't open.
+    - If a `.js` file changes, is deleted, or leaves the project just as the extension is reading it from disk, the extension no longer goes on using the variables in the old version.
     - Restoring a missing story format in `StoryData` now reindexes the project, so files that aren't open no longer lose their variables and macros or keep out-of-date diagnostics.
     - A bug in the extension that makes it fail on one passage or file no longer crashes the language server or stops the rest of the project from being indexed.
 - Fixed build issues.

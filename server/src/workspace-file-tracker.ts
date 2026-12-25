@@ -111,6 +111,8 @@ export class WorkspaceFileTracker {
     private pendingScripts = new Map<string, TextDocument>();
     private scriptRoles: Map<string, ScriptFileRole> | undefined;
     private scriptTimer: ReturnType<typeof setTimeout> | undefined;
+    /** The latest read of each `.js` file, until it finishes or the file leaves the project */
+    private latestScriptReads = new Map<string, symbol>();
     private pendingCreates = new Set<string>();
     /** T3LT config files that have changed, with the latest kind of change */
     private pendingConfigs = new Map<string, WatchedFileChange["kind"]>();
@@ -168,6 +170,10 @@ export class WorkspaceFileTracker {
     setFileSets(files: ProjectFiles): void {
         this.tweeFiles = new Set(files.tweeFiles);
         this.scriptRoles = projectFilesToScriptFileRoles(files);
+        // If a file comes back, a read from before it left may be out of date
+        for (const uri of this.latestScriptReads.keys()) {
+            if (!this.scriptRoles.has(uri)) this.latestScriptReads.delete(uri);
+        }
     }
 
     /**
@@ -459,6 +465,7 @@ export class WorkspaceFileTracker {
         // Remove it from the index immediately (so it can't be found by
         // e.g. variable location requests) and leave follow-up work for later.
         this.tweeFiles?.delete(uri);
+        this.latestScriptReads.delete(uri);
         this.removeFromIndex(uri);
         if (hadStoryData) this.deps.storyDataDeleted();
         pending.any = true;
@@ -485,11 +492,7 @@ export class WorkspaceFileTracker {
      * Re-read resolved `.js` files and re-index them.
      */
     private async reindexScriptsFromDisk(uris: string[]): Promise<void> {
-        const resolved: [string, ScriptFileRole][] = [];
-        for (const uri of uris) {
-            const role = this.scriptRoles?.get(uri);
-            if (role !== undefined) resolved.push([uri, role]);
-        }
+        const resolved = uris.filter((uri) => this.scriptRoles?.has(uri));
         if (await this.reindexScripts(resolved)) {
             // If any were re-indexed, revalidate our open Twee docs
             await this.deps.refreshDiagnostics();
@@ -497,17 +500,24 @@ export class WorkspaceFileTracker {
     }
 
     /**
-     * Read and re-index `.js` files with the given roles.
+     * Read and re-index `.js` files.
+     *
+     * A read is ignored if a newer one of the same file has started, even if
+     * that one fails, or if the file has left the project since it began.
      *
      * @returns Whether any file was re-indexed.
      */
-    private async reindexScripts(
-        scripts: Iterable<[string, ScriptFileRole]>,
-    ): Promise<boolean> {
+    private async reindexScripts(uris: string[]): Promise<boolean> {
         let reindexed = false;
-        for (const [uri, role] of scripts) {
+        for (const uri of uris) {
+            const read = Symbol();
+            this.latestScriptReads.set(uri, read);
             const doc = await this.deps.readDocument(uri);
-            if (doc === undefined) continue;
+            if (this.latestScriptReads.get(uri) !== read) continue;
+            this.latestScriptReads.delete(uri);
+            // Its role may have changed while we waited
+            const role = this.scriptRoles?.get(uri);
+            if (doc === undefined || role === undefined) continue;
             this.deps.indexScriptFile(doc, role);
             this.deps.queue.scriptFileReread(doc);
             reindexed = true;
@@ -526,15 +536,14 @@ export class WorkspaceFileTracker {
     ): Promise<{ membershipChanged: boolean; indexChanged: boolean }> {
         const current = this.scriptRoles ?? new Map<string, ScriptFileRole>();
         const removed = [...previous.keys()].filter((uri) => !current.has(uri));
-        const changed = [...current].filter(
-            ([uri, role]) => previous.get(uri) !== role,
+        const changed = [...current.keys()].filter(
+            (uri) => previous.get(uri) !== current.get(uri),
         );
         for (const uri of removed) this.removeFromIndex(uri);
         const reindexed = await this.reindexScripts(changed);
         return {
             membershipChanged:
-                removed.length > 0 ||
-                changed.some(([uri]) => !previous.has(uri)),
+                removed.length > 0 || changed.some((uri) => !previous.has(uri)),
             indexChanged: removed.length > 0 || reindexed,
         };
     }
