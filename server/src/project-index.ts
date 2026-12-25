@@ -58,13 +58,14 @@ export function sigilFlag(source: Sigiled): Sigiled {
 }
 
 /**
- * Tracks whether a story variable is a shorthand destructuring key, such as
- * `gold` in `const { gold } = State.variables`, where the key is also the
- * local binding's name.
+ * Tracks whether a story variable or property is a shorthand key, where the
+ * key is also a JavaScript name: the local binding in a destructuring (`gold`
+ * in `const { gold } = State.variables`) or the value in an object literal
+ * (`gold` in `Object.assign(State.variables, { gold })`).
  */
 export interface Shorthand {
     /**
-     * True if the occurrence is a shorthand destructuring key.
+     * True if the occurrence is a shorthand key.
      */
     shorthand?: boolean;
 }

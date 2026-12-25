@@ -180,6 +180,47 @@ describe("SugarCube Script Symbols", () => {
         ]);
     });
 
+    for (const [text, located] of [
+        ["State.getVar('$inv').sword;", [["$inv", "sword", false, "sword"]]],
+        [
+            "State.getVar('$inv').bag.gem = 1;",
+            [
+                ["$inv", "bag", false, "bag"],
+                ["$inv.bag", "gem", true, "gem"],
+            ],
+        ],
+        [
+            "Object.assign(State.getVar('$inv'), { sword: 1 });",
+            [["$inv", "sword", true, "sword"]],
+        ],
+        [
+            "Object.assign(State.getVar('$inv').bag, { gem: 1 });",
+            [
+                ["$inv", "bag", false, "bag"],
+                ["$inv.bag", "gem", true, "gem"],
+            ],
+        ],
+        [
+            "Object.assign(State.variables, { inv: { sword: 1 } });",
+            [["$inv", "sword", true, "sword"]],
+        ],
+    ] as const) {
+        it(`should capture each property once in ${text}`, () => {
+            const result = extract(text);
+
+            expect(result.located).to.eql(located);
+            expect(result.vars.map((v) => v[0])).to.eql(["$inv"]);
+        });
+    }
+
+    it("should mark only the unknown values in a literal assigned to a state root as opaque", () => {
+        expect(
+            extract(
+                "Object.assign(State.variables, { a: fn(), b: 5, c: { d: fn() } });",
+            ).opaque,
+        ).to.eql(["$a", "$c.d"]);
+    });
+
     describe("Opaque Assignments", () => {
         it("should mark a state-root write of a call's result opaque", () => {
             expect(

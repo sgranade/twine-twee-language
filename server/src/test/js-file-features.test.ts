@@ -700,6 +700,73 @@ describe(".js File Story Variable References", () => {
             ).to.eql(["typo"]);
         });
 
+        for (const [desc, js, passageText, expected] of [
+            [
+                "a literal assigned to State.variables in a .js",
+                "Object.assign(State.variables, { gold: 1 }, { 'hp': 2 });\n",
+                "<<print $gold + $hp + $typo>>",
+                "$typo",
+            ],
+            [
+                "a literal assigned to State.variables in <<script>>",
+                "",
+                "<<script>>Object.assign(State.variables, { gold: 1 });<</script>><<print $gold + $typo>>",
+                "$typo",
+            ],
+            [
+                "a literal assigned to State.variables in <<run>>",
+                "",
+                "<<run Object.assign(State.variables, { gold: 1 })>><<print $gold + $typo>>",
+                "$typo",
+            ],
+            [
+                "a literal assigned to variables()",
+                "Object.assign(variables(), { gold: 1 });\n",
+                "<<print $gold + $typo>>",
+                "$typo",
+            ],
+            [
+                "a literal assigned to a state-root alias",
+                "const v = State.variables;\nObject.assign(v, { gold: 1 });\n",
+                "<<print $gold + $typo>>",
+                "$typo",
+            ],
+            [
+                "a literal assigned to State.temporary",
+                "Object.assign(State.temporary, { gold: 1 });\n",
+                "<<print _gold + _typo>>",
+                "_typo",
+            ],
+            [
+                "a nested literal assigned to State.variables",
+                "Object.assign(State.variables, { inv: { sword: 1 } });\n",
+                "<<print $inv.sword + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a member write through State.getVar",
+                "State.variables.inv = {};\nState.getVar('$inv').sword = 1;\n",
+                "<<print $inv.sword + $inv.typo>>",
+                "typo",
+            ],
+            [
+                "a literal written to a member through State.getVar",
+                "State.variables.inv = {};\nState.getVar('$inv').bag = { gem: 1 };\n",
+                "<<print $inv.bag.gem + $inv.bag.typo>>",
+                "typo",
+            ],
+            [
+                "a member write through State.getVar in <<run>>",
+                "",
+                "<<set $inv to {}>><<run State.getVar('$inv').sword = 1>><<print $inv.sword + $inv.typo>>",
+                "typo",
+            ],
+        ]) {
+            it(`should count only what's set by ${desc}`, async () => {
+                expect(await neverSetTexts(js, passageText)).to.eql([expected]);
+            });
+        }
+
         for (const [desc, js, passageText] of [
             [
                 "a .js non-literal source",
@@ -721,39 +788,148 @@ describe(".js File Story Variable References", () => {
                 "",
                 "<<set $inv to {}, _o to {}>><<run (Object => Object.assign($inv, { sword: 1 }))(_o)>><<print $inv.sword>>",
             ],
+            [
+                "a non-literal source assigned to State.variables",
+                "State.variables.inv = {};\nObject.assign(State.variables, data);\n",
+                "<<print $inv.sword>>",
+            ],
+            [
+                "a shadowed Object assigning to State.variables",
+                "const Object = { assign() {} };\nState.variables.inv = {};\nObject.assign(State.variables, { inv: { sword: 1 } });\n",
+                "<<print $inv.sword>>",
+            ],
+            [
+                "a read through State.getVar",
+                "State.variables.inv = {};\nState.getVar('$inv').sword;\n",
+                "<<print $inv.sword>>",
+            ],
         ]) {
             it(`should still warn after ${desc}`, async () => {
                 expect(await neverSetTexts(js, passageText)).to.eql(["sword"]);
             });
         }
 
-        it("should find and rename a key in a .js literal along with the property", () => {
-            const { index, tw, script } = build(
-                "State.variables.inv = {};\nObject.assign(State.variables.inv, { sword: 1 });\n",
-                "<<print $inv.sword>>",
-            );
-
-            const refs = getReferencesToSymbolAt(
-                tw.uri,
-                tw.positionAt(tw.getText().indexOf("sword")),
-                index,
-                true,
-            );
-            const renames = generateRenames(
-                tw.uri,
-                tw.positionAt(tw.getText().indexOf("sword")),
+        for (const [from, to, before, after] of [
+            // Properties
+            [
+                "sword",
                 "blade",
-                index,
-            ) as WorkspaceEdit;
+                "Object.assign(State.variables.inv, { sword: 1 });",
+                "Object.assign(State.variables.inv, { blade: 1 });",
+            ],
+            [
+                "sword",
+                "blade",
+                "Object.assign(State.variables, { inv: { sword: 1 } });",
+                "Object.assign(State.variables, { inv: { blade: 1 } });",
+            ],
+            [
+                "sword",
+                "blade",
+                "Object.assign(State.variables, { inv: { sword } });",
+                "Object.assign(State.variables, { inv: { blade: sword } });",
+            ],
+            [
+                "sword",
+                "blade",
+                "Object.assign(State.getVar('$inv'), { sword }, { 'sword': 2 });",
+                "Object.assign(State.getVar('$inv'), { blade: sword }, { 'blade': 2 });",
+            ],
+            [
+                "sword",
+                "blade",
+                "State.getVar('$inv').sword = 1; f(State.getVar('$inv')['sword']);",
+                "State.getVar('$inv').blade = 1; f(State.getVar('$inv')['blade']);",
+            ],
+            // Variables
+            [
+                "$gold",
+                "$coins",
+                "Object.assign(State.variables, { gold: 1 }, { 'gold': 2 });",
+                "Object.assign(State.variables, { coins: 1 }, { 'coins': 2 });",
+            ],
+            [
+                "$gold",
+                "$coins",
+                "const gold = 5; Object.assign(State.variables, { gold });",
+                "const gold = 5; Object.assign(State.variables, { coins: gold });",
+            ],
+        ]) {
+            const read = from === "sword" ? "$inv.sword" : from;
+            // Number of the code's keys and members that name the symbol
+            const written = after.split(to.replace("$", "")).length - 1;
 
-            expect(refs?.map((r) => r.uri).sort()).to.eql([script.uri, tw.uri]);
-            expect(
-                TextDocument.applyEdits(
-                    script,
-                    renames.changes?.[script.uri] ?? [],
-                ),
-            ).to.equal(
-                "State.variables.inv = {};\nObject.assign(State.variables.inv, { blade: 1 });\n",
+            for (const [where, js, passageText, renamed] of [
+                ["a .js", before, `<<print ${read}>>`, after],
+                [
+                    "<<script>>",
+                    "",
+                    `<<print ${read}>><<script>>${before}<</script>>`,
+                    `<<print ${read.replace(from, to)}>><<script>>${after}<</script>>`,
+                ],
+                [
+                    "<<run>>",
+                    "",
+                    `<<print ${read}>><<run ${before}>>`,
+                    `<<print ${read.replace(from, to)}>><<run ${after}>>`,
+                ],
+            ]) {
+                it(`should find and rename ${from} in ${where} with ${before}`, () => {
+                    const { index, tw, script } = build(js, passageText);
+                    const code = js ? script : tw;
+                    const at = tw.positionAt(tw.getText().indexOf(from));
+
+                    const refs = getReferencesToSymbolAt(
+                        tw.uri,
+                        at,
+                        index,
+                        true,
+                    );
+                    const renames = generateRenames(
+                        tw.uri,
+                        at,
+                        to,
+                        index,
+                    ) as WorkspaceEdit;
+
+                    expect(refs).to.have.length(written + 1);
+                    expect(
+                        TextDocument.applyEdits(
+                            code,
+                            renames.changes?.[code.uri] ?? [],
+                        ),
+                    ).to.equal(
+                        code
+                            .getText()
+                            .replace(js || passageText, () => renamed),
+                    );
+                });
+            }
+        }
+
+        it("should rename from a shorthand key in <<script>>", () => {
+            const { index, tw } = build(
+                "",
+                "<<print $gold + $inv.sword>><<script>>Object.assign(State.variables, { gold, inv: { sword } });<</script>>",
+            );
+            const rename = (key: string, newName: string) => {
+                const edit = generateRenames(
+                    tw.uri,
+                    tw.positionAt(tw.getText().indexOf(key) + 2),
+                    newName,
+                    index,
+                ) as WorkspaceEdit;
+                return TextDocument.applyEdits(
+                    tw,
+                    edit.changes?.[tw.uri] ?? [],
+                );
+            };
+
+            expect(rename("{ gold", "coins")).to.include(
+                "<<print $coins + $inv.sword>><<script>>Object.assign(State.variables, { coins: gold, inv: { sword } });",
+            );
+            expect(rename("{ sword", "blade")).to.include(
+                "<<print $gold + $inv.blade>><<script>>Object.assign(State.variables, { gold, inv: { blade: sword } });",
             );
         });
 

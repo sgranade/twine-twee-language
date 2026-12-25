@@ -236,6 +236,7 @@ export function createVariableAndPropertyReferences(
                         ? OSugarCubeSymbolKind.PropertySet
                         : OSugarCubeSymbolKind.Property,
                 ...calleeFlag(p),
+                ...shorthandFlag(p),
                 ...shapeFlags(p),
             });
     }

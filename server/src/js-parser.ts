@@ -136,7 +136,7 @@ export interface TextReplacement {
 /**
  * Label for a parsed javascript property.
  */
-export interface JSPropertyLabel extends Label, ValueShape {
+export interface JSPropertyLabel extends Label, Shorthand, ValueShape {
     /**
      * The property's prefix, if known. A reference for `subprop` from `var.prop.subprop` will
      * have a prefix of `var.prop`.
@@ -232,7 +232,7 @@ export interface ScriptVariableOccurrence extends ValueShape {
 /**
  * A story-property occurrence found by a format-specific script extractor.
  */
-export interface ScriptPropertyOccurrence extends ValueShape {
+export interface ScriptPropertyOccurrence extends Shorthand, ValueShape {
     text: string;
     at: number;
     scope: string;
@@ -628,9 +628,9 @@ function copiedPath(
  * @param value Expression being assigned.
  * @param selfPath Path being assigned (if static).
  * @param pathOf Predicate that gets an expression's path to compare with `selfPath`.
- * @returns True if assigning the value is an opaque assignment.
+ * @returns The value's shape.
  */
-function shapeOfAssignedValue(
+export function shapeOfAssignedValue(
     value: acorn.AnyNode,
     selfPath: string | undefined,
     pathOf: StaticPathOf,
@@ -1273,6 +1273,7 @@ export function objectLiteralProperties(
                 scope: path,
                 assigned,
                 isCallee: false,
+                ...shorthandFlag(prop),
                 ...shapeFlags(
                     assigned
                         ? shapeOfAssignedValue(prop.value, keyPath, pathOf)
@@ -1976,6 +1977,7 @@ function toPropertyLabel(
         prefix: property.scope,
         assigned: property.assigned,
         ...calleeFlag(property),
+        ...shorthandFlag(property),
         ...shapeFlags(property),
     };
 }
