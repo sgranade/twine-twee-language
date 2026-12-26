@@ -78,3 +78,64 @@ export function tokenize(
 
     return { tokens, complete: true };
 }
+
+/**
+ * Maps each opening delimiter's label to its closer's, as Acorn labels them.
+ */
+const closerFor: Record<string, string> = {
+    "(": ")",
+    "[": "]",
+    "{": "}",
+    "${": "}",
+};
+
+/**
+ * Delimeter-closing tokens' labels.
+ */
+export const closingDelimiters: ReadonlySet<string> = new Set(
+    Object.values(closerFor),
+);
+
+/**
+ * An opening delimiter with the token that closes it, if there is one.
+ */
+export interface DelimiterPair {
+    /** The opening token: `(`, `[`, `{` or the `${` of a template. */
+    opener: LexedToken;
+    /** The label of the closing token that fits the opener. */
+    closeLabel: string;
+    /** The token that closes it, or `undefined` if it's unclosed. */
+    closer: LexedToken | undefined;
+}
+
+/**
+ * Pair up the delimiters in a list of tokens.
+ *
+ * The delimiters don't have to balance. A closer goes with the nearest open
+ * delimiter it fits, which leaves any opened inside that one unclosed. A closer
+ * that fits nothing is ignored.
+ *
+ * @param tokens Tokens in source order.
+ * @returns A pair for each opening delimiter, in source order.
+ */
+export function pairDelimiters(tokens: readonly LexedToken[]): DelimiterPair[] {
+    const pairs: DelimiterPair[] = [];
+    const open: DelimiterPair[] = [];
+
+    for (const token of tokens) {
+        const label = token.type.label;
+        const closeLabel = closerFor[label];
+        if (closeLabel !== undefined) {
+            const pair = { opener: token, closeLabel, closer: undefined };
+            pairs.push(pair);
+            open.push(pair);
+        } else if (closingDelimiters.has(label)) {
+            const match = open.map((p) => p.closeLabel).lastIndexOf(label);
+            if (match === -1) continue;
+            open[match].closer = token;
+            open.length = match;
+        }
+    }
+
+    return pairs;
+}

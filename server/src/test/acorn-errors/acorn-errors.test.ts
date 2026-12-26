@@ -532,6 +532,39 @@ describe("Acorn Error Messages", () => {
             expectedEnd: 19,
         },
 
+        // --- Template substitutions don't hide the delimiters around them ---
+        {
+            description:
+                "an unclosed block's '{' after a template substitution",
+            input: "if (x) { y = `${a}`;",
+            expectedMessage: "Opening '{' is missing a matching '}'",
+            expectedStart: 7,
+            expectedEnd: 8,
+        },
+        {
+            description:
+                "an unclosed object's '{' after a template substitution",
+            input: "x = {a: `${b}` ",
+            expectedMessage: "Opening '{' is missing a matching '}'",
+            expectedStart: 4,
+            expectedEnd: 5,
+        },
+        {
+            description: "a mismatched close after a template substitution",
+            input: "x = {a: `${b}` ]",
+            expectedMessage: "Opening '{' is closed by ']' instead of '}'",
+            expectedStart: 15,
+            expectedEnd: 16,
+        },
+        {
+            description:
+                "the failing token when a stray close is inside a template substitution",
+            input: "foo(`${a]}`)",
+            expectedMessage: "Unexpected token ']'",
+            expectedStart: 8,
+            expectedEnd: 9,
+        },
+
         // --- Fallback span: what gets underlined when no rule matched ---
         {
             description:
