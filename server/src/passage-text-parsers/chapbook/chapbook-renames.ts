@@ -12,7 +12,12 @@ import {
     refuseInvalidPropertyName,
     refuseRename,
 } from "../types";
-import { renamedText, renameOccurrences } from "../rename-edits";
+import {
+    findReferenceAt,
+    renamedText,
+    renameOccurrences,
+    renameProperty,
+} from "../rename-edits";
 import {
     getReferencesToSymbolAt,
     isDisqualifiedConditionalAt,
@@ -116,15 +121,12 @@ export function generateRenames(
             true,
         );
         if (locations === undefined) return undefined;
-        const oldName = symbol.contents.slice(
-            symbol.contents.lastIndexOf(".") + 1,
-        );
-        return renameOccurrences(
+        return renameProperty(
             symbol.contents,
             locations,
             index,
             propertyKinds,
-            (ref) => renamedText(oldName, newName, ref),
+            newName,
         );
     }
     if (!variableKinds.includes(symbol.kind)) return null;
@@ -146,8 +148,9 @@ export function generateRenames(
 
     const conditionalReferences = locations.filter(
         (loc) =>
-            index.getAllReferencesAt(loc.uri, loc.range.start)?.kind ===
-            OChapbookSymbolKind.ConditionalReference,
+            findReferenceAt(symbol.contents, loc, index, [
+                OChapbookSymbolKind.ConditionalReference,
+            ]) !== undefined,
     );
     if (conditionalReferences.length > 0) {
         if (isReservedWord(newName)) {

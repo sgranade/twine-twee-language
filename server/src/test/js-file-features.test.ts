@@ -1373,40 +1373,66 @@ describe(".js File Story Variable References", () => {
                 ).to.equal(tw.getText().replaceAll("sword", "blade"));
             });
 
+            for (const [newName, js] of [
+                ["class", "engine.state.set('inv', { sword });\n"],
+                ["window", "engine.state.set('inv', { sword });\n"],
+                [
+                    "blade",
+                    "const blade = 2;\nengine.state.set('inv', { sword });\n",
+                ],
+            ]) {
+                it(`should refuse to rename a variable to ${newName} when it's a set literal's shorthand value in a .js`, () => {
+                    const { index, tw } = build(
+                        js,
+                        "sword: 1\n--\n{sword}",
+                        chapbook,
+                    );
+
+                    const result = generateRenames(
+                        tw.uri,
+                        tw.positionAt(tw.getText().indexOf("sword")),
+                        newName,
+                        index,
+                    );
+
+                    expect(result).to.be.instanceOf(ResponseError);
+                });
+            }
+
             // Each row is [what, .js, passage, renamed .js, renamed passage],
             // where `sword` becomes `blade` and `^` marks where the rename starts
             for (const [desc, js, passageText, jsAfter, passageAfter] of [
                 // Properties
                 [
-                    "a property from its read with a shorthand key in a vars section",
+                    "a property from its read, with a shorthand key in a vars section",
                     "",
                     "sword: 1\ninv: { sword }\n--\n{inv.^sword}",
                     "",
                     "sword: 1\ninv: { blade: sword }\n--\n{inv.blade}",
                 ],
                 [
-                    "a property from its quoted key with plain and shorthand keys in branches",
+                    "a property from its quoted key, with plain and shorthand keys in branches",
                     "",
                     "c: 1\ninv: c ? { '^sword': 1 } : c ? { sword: 2 } : { a: 1, sword }\n--\n{inv.sword}",
                     "",
                     "c: 1\ninv: c ? { 'blade': 1 } : c ? { blade: 2 } : { a: 1, blade: sword }\n--\n{inv.blade}",
                 ],
                 [
-                    "a property from its read with a shorthand key in a modifier",
+                    "a property from its read, with a shorthand key in a modifier",
                     "",
                     "inv: {}\n--\n{inv.^sword}\n\n[if Object.assign(inv, { sword })]\nHi",
                     "",
                     "inv: {}\n--\n{inv.blade}\n\n[if Object.assign(inv, { blade: sword })]\nHi",
                 ],
                 [
-                    "a property from its read with a shorthand key in a [JavaScript] block",
+                    "a property from its read, with a shorthand key in a [JavaScript] block",
                     "",
                     "{inv.^sword}\n\n[JavaScript]\nengine.state.set('inv', { sword });\n",
                     "",
                     "{inv.blade}\n\n[JavaScript]\nengine.state.set('inv', { blade: sword });\n",
                 ],
                 [
-                    "a property from its read with a shorthand key in a .js",
+                    "a property from its read, with a shorthand key in a .js",
                     "engine.state.set('inv', { sword });\n",
                     "{inv.^sword}",
                     "engine.state.set('inv', { blade: sword });\n",

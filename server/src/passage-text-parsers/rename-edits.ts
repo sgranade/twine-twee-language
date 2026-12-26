@@ -3,6 +3,38 @@ import { DocumentUri, Location, TextEdit } from "vscode-languageserver";
 import { ProjectIndex, References, Shorthand } from "../project-index";
 
 /**
+ * Find the reference to a symbol at one of its locations.
+ *
+ * It matches by name and start, since `getReferenceAt()` can return an adjacent
+ * symbol that ends where this one starts, or another at the same position (like
+ * the property in `{ gold }`).
+ *
+ * @param contents Indexed name of the symbol.
+ * @param location Location of the symbol.
+ * @param index Project index.
+ * @param kinds Kinds of reference to look for.
+ * @returns The reference, or undefined if there's none of those kinds there.
+ */
+export function findReferenceAt(
+    contents: string,
+    { uri, range: { start } }: Location,
+    index: ProjectIndex,
+    kinds: readonly number[],
+): References | undefined {
+    return kinds
+        .flatMap((kind) => index.getReferences(uri, kind) ?? [])
+        .find(
+            (ref) =>
+                ref.contents === contents &&
+                ref.locations.some(
+                    ({ range }) =>
+                        range.start.line === start.line &&
+                        range.start.character === start.character,
+                ),
+        );
+}
+
+/**
  * Rename every occurrence of a variable or property.
  *
  * @param contents Indexed name of the symbol being renamed.
@@ -19,26 +51,14 @@ export function renameOccurrences(
     kinds: readonly number[],
     replacementFor: (reference: References | undefined) => string,
 ): { [uri: DocumentUri]: TextEdit[] } {
-    // Match by start and not `getReferenceAt()`, which can return an adjacent
-    // symbol that ends where this one starts
-    const referenceAt = ({ uri, range: { start } }: Location) =>
-        kinds
-            .flatMap((kind) => index.getReferences(uri, kind) ?? [])
-            .find(
-                (ref) =>
-                    ref.contents === contents &&
-                    ref.locations.some(
-                        ({ range }) =>
-                            range.start.line === start.line &&
-                            range.start.character === start.character,
-                    ),
-            );
     const changes: { [uri: DocumentUri]: TextEdit[] } = {};
     for (const location of locations) {
         (changes[location.uri] ??= []).push(
             TextEdit.replace(
                 location.range,
-                replacementFor(referenceAt(location)),
+                replacementFor(
+                    findReferenceAt(contents, location, index, kinds),
+                ),
             ),
         );
     }
@@ -63,4 +83,27 @@ export function renamedText(
         default:
             return newName;
     }
+}
+
+/**
+ * Rename every occurrence of a property, keeping the values of shorthand keys.
+ *
+ * @param contents Property's indexed name, including its path (`inv.sword`).
+ * @param locations Every location of the property.
+ * @param index Project index.
+ * @param kinds Kinds of the property's references.
+ * @param newName New name for the path's last segment.
+ * @returns Generated renames.
+ */
+export function renameProperty(
+    contents: string,
+    locations: readonly Location[],
+    index: ProjectIndex,
+    kinds: readonly number[],
+    newName: string,
+): { [uri: DocumentUri]: TextEdit[] } {
+    const oldName = contents.slice(contents.lastIndexOf(".") + 1);
+    return renameOccurrences(contents, locations, index, kinds, (ref) =>
+        renamedText(oldName, newName, ref),
+    );
 }

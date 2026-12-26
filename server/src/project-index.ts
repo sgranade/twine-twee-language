@@ -88,6 +88,14 @@ export function shorthandKeyFlag(property: { shorthand: boolean }): Shorthand {
 }
 
 /**
+ * Spread-ready `shorthand` flag for a variable that may be a shorthand
+ * property's value or destructuring target.
+ */
+export function shorthandValueFlag(isValue: boolean): Shorthand {
+    return isValue ? { shorthand: "value" } : {};
+}
+
+/**
  * Tracks whether a reference is the macro an alias copies, such as `a` in
  * SugarCube's `Macro.add("b", "a")`.
  */
@@ -933,7 +941,7 @@ export class Index implements ProjectIndex {
      */
     replaceContents(other: Index): void {
         // Spelled out since these may not exist as properties on an index
-        // that never had them and so might not be copied
+        // that never had them, and so might not be copied
         this._storyTitle = undefined;
         this._storyTitleUri = undefined;
         this._storyData = undefined;

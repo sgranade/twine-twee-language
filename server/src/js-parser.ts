@@ -23,6 +23,7 @@ import {
     Shorthand,
     shorthandFlag,
     shorthandKeyFlag,
+    shorthandValueFlag,
     Sigiled,
     sigilFlag,
 } from "./project-index";
@@ -220,7 +221,8 @@ export interface TokenizedJSDiagnostic {
 /**
  * A story-variable occurrence found by a format-specific script extractor.
  */
-export interface ScriptVariableOccurrence extends ValueShape {
+export interface ScriptVariableOccurrence
+    extends Sigiled, Shorthand, ValueShape {
     /** The variable's name, including any sigil. */
     text: string;
     /** The text the occurrence's range covers if it differs from `text` (e.g. it excludes a sigil). */
@@ -234,8 +236,6 @@ export interface ScriptVariableOccurrence extends ValueShape {
      * reference into a reference to the temporary variable of the same name.
      */
     temporaryForm?: TextReplacement;
-    sigilOutsideRange?: boolean;
-    shorthand?: Shorthand["shorthand"];
     role?: ScriptOccurrenceRole;
     /** Name of the macro that a `macro-alias-definition` copies, if it's readable. */
     aliasTarget?: string;
@@ -1748,9 +1748,7 @@ export function extractSymbols(
             text: id.name,
             at: id.start,
             assigned: !!id._isAssignment,
-            ...shorthandFlag({
-                shorthand: shorthandStarts.has(id.start) ? "value" : undefined,
-            }),
+            ...shorthandValueFlag(shorthandStarts.has(id.start)),
             ...shapeFlags(shape),
         };
     };

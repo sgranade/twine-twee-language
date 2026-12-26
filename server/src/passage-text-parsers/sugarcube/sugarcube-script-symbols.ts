@@ -1350,6 +1350,9 @@ export function createTwineScriptExtractor({
         });
         for (const v of sigiled.variables) {
             if (deleted.has(v.at)) v.removed = true;
+            // A sigiled name can't be a shorthand value, since SugarCube turns
+            // it into a member expression
+            delete v.shorthand;
         }
         return {
             variables: [

@@ -12,7 +12,7 @@ import {
     ScriptSymbolExtractor,
     ScriptVariableOccurrence,
 } from "../../js-parser";
-import { shapeFlags, shorthandFlag } from "../../project-index";
+import { shapeFlags, shorthandValueFlag } from "../../project-index";
 import { browserGlobals } from "../host-globals";
 import {
     createScriptAnalysis,
@@ -219,11 +219,7 @@ export function createChapbookScriptExtractor({
                     text: name,
                     at: id.start,
                     assigned: false,
-                    ...shorthandFlag({
-                        shorthand: shorthandStarts.has(id.start)
-                            ? "value"
-                            : undefined,
-                    }),
+                    ...shorthandValueFlag(shorthandStarts.has(id.start)),
                     ...(storyVariableNames.has(name) // Skip known not-cond-reference names
                         ? {}
                         : { role: "conditional-reference" as const }),

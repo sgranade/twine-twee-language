@@ -13,7 +13,11 @@ import {
     refuseInvalidPropertyName,
     refuseRename,
 } from "../types";
-import { renamedText, renameOccurrences } from "../rename-edits";
+import {
+    renamedText,
+    renameOccurrences,
+    renameProperty,
+} from "../rename-edits";
 import {
     audioIdDescriptions,
     audioIdKindOf,
@@ -340,7 +344,10 @@ export function generateRenames(
         // key somewhere
         const isShorthandKey = index
             .getProjectReferences(propertyKinds)
-            .some((ref) => ref.shorthand && ref.contents === symbol.contents);
+            .some(
+                (ref) =>
+                    ref.shorthand === "key" && ref.contents === symbol.contents,
+            );
         if (!isShorthandKey) return null;
         const locations = getReferencesToSymbolAt(
             documentUri,
@@ -349,15 +356,12 @@ export function generateRenames(
             true,
         );
         if (locations === undefined) return undefined;
-        const oldName = symbol.contents.slice(
-            symbol.contents.lastIndexOf(".") + 1,
-        );
-        return renameOccurrences(
+        return renameProperty(
             symbol.contents,
             locations,
             index,
             propertyKinds,
-            (ref) => renamedText(oldName, newName, ref),
+            newName,
         );
     }
     if (!variableKinds.includes(symbol.kind)) {
