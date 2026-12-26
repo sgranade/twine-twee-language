@@ -4,6 +4,7 @@ import * as acornWalk from "acorn-walk";
 import {
     describeAssignedValue,
     ecmaScriptGlobals,
+    findShorthandStarts,
     memberChainProperties,
     objectAssignOccurrences,
     roleOccurrences,
@@ -11,7 +12,7 @@ import {
     ScriptSymbolExtractor,
     ScriptVariableOccurrence,
 } from "../../js-parser";
-import { shapeFlags } from "../../project-index";
+import { shapeFlags, shorthandFlag } from "../../project-index";
 import { browserGlobals } from "../host-globals";
 import {
     createScriptAnalysis,
@@ -200,6 +201,7 @@ export function createChapbookScriptExtractor({
 
         // Keyed by position so a read-and-write like `a += 1` yields one occurrence
         const bareNames = new Map<number, ScriptVariableOccurrence>();
+        const shorthandStarts = findShorthandStarts(ast);
         for (const scope of scopeManager.scopes) {
             for (const ref of scope.references) {
                 if (ref.resolved) continue;
@@ -217,6 +219,11 @@ export function createChapbookScriptExtractor({
                     text: name,
                     at: id.start,
                     assigned: false,
+                    ...shorthandFlag({
+                        shorthand: shorthandStarts.has(id.start)
+                            ? "value"
+                            : undefined,
+                    }),
                     ...(storyVariableNames.has(name) // Skip known not-cond-reference names
                         ? {}
                         : { role: "conditional-reference" as const }),

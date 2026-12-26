@@ -22,6 +22,7 @@ import {
     shapeFlags,
     Shorthand,
     shorthandFlag,
+    shorthandKeyFlag,
     Sigiled,
     sigilFlag,
 } from "./project-index";
@@ -234,7 +235,7 @@ export interface ScriptVariableOccurrence extends ValueShape {
      */
     temporaryForm?: TextReplacement;
     sigilOutsideRange?: boolean;
-    shorthand?: boolean;
+    shorthand?: Shorthand["shorthand"];
     role?: ScriptOccurrenceRole;
     /** Name of the macro that a `macro-alias-definition` copies, if it's readable. */
     aliasTarget?: string;
@@ -808,7 +809,7 @@ function literalKeyProperties(
                 scope: path,
                 assigned,
                 isCallee: false,
-                ...shorthandFlag(prop),
+                ...shorthandKeyFlag(prop),
                 ...shapeFlags(shape),
             },
             ...properties,
@@ -1676,6 +1677,27 @@ function computeSemanticTokens(
 }
 
 /**
+ * Find where the shorthand properties (`{ gold }`) in object literals and
+ * destructuring patterns start.
+ */
+export function findShorthandStarts(ast: acorn.Node): ReadonlySet<number> {
+    const starts = new Set<number>();
+    const addFrom = (node: acorn.ObjectExpression | acorn.ObjectPattern) => {
+        for (const prop of node.properties) {
+            if (prop.type === "Property" && prop.shorthand) {
+                starts.add(prop.key.start);
+            }
+        }
+    };
+    // The walker doesn't visit a pattern's `Property` nodes
+    acornWalk.simple(ast, {
+        ObjectExpression: addFrom,
+        ObjectPattern: addFrom,
+    });
+    return starts;
+}
+
+/**
  * Extract story-variable and story-property occurrences from a parsed JavaScript
  * program or expression.
  *
@@ -1715,6 +1737,7 @@ export function extractSymbols(
     const propertyTokens: Record<number, ScriptPropertyOccurrence> = {};
     // Kept apart as each starts where its target's own occurrence can
     const objectAssignTargets: ScriptVariableOccurrence[] = [];
+    const shorthandStarts = findShorthandStarts(ast);
 
     // Helper function to add a variable occurrence if it's an unbound (story)
     // variable and not a global
@@ -1725,6 +1748,9 @@ export function extractSymbols(
             text: id.name,
             at: id.start,
             assigned: !!id._isAssignment,
+            ...shorthandFlag({
+                shorthand: shorthandStarts.has(id.start) ? "value" : undefined,
+            }),
             ...shapeFlags(shape),
         };
     };

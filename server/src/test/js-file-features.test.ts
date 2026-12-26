@@ -1257,6 +1257,25 @@ describe(".js File Story Variable References", () => {
             );
         });
 
+        it("should rename only a sigiled name that's a shorthand value", () => {
+            // It's a mistake, as SugarCube turns `$gold` into `State.variables.gold`
+            const { index, tw } = build(
+                "",
+                "<<set $gold to 1>><<set $x to { $gold }>>",
+            );
+
+            const edit = generateRenames(
+                tw.uri,
+                tw.positionAt(tw.getText().indexOf("$gold")),
+                "$coins",
+                index,
+            ) as WorkspaceEdit;
+
+            expect(
+                TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
+            ).to.include("<<set $coins to 1>><<set $x to { $coins }>>");
+        });
+
         describe("object literal writes in Chapbook", () => {
             const chapbook = { format: "Chapbook", formatVersion: "2.3.0" };
 
@@ -1353,6 +1372,126 @@ describe(".js File Story Variable References", () => {
                     TextDocument.applyEdits(tw, edit.changes?.[tw.uri] ?? []),
                 ).to.equal(tw.getText().replaceAll("sword", "blade"));
             });
+
+            // Each row is [what, .js, passage, renamed .js, renamed passage],
+            // where `sword` becomes `blade` and `^` marks where the rename starts
+            for (const [desc, js, passageText, jsAfter, passageAfter] of [
+                // Properties
+                [
+                    "a property from its read with a shorthand key in a vars section",
+                    "",
+                    "sword: 1\ninv: { sword }\n--\n{inv.^sword}",
+                    "",
+                    "sword: 1\ninv: { blade: sword }\n--\n{inv.blade}",
+                ],
+                [
+                    "a property from its quoted key with plain and shorthand keys in branches",
+                    "",
+                    "c: 1\ninv: c ? { '^sword': 1 } : c ? { sword: 2 } : { a: 1, sword }\n--\n{inv.sword}",
+                    "",
+                    "c: 1\ninv: c ? { 'blade': 1 } : c ? { blade: 2 } : { a: 1, blade: sword }\n--\n{inv.blade}",
+                ],
+                [
+                    "a property from its read with a shorthand key in a modifier",
+                    "",
+                    "inv: {}\n--\n{inv.^sword}\n\n[if Object.assign(inv, { sword })]\nHi",
+                    "",
+                    "inv: {}\n--\n{inv.blade}\n\n[if Object.assign(inv, { blade: sword })]\nHi",
+                ],
+                [
+                    "a property from its read with a shorthand key in a [JavaScript] block",
+                    "",
+                    "{inv.^sword}\n\n[JavaScript]\nengine.state.set('inv', { sword });\n",
+                    "",
+                    "{inv.blade}\n\n[JavaScript]\nengine.state.set('inv', { blade: sword });\n",
+                ],
+                [
+                    "a property from its read with a shorthand key in a .js",
+                    "engine.state.set('inv', { sword });\n",
+                    "{inv.^sword}",
+                    "engine.state.set('inv', { blade: sword });\n",
+                    "{inv.blade}",
+                ],
+                [
+                    "a property from its shorthand key in a .js",
+                    "const sword = 1;\nengine.state.set('inv', { ^sword });\n",
+                    "{inv.sword}",
+                    "const sword = 1;\nengine.state.set('inv', { blade: sword });\n",
+                    "{inv.blade}",
+                ],
+                [
+                    "a property next to a variable that's also a shorthand key",
+                    "",
+                    "sword: 1\ninv: { sword: { sword } }\n--\n{inv.sword.^sword}",
+                    "",
+                    "sword: 1\ninv: { sword: { blade: sword } }\n--\n{inv.sword.blade}",
+                ],
+                // Variables
+                [
+                    "a variable that's a shorthand value in a vars section",
+                    "",
+                    "^sword: 1\ninv: { sword }\n--\n{inv.sword}",
+                    "",
+                    "blade: 1\ninv: { sword: blade }\n--\n{inv.sword}",
+                ],
+                [
+                    "a variable from its shorthand value in a vars section",
+                    "",
+                    "sword: 1\ninv: { ^sword, a: sword, b: { sword: sword } }\n--\n{sword}",
+                    "",
+                    "blade: 1\ninv: { sword: blade, a: blade, b: { sword: blade } }\n--\n{blade}",
+                ],
+                [
+                    "a variable that's a shorthand value in a modifier, and is an insert in spaced braces",
+                    "",
+                    "^sword: 1\ninv: {}\n--\n{ sword }\n\n[if Object.assign(inv, { sword })]\nHi",
+                    "",
+                    "blade: 1\ninv: {}\n--\n{ blade }\n\n[if Object.assign(inv, { sword: blade })]\nHi",
+                ],
+                [
+                    "a variable that's a shorthand value in a [JavaScript] block",
+                    "",
+                    "^sword: 1\n--\n[JavaScript]\nengine.state.set('inv', { sword }); f({ sword });\n",
+                    "",
+                    "blade: 1\n--\n[JavaScript]\nengine.state.set('inv', { sword: blade }); f({ sword: blade });\n",
+                ],
+                [
+                    "a variable that's a shorthand value or destructuring target in a .js",
+                    "f({ sword }, { a: sword });\n({ sword } = o);\n({ sword = sword } = o);\n",
+                    "^sword: 1\n--\n{sword}",
+                    "f({ sword: blade }, { a: blade });\n({ sword: blade } = o);\n({ sword: blade = blade } = o);\n",
+                    "blade: 1\n--\n{blade}",
+                ],
+            ]) {
+                it(`should rename ${desc}`, () => {
+                    const { index, tw, script } = build(
+                        js.replace("^", ""),
+                        passageText.replace("^", ""),
+                        chapbook,
+                    );
+                    const expected = build(jsAfter, passageAfter, chapbook);
+                    const [doc, start] = js.includes("^")
+                        ? [script, js.indexOf("^")]
+                        : [
+                              tw,
+                              tw.getText().indexOf(":: Start\n") +
+                                  ":: Start\n".length +
+                                  passageText.indexOf("^"),
+                          ];
+
+                    const edit = generateRenames(
+                        doc.uri,
+                        doc.positionAt(start),
+                        "blade",
+                        index,
+                    ) as WorkspaceEdit;
+
+                    const applied = (d: TextDocument) =>
+                        TextDocument.applyEdits(d, edit.changes?.[d.uri] ?? []);
+                    expect(applied(script)).to.equal(jsAfter);
+                    expect(applied(tw)).to.equal(expected.tw.getText());
+                });
+            }
         });
     });
 

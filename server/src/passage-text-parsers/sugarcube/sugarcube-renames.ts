@@ -5,12 +5,7 @@ import {
     TextEdit,
 } from "vscode-languageserver";
 
-import {
-    ProjectIndex,
-    ProjSymbol,
-    References,
-    Shorthand,
-} from "../../project-index";
+import { ProjectIndex } from "../../project-index";
 import { isIdentifierName } from "../../script-analysis";
 import {
     ConfigFileText,
@@ -18,6 +13,7 @@ import {
     refuseInvalidPropertyName,
     refuseRename,
 } from "../types";
+import { renamedText, renameOccurrences } from "../rename-edits";
 import {
     audioIdDescriptions,
     audioIdKindOf,
@@ -267,71 +263,6 @@ export function renameNeedsConfigs(
 }
 
 /**
- * Rename every occurrence of a variable or property.
- *
- * @param symbol Symbol being renamed.
- * @param documentUri Document URI.
- * @param position Cursor position.
- * @param index Project index.
- * @param kinds Kinds of the symbol's references.
- * @param replacementFor Gets an occurrence's new text, given its reference (if any).
- * @returns Generated renames, or undefined if renames aren't possible.
- */
-function renameOccurrences(
-    symbol: ProjSymbol,
-    documentUri: string,
-    position: Position,
-    index: ProjectIndex,
-    kinds: readonly number[],
-    replacementFor: (reference: References | undefined) => string,
-): { [uri: DocumentUri]: TextEdit[] } | undefined {
-    const locations = getReferencesToSymbolAt(
-        documentUri,
-        position,
-        index,
-        true,
-    );
-    if (locations === undefined) return undefined;
-
-    // Match by start and not `getReferenceAt()`, which can return an adjacent
-    // symbol that ends where this one starts
-    const referenceAt = ({ uri, range: { start } }: Location) =>
-        kinds
-            .flatMap((kind) => index.getReferences(uri, kind) ?? [])
-            .find(
-                (ref) =>
-                    ref.contents === symbol.contents &&
-                    ref.locations.some(
-                        ({ range }) =>
-                            range.start.line === start.line &&
-                            range.start.character === start.character,
-                    ),
-            );
-    const changes: { [uri: DocumentUri]: TextEdit[] } = {};
-    for (const location of locations) {
-        (changes[location.uri] ??= []).push(
-            TextEdit.replace(
-                location.range,
-                replacementFor(referenceAt(location)),
-            ),
-        );
-    }
-    return changes;
-}
-
-/**
- * Get a renamed key's text, keeping a shorthand key's local binding or value
- * (`{ old }` -> `{ new: old }`).
- */
-function renamedKey(
-    oldName: string,
-    newName: string,
-    reference: Shorthand | undefined,
-): string {
-    return reference?.shorthand ? `${newName}: ${oldName}` : newName;
-}
-
-/**
  * Generate renames for a SugarCube symbol.
  *
  * @param documentUri Document URI.
@@ -411,16 +342,22 @@ export function generateRenames(
             .getProjectReferences(propertyKinds)
             .some((ref) => ref.shorthand && ref.contents === symbol.contents);
         if (!isShorthandKey) return null;
+        const locations = getReferencesToSymbolAt(
+            documentUri,
+            position,
+            index,
+            true,
+        );
+        if (locations === undefined) return undefined;
         const oldName = symbol.contents.slice(
             symbol.contents.lastIndexOf(".") + 1,
         );
         return renameOccurrences(
-            symbol,
-            documentUri,
-            position,
+            symbol.contents,
+            locations,
             index,
             propertyKinds,
-            (ref) => renamedKey(oldName, newName, ref),
+            (ref) => renamedText(oldName, newName, ref),
         );
     }
     if (!variableKinds.includes(symbol.kind)) {
@@ -449,14 +386,20 @@ export function generateRenames(
         );
     }
 
-    return renameOccurrences(
-        symbol,
+    const locations = getReferencesToSymbolAt(
         documentUri,
         position,
+        index,
+        true,
+    );
+    if (locations === undefined) return undefined;
+    return renameOccurrences(
+        origContents,
+        locations,
         index,
         variableKinds,
         (ref) =>
             (ref?.sigilOutsideRange ? "" : sigil) +
-            renamedKey(origContents.slice(1), name, ref),
+            renamedText(origContents.slice(1), name, ref),
     );
 }

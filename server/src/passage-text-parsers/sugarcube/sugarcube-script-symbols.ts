@@ -25,7 +25,7 @@ import {
     StaticPathOf,
     TextReplacement,
 } from "../../js-parser";
-import { shapeFlags, shorthandFlag, ValueShape } from "../../project-index";
+import { shapeFlags, shorthandKeyFlag, ValueShape } from "../../project-index";
 import {
     createScriptAnalysis,
     findGlobalExports,
@@ -1452,7 +1452,7 @@ function extractTracedSymbols(
             ...(removed ? { removed: true } : {}),
             ...(temporaryForm ? { temporaryForm } : {}),
             sigilOutsideRange: true,
-            ...shorthandFlag({ shorthand }),
+            ...shorthandKeyFlag({ shorthand }),
             ...shapeFlags(shape),
         });
     };
@@ -1654,7 +1654,7 @@ function extractTracedSymbols(
                 scope: path,
                 assigned: false,
                 isCallee: false,
-                ...shorthandFlag({ shorthand }),
+                ...shorthandKeyFlag({ shorthand }),
             });
             if (nested)
                 captureDestructuredProperties(nested, `${path}.${name.name}`);

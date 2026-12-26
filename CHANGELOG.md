@@ -130,6 +130,7 @@ Four big changes:
 - SugarCube: Twee files that aren't open when the extension starts are now always checked against the project's T3LT config files.
 - Chapbook: Passage names and tags with special characters like `$` now complete properly.
 - Chapbook: Custom inserts and modifiers with a parenthesis in a string, comment, or regular expression, like `render: () => 'a :) x'`, no longer cause a false JavaScript error. Variables set by `engine.state.set()` calls with one are now recognized, too.
+- Chapbook: Renaming a variable no longer misses it in an object literal that uses it as both key and value.
 
 ## [1.1.5] - 2026 04 12
 

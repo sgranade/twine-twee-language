@@ -573,6 +573,10 @@ export function tokenizeTwineScript(
                     .sugaredPosition;
         }
 
+        // A sigiled name can't be a shorthand value, since SugarCube turns it
+        // into a member expression
+        if (v.shorthand === "value") delete v.shorthand;
+
         // Variable sigils need to replace the first part of the existing string
         if (sugaredText === "$" || sugaredText === "_") {
             // Save the unsugared variable name and its replacement in seenVars

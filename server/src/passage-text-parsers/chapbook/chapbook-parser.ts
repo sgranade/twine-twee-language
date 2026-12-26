@@ -29,6 +29,7 @@ import {
 import { ParseLevel } from "../../parser-types";
 import {
     calleeFlag,
+    shorthandFlag,
     ValueShape,
     shapeFlags,
     ProjectIndex,
@@ -161,6 +162,7 @@ function createVariableAndPropertyReferences(
             contents: v.contents,
             location: v.location,
             kind,
+            ...shorthandFlag(v),
             ...shapeFlags(v),
         });
     }
@@ -177,6 +179,7 @@ function createVariableAndPropertyReferences(
                     ? OChapbookSymbolKind.PropertySet
                     : OChapbookSymbolKind.Property,
             ...calleeFlag(p),
+            ...shorthandFlag(p),
             ...shapeFlags(p),
         });
     }

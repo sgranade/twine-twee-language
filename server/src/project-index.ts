@@ -58,23 +58,33 @@ export function sigilFlag(source: Sigiled): Sigiled {
 }
 
 /**
- * Tracks whether a story variable or property is a shorthand key, where the
- * key is also a JavaScript name: the local binding in a destructuring (`gold`
- * in `const { gold } = State.variables`) or the value in an object literal
- * (`gold` in `Object.assign(State.variables, { gold })`).
+ * Tracks whether a story variable or property is half of a shorthand property,
+ * where one name is both the key and a JavaScript name: the target in a
+ * destructuring (`gold` in `const { gold } = State.variables`), or the value in
+ * an object literal (`gold` in `Object.assign(State.variables, { gold })`).
  */
 export interface Shorthand {
     /**
-     * True if the occurrence is a shorthand key.
+     * Which half of a shorthand property the occurrence is, if it's in one:
+     * its key, or the value or destructuring target. In Chapbook's
+     * `inv: { gold }`, the property `inv.gold` is the key and the variable
+     * `gold` is the value.
      */
-    shorthand?: boolean;
+    shorthand?: "key" | "value";
 }
 
 /**
- * Spread-ready `shorthand` flag that's absent unless true.
+ * Spread-ready `shorthand` flag that's absent unless set.
  */
 export function shorthandFlag(source: Shorthand): Shorthand {
-    return source.shorthand ? { shorthand: true } : {};
+    return source.shorthand ? { shorthand: source.shorthand } : {};
+}
+
+/**
+ * Spread-ready `shorthand` flag for a property's key.
+ */
+export function shorthandKeyFlag(property: { shorthand: boolean }): Shorthand {
+    return property.shorthand ? { shorthand: "key" } : {};
 }
 
 /**
