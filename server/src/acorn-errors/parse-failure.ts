@@ -102,7 +102,7 @@ export class ParseFailure {
     ) {
         this.text = text;
         this.pos = err.pos ?? 0;
-        this.message = err.message.replace(/\s*\(.*?\)\s*$/, "");
+        this.message = err.message.replace(/\s*\(\d+:\d+\)\s*$/, "");
         this.parserState = err.parserState;
         this.raisedAt = err.raisedAt;
     }

@@ -591,6 +591,22 @@ describe("Acorn Error Messages", () => {
             expectedStart: 11,
             expectedEnd: 17,
         },
+        // --- Acorn messages with parentheses of their own ---
+        {
+            description: "message parens: regular expression",
+            input: "/(a/",
+            expectedMessage:
+                "Invalid regular expression: /(a/: Unterminated group",
+            expectedStart: 1,
+            expectedEnd: 4,
+        },
+        {
+            description: "message parens: super()",
+            input: "class A { constructor() { super() } }",
+            expectedMessage: "super() call outside constructor of a subclass",
+            expectedStart: 26,
+            expectedEnd: 31,
+        },
     ];
 
     for (const {
