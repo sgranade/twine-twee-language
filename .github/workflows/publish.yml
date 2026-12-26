@@ -12,6 +12,7 @@ on:
 
 permissions:
     contents: read
+    id-token: write
 
 jobs:
     publish:
@@ -40,7 +41,7 @@ jobs:
               uses: HaaLeo/publish-vscode-extension@v2
               id: publishToVSMarketplace
               with:
-                  pat: ${{ secrets.VSCE_PAT }}
+                  trustedPublishing: true
                   registryUrl: https://marketplace.visualstudio.com
                   extensionFile: ${{ steps.publishToOpenVSX.outputs.vsixPath }}
                   dryRun: ${{ inputs.dry_run || false }}
