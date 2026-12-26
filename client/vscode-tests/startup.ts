@@ -537,6 +537,54 @@ const project: Tests = {
         },
 };
 
+const scripts: Tests = {
+    "SugarCube completions join VS Code's own in the story's .js files":
+        async () => {
+            await vscode.window.showTextDocument(
+                projectFile("story/story.twee"),
+            );
+            // Add a `.` to the end of a file, then list its completions
+            const openAndAddDot = async (name: string) => {
+                const editor = await vscode.window.showTextDocument(
+                    projectFile(name),
+                );
+                const { document } = editor;
+                const end = document.positionAt(document.getText().length);
+                // The `type` command only works if the window has focus
+                assert.ok(await editor.edit((edit) => edit.insert(end, ".")));
+                return async () => {
+                    const list =
+                        await vscode.commands.executeCommand<vscode.CompletionList>(
+                            "vscode.executeCompletionItemProvider",
+                            document.uri,
+                            end.translate(0, 1),
+                            ".",
+                        );
+                    return list.items.map(({ label }) =>
+                        typeof label === "string" ? label : label.label,
+                    );
+                };
+            };
+
+            const inStory = await openAndAddDot("story/script.js");
+            let labels: string[] = [];
+            await waitUntil("both kinds of completion are listed", async () => {
+                labels = await inStory();
+                return labels.includes("gold") && labels.includes("fromJsDoc");
+            }).catch((e) => {
+                throw new Error(`${e.message}. Listed: ${labels.join(", ")}`);
+            });
+
+            // The extension leaves other .js files alone
+            const elsewhere = await openAndAddDot("elsewhere/other.js");
+            await waitUntil("VS Code's completions are listed", async () =>
+                (labels = await elsewhere()).includes("fromJsDoc"),
+            );
+            assert.ok(!labels.includes("gold"));
+            assert.deepEqual(errors, []);
+        },
+};
+
 const folders: Tests = {
     "accepting the offer creates only the folders the settings name":
         async () => {
@@ -603,6 +651,7 @@ const noFolder: Tests = {
 
 const suites: Record<string, Tests> = {
     project,
+    scripts,
     folders,
     "read-only-folder": readOnlyFolder,
     "no-folder": noFolder,

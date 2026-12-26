@@ -117,6 +117,123 @@ describe(".js File Story Variable References", () => {
         expect(await codes()).to.not.include("variable-never-set");
     });
 
+    describe("Completions", () => {
+        const passageText =
+            '<<set $gold to 1>><<set $player to { name: "Pat" }>>' +
+            "<<set _tmp to 1>><<set setup.difficulty to 1>>";
+
+        /** Completions' labels at the `|` in a script file. */
+        async function labelsAt(
+            jsWithCursor: string,
+            options?: Parameters<typeof build>[2],
+            itemDefaults = true,
+        ) {
+            const offset = jsWithCursor.indexOf("|");
+            const { index, script } = build(
+                jsWithCursor.replace("|", ""),
+                passageText,
+                options,
+            );
+            const list = await generateCompletions(
+                script,
+                script.positionAt(offset),
+                index,
+                itemDefaults,
+            );
+            return { list, labels: list?.items.map((i) => i.label) ?? [] };
+        }
+
+        for (const [js, expected] of [
+            // State roots and story data objects
+            ["State.variables.go|", ["gold"]],
+            ["State.variables.player.|", ["name"]],
+            ["State.temporary.|", ["tmp"]],
+            ["setup.d|", ["difficulty"]],
+            ['Setting.addToggle("hints", {});\nsettings.|', ["hints"]],
+            // Aliases, including in half-typed code
+            ["const v = State.variables;\nv.|", ["gold", "player"]],
+            ["const v = State.variables;\nif (v.player.|", ["name"]],
+            ["const s = setup;\ns.|\nconst t = 1;", ["difficulty"]],
+            // APIs
+            ["Sa|", ["Save"]],
+            ["Save.b|", ["Save.base64", "Save.browser"]],
+            ['Macro.add("m", { handler() { this.err| } });', ["error"]],
+            ['Story.get("A").te|', ["text"]],
+            // Modules
+            [
+                'import x from "./x.js";\nconst v = State.variables;\nv.go|',
+                ["gold"],
+            ],
+            ["export const v = State.variables;\nif (v.|", ["gold", "player"]],
+            [
+                "const v = State.variables;\nawait f(v.go|);\nexport default v;",
+                ["gold"],
+            ],
+            // Lines that look like Twee
+            [
+                "const v = State.variables;\n/*\n:: Not a passage\n*/\nv.go|",
+                ["gold"],
+            ],
+            ['const s = "<<set ";\nState.variables.go|', ["gold"]],
+            // Nothing from Twee. Every API is offered where no name is typed.
+            ["// [[|", "every API"],
+            ["const a = [[|]];", "every API"],
+            ["const a = '<<pri|", []],
+            ["const a = '<</|", "every API"],
+            ["const a = '?|", "every API"],
+            [":: Star|", []],
+            [":: Start [sc|]", []],
+            ["$go|", []],
+        ] as [string, string[] | "every API"][]) {
+            it(`should ${expected === "every API" ? "offer APIs and nothing from Twee" : `offer ${JSON.stringify(expected)}`} at ${JSON.stringify(js)} in a SugarCube project`, async () => {
+                const { labels } = await labelsAt(js, {
+                    formatVersion: "2.37.0",
+                });
+
+                if (expected !== "every API") {
+                    expect(labels).to.have.members(expected);
+                } else {
+                    expect(labels).to.include("Save");
+                    expect(labels).to.not.include("Start");
+                    expect(labels).to.not.include("set");
+                }
+            });
+        }
+
+        it("should complete in an included script", async () => {
+            const { labels } = await labelsAt("State.variables.go|", {
+                role: "included-script",
+            });
+
+            expect(labels).to.eql(["gold"]);
+        });
+
+        it("should put the edit range on each item for clients without item defaults", async () => {
+            const { list } = await labelsAt(
+                "State.variables.go|",
+                undefined,
+                false,
+            );
+
+            expect(list?.itemDefaults).to.be.undefined;
+            expect(list?.items[0].textEdit).to.eql({
+                range: Range.create(0, 16, 0, 18),
+                newText: "gold",
+            });
+        });
+
+        for (const js of ["engine.state.|", "// [[|", "go|", "// {|"]) {
+            it(`should offer nothing at ${JSON.stringify(js)} in a Chapbook project`, async () => {
+                const { list } = await labelsAt(js, {
+                    format: "Chapbook",
+                    formatVersion: "2.3.0",
+                });
+
+                expect(list).to.be.null;
+            });
+        }
+    });
+
     describe("Go to Story Property Definitions", () => {
         // Each definition as "<file>: <text>"
         function definitionsAt(

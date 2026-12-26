@@ -32,6 +32,10 @@ async function resolveVersion(which: string): Promise<string> {
     return match[1];
 }
 
+/** A script that ends with an alias whose members VS Code also knows */
+const aliasScript =
+    "/** @type {{ fromJsDoc: number }} */\nconst v = State.variables;\nv";
+
 /** Files in each suite's project. A suite that isn't here opens no folder. */
 const projects: Record<string, Record<string, string>> = {
     // The settings all differ from the defaults
@@ -53,6 +57,22 @@ const projects: Record<string, Record<string, string>> = {
             ':: StoryTitle\nTest Story\n\n:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "Test", "format-version": "1.0.0", "start": "Start"}\n\n:: Start\nHello.\n',
         "formats/test-1-0-0/format.js":
             'window.storyFormat({"name":"Test","version":"1.0.0","source":"<html><head></head><body>{{STORY_DATA}}</body></html>"});',
+    },
+    scripts: {
+        [ConfigFilename]: JSON.stringify({
+            build: {
+                storySourceFiles: ["story/**/*.{twee,js}"],
+                storyFormatPaths: ["formats"],
+                includeSourcePaths: [],
+                outputPath: "out",
+            },
+        }),
+        "story/story.twee":
+            ':: StoryTitle\nTest Story\n\n:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "SugarCube", "format-version": "2.37.3", "start": "Start"}\n\n:: Start\n<<set $gold to 1>>\n',
+        "story/script.js": aliasScript,
+        "elsewhere/other.js": aliasScript,
+        // Keeps the extension from offering to download it
+        "formats/sugarcube-2-37-3/format.js": "",
     },
     // Most of the folders in the settings are missing
     folders: {
@@ -111,7 +131,7 @@ async function main() {
     console.log(`Testing on VS Code ${version}`);
     const vscodeExecutablePath = await downloadAndUnzipVSCode(version);
 
-    const suites = ["project", "folders", "no-folder"];
+    const suites = ["project", "scripts", "folders", "no-folder"];
     // Windows ignores the folder's mode, and root can write to it anyway
     if (process.platform !== "win32" && process.getuid?.() !== 0) {
         suites.push("read-only-folder");

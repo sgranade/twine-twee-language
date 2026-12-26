@@ -86,9 +86,7 @@ const readDocument = createDocumentReader({
 const projectIndex = new Index();
 
 let hasConfigurationCapability = false;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 let hasCompletionListItemDefaults = false;
-let hasDiagnosticRelatedInformationCapability = false;
 let hasPrepareProviderCapability = false;
 let hasDocumentChangesCapability = false;
 let scriptRegistrar: ScriptFeatureRegistrar | undefined;
@@ -267,12 +265,8 @@ connection.onInitialize((params: InitializeParams) => {
     hasConfigurationCapability = !!(
         capabilities.workspace && !!capabilities.workspace.configuration
     );
-    hasDiagnosticRelatedInformationCapability = !!(
-        capabilities.textDocument &&
-        capabilities.textDocument.publishDiagnostics &&
-        capabilities.textDocument.publishDiagnostics.relatedInformation
-    );
     const canRegisterScriptFeatures = !!(
+        capabilities.textDocument?.completion?.dynamicRegistration &&
         capabilities.textDocument?.references?.dynamicRegistration &&
         capabilities.textDocument?.definition?.dynamicRegistration &&
         capabilities.textDocument?.rename?.dynamicRegistration &&
@@ -392,7 +386,7 @@ connection.onCompletion(
             document,
             params.position,
             projectIndex,
-            hasDiagnosticRelatedInformationCapability,
+            hasCompletionListItemDefaults,
         );
     },
 );

@@ -683,15 +683,18 @@ export type AccessedObject =
  *
  * @param text Script code.
  * @param dot Offset in the code of the member access's `.`.
+ * @param options Parsing options.
+ * @param options.isWholeFile True if the code is an entire `.js` file, which may be an ES module.
  * @returns The object, or undefined if it isn't one of those. That includes a
  * direct root (`State.variables`, `setup`) and paths from one.
  */
 export function accessedObjectBefore(
     text: string,
     dot: number,
+    { isWholeFile = false }: { isWholeFile?: boolean } = {},
 ): AccessedObject | undefined {
     // Acorn doesn't read a `?.` that ends the text as optional chaining
-    const [ast] = parseJS(text + "\n", true);
+    const [ast] = parseJS(text + "\n", true, 0, { isWholeFile });
     if (ast === undefined) return undefined;
     const tracer = createRootTracer(ast, text, analyzeScopes(ast));
 

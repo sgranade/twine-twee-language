@@ -2,7 +2,10 @@ import { SC2MacroInfo } from "@tt3/shared";
 import { StoryFormatParser } from "../types";
 import { allMacros, allMacroEnums } from "./macros";
 import type { SugarCubeParserAPI } from "./types";
-import { generateCompletions } from "./sugarcube-completions";
+import {
+    generateCompletions,
+    generateScriptFileCompletions,
+} from "./sugarcube-completions";
 import { getDefinitionAt } from "./sugarcube-definitions";
 import {
     generateDiagnostics,
@@ -55,6 +58,7 @@ export function getSugarCubeParser(
         parseStylesheetPassage: parseStylesheetPassage,
         generateCompletions: (document, position, deferred, index) =>
             generateCompletions(document, position, deferred, index, api),
+        generateScriptFileCompletions: generateScriptFileCompletions,
         getSpecialPassageNames: (index) =>
             completableNames(
                 specialPassageNames,

@@ -196,7 +196,7 @@ export type CompletionSite =
            */
           valueEnd: number;
       }
-    /** A script passage or a `<<script>>` macro's body */
+    /** A script passage, a `<<script>>` macro's body, or a script file */
     | {
           kind: "script";
           language: "javascript" | "twinescript";
@@ -205,6 +205,10 @@ export type CompletionSite =
            * Document offsets of the start and end of the script's code.
            */
           code: { start: number; end: number };
+          /**
+           * Is the code an entire script file, which can be an ES module?
+           */
+          isWholeFile?: boolean;
       }
     /**
      * TwineScript in markup: a link's setter, or the value of a
@@ -1177,6 +1181,27 @@ function isScriptPassageHeader(header: string): boolean {
         tagList?.close !== undefined &&
         tagList.tags.some((t) => unescapeHeaderText(t.text) === "script")
     );
+}
+
+/**
+ * Get the script site of a completion position in a script file.
+ *
+ * @param document Script file containing the position.
+ * @param position Completion position.
+ * @returns The position's site.
+ */
+export function scriptFileSiteAt(
+    document: TextDocument,
+    position: Position,
+): Extract<CompletionSite, { kind: "script" }> {
+    const text = document.getText();
+    return {
+        kind: "script",
+        language: "javascript",
+        path: pathEndingAt(text, document.offsetAt(position)),
+        code: { start: 0, end: text.length },
+        isWholeFile: true,
+    };
 }
 
 /**

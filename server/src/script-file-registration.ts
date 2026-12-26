@@ -1,4 +1,5 @@
 import {
+    CompletionRequest,
     DefinitionRequest,
     DidChangeTextDocumentNotification,
     DidCloseTextDocumentNotification,
@@ -60,7 +61,7 @@ export interface ScriptFeatureRegistrarDeps {
 }
 
 /**
- * Registers text sync, references, definition and rename for the
+ * Registers text sync, completions, references, definition, and rename for the
  * project `.js` files and no others, re-registering whenever that set changes.
  */
 export class ScriptFeatureRegistrar {
@@ -98,6 +99,11 @@ export class ScriptFeatureRegistrar {
                 syncKind: TextDocumentSyncKind.Full,
             }),
             client.register(DidCloseTextDocumentNotification.type, options),
+            client.register(CompletionRequest.type, {
+                ...options,
+                // Not a trigger in Twee files, where it also ends sentences
+                triggerCharacters: ["."],
+            }),
             client.register(ReferencesRequest.type, options),
             client.register(DefinitionRequest.type, options),
             client.register(RenameRequest.type, {

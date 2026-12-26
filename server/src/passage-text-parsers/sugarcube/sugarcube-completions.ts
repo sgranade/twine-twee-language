@@ -46,6 +46,7 @@ import {
     CompletionSite,
     OpenContainer,
     Path,
+    scriptFileSiteAt,
 } from "./sugarcube-completion-context";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
 import {
@@ -608,6 +609,7 @@ function generateTracedMemberCompletions(
     const object = accessedObjectBefore(
         document.getText().slice(code.start, code.end),
         dot - code.start,
+        { isWholeFile: site.isWholeFile },
     );
     if (object === undefined) return undefined;
     const typed = path.text.slice(dotInPath + 1);
@@ -1182,8 +1184,8 @@ function generateMarkupTwineScriptCompletions(
 }
 
 /**
- * Generate completions in script code (a script passage or a `<<script>>`
- * macro's body).
+ * Generate completions in script code (a script passage, a `<<script>>`
+ * macro's body, or a script file).
  *
  * @param document Document in which to generate the completions.
  * @param site The position's script site.
@@ -1216,6 +1218,28 @@ function generateScriptCompletions(
         index,
         "script",
     );
+}
+
+/**
+ * Generate SugarCube completions in a script file.
+ *
+ * @param document Script file in which to generate the completions.
+ * @param position Completion position.
+ * @param index Project index.
+ * @returns Completions list, or null if there are no completions.
+ */
+export function generateScriptFileCompletions(
+    document: TextDocument,
+    position: Position,
+    index: ProjectIndex,
+): CompletionList | null {
+    const generated = generateScriptCompletions(
+        document,
+        scriptFileSiteAt(document, position),
+        undefined,
+        index,
+    );
+    return generated === null ? null : buildCompletionList(generated);
 }
 
 /**

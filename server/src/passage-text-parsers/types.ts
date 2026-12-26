@@ -121,6 +121,20 @@ export interface StoryFormatParser {
         index: ProjectIndex,
     ): CompletionList | null;
     /**
+     * Generate completions at a position in a script file.
+     * `generateCompletions` doesn't run on script files.
+     *
+     * @param document Script file to generate completions in.
+     * @param position Position in the file to generate completions.
+     * @param index Twine project index.
+     * @returns Completion list, or null for no completions.
+     */
+    generateScriptFileCompletions?(
+        document: TextDocument,
+        position: Position,
+        index: ProjectIndex,
+    ): CompletionList | null;
+    /**
      * Get the format's special passage names to offer as completions in a
      * passage header's name.
      *
