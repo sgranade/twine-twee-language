@@ -9,6 +9,14 @@ on:
                 description: "Dry run w/o publishing"
                 type: boolean
                 default: true
+            publish_to_ovsx:
+                description: "Publish to Open VSX"
+                type: boolean
+                default: true
+            publish_to_vs_marketplace:
+                description: "Publish to Visual Studio Marketplace"
+                type: boolean
+                default: true
 
 permissions:
     contents: read
@@ -31,6 +39,7 @@ jobs:
             - name: Install Packages
               run: npm ci
             - name: Publish to Open VSX
+              if: ${{ inputs.publish_to_ovsx }}
               uses: HaaLeo/publish-vscode-extension@v2
               id: publishToOpenVSX
               with:
@@ -38,6 +47,7 @@ jobs:
                   registryUrl: https://open-vsx.org
                   dryRun: ${{ inputs.dry_run || false }}
             - name: Publish to Visual Studio Marketplace
+              if: ${{ inputs.publish_to_vs_marketplace }}
               uses: HaaLeo/publish-vscode-extension@v2
               id: publishToVSMarketplace
               with:
