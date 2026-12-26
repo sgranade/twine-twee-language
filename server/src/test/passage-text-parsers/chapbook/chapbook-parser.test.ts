@@ -4426,6 +4426,152 @@ describe("Chapbook Parser", () => {
                     },
                 });
             });
+
+            // Parse a passage after a `:: Passage` header line
+            function parseEnginePassage(
+                passage: string,
+                parseLevel = ParseLevel.Full,
+            ): MockCallbacks {
+                const header = ":: Passage\n";
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    content: header + passage,
+                    callbacks: callbacks,
+                    parseLevel: parseLevel,
+                });
+                state.storyFormat = {
+                    format: "Chapbook",
+                    formatVersion: "2.0.1",
+                };
+                uut.getChapbookParser(undefined)?.parsePassageText(
+                    passage,
+                    header.length,
+                    state,
+                );
+                return callbacks;
+            }
+
+            for (const [description, properties] of [
+                [
+                    "a closing paren in a string",
+                    "match: /hi\\s/, render: () => 'a :) x'",
+                ],
+                [
+                    "an opening paren in a string",
+                    "match: /hi\\s/, render: () => 'a :( x'",
+                ],
+                [
+                    "a paren in a template literal",
+                    "match: /hi\\s/, render: () => `:) ${f(1)} :(`",
+                ],
+                ["a paren in a regular expression", "match: /^smile\\)\\s/i"],
+                ["a paren in a block comment", "/* :) */ match: /hi\\s/"],
+                ["a paren in a line comment", "// :(\nmatch: /hi\\s/"],
+            ]) {
+                for (const [group, kind] of [
+                    ["inserts", OChapbookSymbolKind.CustomInsert],
+                    ["modifiers", OChapbookSymbolKind.CustomModifier],
+                ] as const) {
+                    it(`should capture custom ${group} with ${description}`, () => {
+                        const callbacks = parseEnginePassage(
+                            `[javascript]\nengine.extend('2.0.0', () => { engine.template.${group}.add({${properties}}); });\n`,
+                        );
+
+                        expect(callbacks.definitions.map((d) => d.kind)).to.eql(
+                            [kind],
+                        );
+                        expect(callbacks.errors).to.be.empty;
+                    });
+                }
+            }
+
+            const insert = "engine.template.inserts.add({match: /hi\\s/});";
+            for (const [description, passage] of [
+                [
+                    "a stray '}' before it",
+                    `engine.extend('2.0.0', () => { foo(}); ${insert} });`,
+                ],
+                [
+                    "a missing '{' before it",
+                    `engine.extend('2.0.0', () => { a.map(() => b; }); ${insert} });`,
+                ],
+                [
+                    "an unterminated string before it",
+                    `engine.extend('2.0.0', () => { let a = 'b;\n${insert} });`,
+                ],
+                [
+                    "an unterminated string after it",
+                    `engine.extend('2.0.0', () => { ${insert}\nlet a = 'b;\n});`,
+                ],
+                [
+                    "an unterminated string in an earlier call",
+                    `engine.extend('2.0.0', () => { foo('a);\n});\nengine.extend('2.0.0', () => { ${insert} });`,
+                ],
+                [
+                    "an unclosed earlier call",
+                    `engine.extend('2.0.0', () => {\nengine.extend('2.0.0', () => { ${insert} });`,
+                ],
+                [
+                    "a syntax error and a paren in a string before it",
+                    `engine.extend('2.0.0', () => { foo(a b, ':)'); ${insert} });`,
+                ],
+                [
+                    "an unclosed comment that ends inside an earlier insert",
+                    `engine.extend('2.0.0', () => {\n/*\nengine.template.inserts.add({ /* a */ match: /a\\s/, render: () => 'b' });\n${insert} });`,
+                ],
+                [
+                    "an unclosed template literal before it",
+                    `engine.extend('2.0.0', () => { engine.template.inserts.add({match: /a\\s/, render: () => \`b});\nengine.template.inserts.add({match: /hi\\s/, render: () => \`c\`});\nengine.template.inserts.add({match: /d\\s/, render: () => \`:) e\`}); });`,
+                ],
+            ]) {
+                it(`should capture a custom insert despite ${description}`, () => {
+                    const { definitions } = parseEnginePassage(
+                        `[javascript]\n${passage}\n`,
+                    );
+
+                    expect(definitions.map((d) => d.contents)).to.include(
+                        "hi\\s",
+                    );
+                });
+            }
+
+            it("should keep calls apart when strings in them have opposite parens", () => {
+                const callbacks = parseEnginePassage(
+                    "[javascript]\n" +
+                        "engine.extend('2.0.0', () => { engine.template.inserts.add({match: /a\\s/, name: ':('}); });\n" +
+                        "engine.extend('2.0.0', () => { engine.template.inserts.add({match: /b\\s/, name: ':)'}); });\n",
+                );
+
+                expect(callbacks.definitions.map((d) => d.contents)).to.eql([
+                    ":(",
+                    ":)",
+                ]);
+                expect(callbacks.errors).to.be.empty;
+            });
+
+            it("should capture custom inserts despite unbalanced quotes and parens in prose when only parsing passage names", () => {
+                const block = `[javascript]\nengine.extend('2.0.0', () => { ${insert} });\n`;
+                const { definitions } = parseEnginePassage(
+                    `It's :(\n${block}[continue]\nIt's \`:)\n${block}`,
+                    ParseLevel.PassageNames,
+                );
+
+                expect(definitions.map((d) => d.contents)).to.eql([
+                    "hi\\s",
+                    "hi\\s",
+                ]);
+            });
+
+            for (const value of ["':)'", "':('", "/* :) */ 1", "/* :( */ 1"]) {
+                it(`should capture a variable set to ${value} when only parsing passage names`, () => {
+                    const { references } = parseEnginePassage(
+                        `[javascript]\nengine.state.set('v', ${value});\n`,
+                        ParseLevel.PassageNames,
+                    );
+
+                    expect(references.map((r) => r.contents)).to.eql(["v"]);
+                });
+            }
         });
     });
 
