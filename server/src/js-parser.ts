@@ -443,6 +443,7 @@ const builtInJSObjectInstanceProperties = new Set([
 // Built-in method names. These are only exempt when the property is called
 // (`$arr.push(x)`), so a plain read like `$player.keys` still warns.
 const builtInJSMethodNames = new Set([
+    // Array
     "push",
     "pop",
     "shift",
@@ -465,6 +466,18 @@ const builtInJSMethodNames = new Set([
     "sort",
     "reverse",
     "flat",
+    "at",
+    "copyWithin",
+    "fill",
+    "findLast",
+    "findLastIndex",
+    "flatMap",
+    "reduceRight",
+    "toReversed",
+    "toSorted",
+    "toSpliced",
+    "with",
+    // String
     "trim",
     "toUpperCase",
     "toLowerCase",
@@ -476,9 +489,32 @@ const builtInJSMethodNames = new Set([
     "padEnd",
     "repeat",
     "charAt",
+    "charCodeAt",
+    "codePointAt",
+    "isWellFormed",
+    "localeCompare",
+    "match",
+    "matchAll",
+    "normalize",
+    "replaceAll",
+    "search",
+    "substr",
+    "substring",
+    "toLocaleLowerCase",
+    "toLocaleUpperCase",
+    "toWellFormed",
+    "trimEnd",
+    "trimLeft",
+    "trimRight",
+    "trimStart",
+    // Object
     "toString",
     "valueOf",
     "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    // Map, Set (and Array's `keys`, `values` and `entries`)
     "get",
     "set",
     "has",
@@ -488,9 +524,70 @@ const builtInJSMethodNames = new Set([
     "keys",
     "values",
     "entries",
+    // Promise
     "then",
     "catch",
     "finally",
+    // Number
+    "toExponential",
+    "toFixed",
+    "toPrecision",
+    // Date
+    "getDate",
+    "getDay",
+    "getFullYear",
+    "getHours",
+    "getMilliseconds",
+    "getMinutes",
+    "getMonth",
+    "getSeconds",
+    "getTime",
+    "getTimezoneOffset",
+    "getUTCDate",
+    "getUTCDay",
+    "getUTCFullYear",
+    "getUTCHours",
+    "getUTCMilliseconds",
+    "getUTCMinutes",
+    "getUTCMonth",
+    "getUTCSeconds",
+    "setDate",
+    "setFullYear",
+    "setHours",
+    "setMilliseconds",
+    "setMinutes",
+    "setMonth",
+    "setSeconds",
+    "setTime",
+    "setUTCDate",
+    "setUTCFullYear",
+    "setUTCHours",
+    "setUTCMilliseconds",
+    "setUTCMinutes",
+    "setUTCMonth",
+    "setUTCSeconds",
+    "toDateString",
+    "toISOString",
+    "toJSON",
+    "toLocaleDateString",
+    "toLocaleTimeString",
+    "toTimeString",
+    "toUTCString",
+    // RegExp
+    "exec",
+    "test",
+    // Set
+    "difference",
+    "intersection",
+    "isDisjointFrom",
+    "isSubsetOf",
+    "isSupersetOf",
+    "symmetricDifference",
+    "union",
+    // Function
+    "apply",
+    "bind",
+    "call",
 ]);
 
 /**
@@ -1269,10 +1366,12 @@ function isGlobalObjectScope(
  * Does a property reference correspond to a built-in JS object's instance property?
  *
  * @param property Property to reference inspect, w/its full path in `contents`.
+ * @param addedMethodNames Names of methods the story format adds to built-in JS objects.
  * @returns True if the property matches a built-in property or called built-in method.
  */
 export function isBuiltinJSProperty(
     property: Pick<Label, "contents"> & Callable,
+    addedMethodNames?: ReadonlySet<string>,
 ): boolean {
     // The property name is the last segment of its full path (`prop2` in
     // `var.prop1.prop2`). Instance properties are exempt anywhere; method names
@@ -1280,7 +1379,8 @@ export function isBuiltinJSProperty(
     const name = property.contents.split(".").pop() || "";
     return (
         builtInJSObjectInstanceProperties.has(name) ||
-        (!!property.isCallee && builtInJSMethodNames.has(name))
+        (!!property.isCallee &&
+            (builtInJSMethodNames.has(name) || !!addedMethodNames?.has(name)))
     );
 }
 

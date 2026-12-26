@@ -60,6 +60,14 @@ describe(".js File Story Variable References", () => {
         return { index, tw, script };
     }
 
+    // Get the text in the .tw file of each name that's reported as never set
+    async function neverSetTexts(...args: Parameters<typeof build>) {
+        const { index, tw } = build(...args);
+        return (await generateDiagnostics(tw, index))
+            .filter((d) => d.code === "variable-never-set")
+            .map((d) => tw.getText(d.range));
+    }
+
     it("should find .tw and .js references from a story variable in a .js file", () => {
         const { index, script } = build("State.variables.gold = 2;\n");
 
@@ -337,17 +345,12 @@ describe(".js File Story Variable References", () => {
     describe("Chapbook vars-Section Object Literals", () => {
         const chapbook = { format: "Chapbook", formatVersion: "2.3.0" };
 
-        async function neverSetTexts(passageText: string) {
-            const { index, tw } = build("", passageText, chapbook);
-            return (await generateDiagnostics(tw, index))
-                .filter((d) => d.code === "variable-never-set")
-                .map((d) => tw.getText(d.range));
-        }
-
         it("should count a literal's keys, nested keys included, as property writes", async () => {
             expect(
                 await neverSetTexts(
+                    "",
                     "player: {hp: 3, stats: {str: 1}}\n--\n{player.hp} {player.stats.str} {player.mp}",
+                    chapbook,
                 ),
             ).to.eql(["mp"]);
         });
@@ -355,7 +358,9 @@ describe(".js File Story Variable References", () => {
         it("should count the keys of a literal on a conditional line", async () => {
             expect(
                 await neverSetTexts(
+                    "",
                     "hasHp: true\nplayer (hasHp): {hp: 3}\n--\n{player.hp}",
+                    chapbook,
                 ),
             ).to.eql([]);
         });
@@ -363,7 +368,9 @@ describe(".js File Story Variable References", () => {
         it("should make only an opaque key's path opaque", async () => {
             expect(
                 await neverSetTexts(
+                    "",
                     "src.fn: 1\nplayer: {inv: src.fn(), hp: 1}\n--\n{player.inv.size} {player.hpp}",
+                    chapbook,
                 ),
             ).to.eql(["hpp"]);
         });
@@ -371,7 +378,9 @@ describe(".js File Story Variable References", () => {
         it("should check a spread against its shape source", async () => {
             expect(
                 await neverSetTexts(
+                    "",
                     "base.hp: 1\nplayer: {...base}\n--\n{player.hp} {player.hpp}",
+                    chapbook,
                 ),
             ).to.eql(["hpp"]);
         });
@@ -425,17 +434,6 @@ describe(".js File Story Variable References", () => {
     });
 
     describe("Shape Sources", () => {
-        async function neverSetTexts(
-            js: string,
-            passageText: string,
-            options: { format?: string; formatVersion?: string } = {},
-        ) {
-            const { index, tw } = build(js, passageText, options);
-            return (await generateDiagnostics(tw, index))
-                .filter((d) => d.code === "variable-never-set")
-                .map((d) => tw.getText(d.range));
-        }
-
         it("should check a .tw read of a copy a .js made against its source", async () => {
             expect(
                 await neverSetTexts(
@@ -473,21 +471,14 @@ describe(".js File Story Variable References", () => {
     });
 
     describe("Chained engine.state.get in Chapbook", () => {
-        async function neverSetTexts(js: string, passageText: string) {
-            const { index, tw } = build(js, passageText, {
-                format: "Chapbook",
-                formatVersion: "2.3.0",
-            });
-            return (await generateDiagnostics(tw, index))
-                .filter((d) => d.code === "variable-never-set")
-                .map((d) => tw.getText(d.range));
-        }
+        const chapbook = { format: "Chapbook", formatVersion: "2.3.0" };
 
         it("should count a write through a chained get as setting the path", async () => {
             expect(
                 await neverSetTexts(
                     "engine.state.set('player.name', 'a');\nengine.state.get('player').hp = 3;\n",
                     "{player.hp}",
+                    chapbook,
                 ),
             ).to.eql([]);
         });
@@ -496,7 +487,7 @@ describe(".js File Story Variable References", () => {
             const { index, script } = build(
                 "engine.state.set('player.name', 'a');\nengine.state.get('player').hpp;\n",
                 "{player.name}",
-                { format: "Chapbook", formatVersion: "2.3.0" },
+                chapbook,
             );
 
             expect(
@@ -511,6 +502,7 @@ describe(".js File Story Variable References", () => {
                 await neverSetTexts(
                     "engine.state.set('player.stats.str', 1);\nengine.state.set('s', engine.state.get('player').stats);\n",
                     "{s.str} {s.stt}",
+                    chapbook,
                 ),
             ).to.eql(["stt"]);
         });
@@ -519,7 +511,7 @@ describe(".js File Story Variable References", () => {
             const { index, script } = build(
                 "engine.state.set('list', []);\nengine.state.set('inv', []);\nengine.state.get('list')[0].x;\nengine.state.get('inv').push(1).y;\n",
                 "{list} {inv}",
-                { format: "Chapbook", formatVersion: "2.3.0" },
+                chapbook,
             );
 
             expect(
@@ -533,7 +525,7 @@ describe(".js File Story Variable References", () => {
             const { index, tw, script } = build(
                 "engine.state.set('player.hp', 1);\nengine.state.get('player').hp = 2;\n",
                 "{player.hp}",
-                { format: "Chapbook", formatVersion: "2.3.0" },
+                chapbook,
             );
             const chained = script.positionAt(
                 script.getText().lastIndexOf("hp"),
@@ -565,13 +557,6 @@ describe(".js File Story Variable References", () => {
     });
 
     describe("Object Literals Written to Story State", () => {
-        async function neverSetTexts(js: string, passageText: string) {
-            const { index, tw } = build(js, passageText);
-            return (await generateDiagnostics(tw, index))
-                .filter((d) => d.code === "variable-never-set")
-                .map((d) => tw.getText(d.range));
-        }
-
         it("should count a .js literal's keys as property writes", async () => {
             expect(
                 await neverSetTexts(
@@ -696,6 +681,111 @@ describe(".js File Story Variable References", () => {
         });
     });
 
+    describe("Built-in Methods", () => {
+        const formats = {
+            SugarCube: {
+                formatVersion: "2.37.3",
+                set: "<<set $x to [1]>>",
+                use: (code: string) => `<<run $${code}>>`,
+            },
+            Chapbook: {
+                formatVersion: "2.3.0",
+                set: "x: [1]\n--\n",
+                use: (code: string) => `{${code}}`,
+            },
+        };
+        type Format = keyof typeof formats;
+
+        const jsMethods = `
+            at copyWithin fill findLast findLastIndex flatMap reduceRight
+            toReversed toSorted toSpliced with
+            charCodeAt codePointAt isWellFormed localeCompare match matchAll
+            normalize replaceAll search substr substring toLocaleLowerCase
+            toLocaleUpperCase toWellFormed trimEnd trimLeft trimRight trimStart
+            toExponential toFixed toPrecision
+            getDate getDay getFullYear getHours getMilliseconds getMinutes
+            getMonth getSeconds getTime getTimezoneOffset getUTCDate getUTCDay
+            getUTCFullYear getUTCHours getUTCMilliseconds getUTCMinutes
+            getUTCMonth getUTCSeconds
+            setDate setFullYear setHours setMilliseconds setMinutes setMonth
+            setSeconds setTime setUTCDate setUTCFullYear setUTCHours
+            setUTCMilliseconds setUTCMinutes setUTCMonth setUTCSeconds
+            toDateString toISOString toJSON toLocaleDateString toLocaleString
+            toLocaleTimeString toTimeString toUTCString
+            exec test
+            difference intersection isDisjointFrom isSubsetOf isSupersetOf
+            symmetricDifference union
+            apply bind call
+            isPrototypeOf propertyIsEnumerable
+        `
+            .trim()
+            .split(/\s+/);
+        const sugarCubeMethods = `
+            concatUnique count countWith deleteAll deleteAt deleteFirst
+            deleteLast deleteWith first includesAll includesAny last pluck
+            pluckMany pushUnique random randomMany shuffle toShuffled toUnique
+            unshiftUnique
+            splitOrEmpty toLocaleUpperFirst toUpperFirst
+            clamp
+            partial
+        `
+            .trim()
+            .split(/\s+/);
+
+        for (const [format, desc, methods, warns] of [
+            ["SugarCube", "JavaScript's", jsMethods, false],
+            ["Chapbook", "JavaScript's", jsMethods, false],
+            ["SugarCube", "SugarCube's", sugarCubeMethods, false],
+            ["Chapbook", "SugarCube's", sugarCubeMethods, true],
+        ] as [Format, string, string[], boolean][]) {
+            it(`should ${warns ? "" : "not "}warn on calls to ${desc} methods in ${format}`, async () => {
+                const { formatVersion, set, use } = formats[format];
+
+                const result = await neverSetTexts(
+                    "",
+                    set + methods.map((name) => use(`x.${name}()`)).join(" "),
+                    { format, formatVersion },
+                );
+
+                expect(result).to.eql(warns ? methods : []);
+            });
+        }
+
+        for (const [desc, uses, expected] of [
+            [
+                "a method called through an alias",
+                "<<run const l = $x; l.first(); l.at(0)>>",
+                [],
+            ],
+            [
+                "a method called on a property",
+                "<<set $x.bag to [1]>><<run $x.bag.first()>>",
+                [],
+            ],
+            ["an unknown method", "<<run $x.nope()>>", ["nope"]],
+            [
+                "uncalled methods",
+                "<<print $x.first + $x.map + $x.at>>",
+                ["first", "map", "at"],
+            ],
+            [
+                "destructured methods",
+                "<<run const { map, first } = $x>>",
+                ["map", "first"],
+            ],
+        ] as [string, string, string[]][]) {
+            it(`should ${expected.length ? "" : "not "}warn on ${desc} in SugarCube`, async () => {
+                const { formatVersion, set } = formats.SugarCube;
+
+                const result = await neverSetTexts("", set + uses, {
+                    formatVersion,
+                });
+
+                expect(result).to.eql(expected);
+            });
+        }
+    });
+
     describe("Opaque Assignments", () => {
         describe("SugarCube", () => {
             async function sugarCubeNeverSetCodes(js: string) {
@@ -756,17 +846,6 @@ describe(".js File Story Variable References", () => {
     });
 
     describe("object literal writes in SugarCube", () => {
-        async function neverSetTexts(
-            js: string,
-            passageText: string,
-            options: { format?: string; formatVersion?: string } = {},
-        ) {
-            const { index, tw } = build(js, passageText, options);
-            return (await generateDiagnostics(tw, index))
-                .filter((d) => d.code === "variable-never-set")
-                .map((d) => tw.getText(d.range));
-        }
-
         it("should count a literal's keys assigned to a sigiled variable in TwineScript", async () => {
             expect(
                 await neverSetTexts(
@@ -1639,17 +1718,6 @@ describe(".js File Story Variable References", () => {
     });
 
     describe("SugarCube setup Object Properties", () => {
-        async function neverSetTexts(
-            js: string,
-            passageText: string,
-            role: ScriptFileRole = "story-script",
-        ) {
-            const { index, tw } = build(js, passageText, { role });
-            return (await generateDiagnostics(tw, index))
-                .filter((d) => d.code === "variable-never-set")
-                .map((d) => tw.getText(d.range));
-        }
-
         it("should count a .js write to a setup property and still warn on a typo", async () => {
             expect(
                 await neverSetTexts(
@@ -1664,7 +1732,7 @@ describe(".js File Story Variable References", () => {
                 await neverSetTexts(
                     "setup.maxHp = 10;\n",
                     "<<print setup.maxHp>>",
-                    "included-script",
+                    { role: "included-script" },
                 ),
             ).to.eql([]);
         });
@@ -1825,28 +1893,12 @@ describe(".js File Story Variable References", () => {
     });
 
     describe("SugarCube Setting Object", () => {
-        async function neverSetTexts(
-            js: string,
-            passageText: string,
-            role: ScriptFileRole = "story-script",
-            formatVersion?: string,
-        ) {
-            const { index, tw } = build(js, passageText, {
-                role,
-                formatVersion,
-            });
-            return (await generateDiagnostics(tw, index))
-                .filter((d) => d.code === "variable-never-set")
-                .map((d) => tw.getText(d.range));
-        }
-
         it("should count a Setting.addValue even when the project targets a version before 2.37.0", async () => {
             expect(
                 await neverSetTexts(
                     'Setting.addValue("music", {});\n',
                     "<<if settings.music>><</if>>",
-                    "story-script",
-                    "2.20.0",
+                    { formatVersion: "2.20.0" },
                 ),
             ).to.eql([]);
         });
@@ -1927,7 +1979,7 @@ describe(".js File Story Variable References", () => {
                 await neverSetTexts(
                     'Setting.addToggle("music", {});\n',
                     "<<if settings.music>><</if>>",
-                    "included-script",
+                    { role: "included-script" },
                 ),
             ).to.eql([]);
         });

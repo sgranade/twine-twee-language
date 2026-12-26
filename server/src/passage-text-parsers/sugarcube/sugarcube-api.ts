@@ -120,6 +120,46 @@ export function isStoryDataObject(name: string): name is StoryDataObject {
     return (storyDataObjects as readonly string[]).includes(name);
 }
 
+/**
+ * Names of the methods SugarCube adds to the prototypes of JavaScript's
+ * built-in types, which can be called on any variable. Ones that share a name
+ * with a JavaScript method (`delete`, `splice`) are left out.
+ *
+ * Taken from `src/extensions/ecmascript-extensions.js` at v2.37.3.
+ */
+export const prototypeMethodNames: ReadonlySet<string> = new Set([
+    // Array (`count`, `first` and `last` are on String too)
+    "concatUnique",
+    "count",
+    "countWith",
+    "deleteAll",
+    "deleteAt",
+    "deleteFirst",
+    "deleteLast",
+    "deleteWith",
+    "first",
+    "includesAll",
+    "includesAny",
+    "last",
+    "pluck",
+    "pluckMany",
+    "pushUnique",
+    "random",
+    "randomMany",
+    "shuffle",
+    "toShuffled",
+    "toUnique",
+    "unshiftUnique",
+    // String
+    "splitOrEmpty",
+    "toLocaleUpperFirst",
+    "toUpperFirst",
+    // Number
+    "clamp",
+    // Function
+    "partial",
+]);
+
 const inlineCode = (path: string) => `\`${path}\``;
 
 /*

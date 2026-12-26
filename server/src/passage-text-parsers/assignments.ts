@@ -47,6 +47,11 @@ export interface NeverSetCheck {
     builtInProperties: Iterable<string>;
     /** Built-in variables whose properties are indexed (e.g. SugarCube's `setup`). */
     indexedBuiltInVariables?: Iterable<string>;
+    /**
+     * Names of the methods the story format adds to JavaScript's built-in
+     * types. Only a call to one is exempt from the check.
+     */
+    builtInMethodNames?: ReadonlySet<string>;
     /** Diagnostic message for a variable or property that's never set. */
     message: string;
 }
@@ -107,9 +112,12 @@ export function generateNeverAssignedToDiagnostics(
         }
     }
     for (const propRef of index.getReferences(uri, check.propertyKind) ?? []) {
-        // Don't report built-in JS properties, those that hang off of an opaque item,
+        // Don't report built-in properties and methods, those that hang off of an opaque item,
         // or those that match shape sources
-        if (!isBuiltinJSProperty(propRef) && !isSet(propRef.contents)) {
+        if (
+            !isBuiltinJSProperty(propRef, check.builtInMethodNames) &&
+            !isSet(propRef.contents)
+        ) {
             diagnostics.push(
                 ...referencesToDiagnostics(
                     index,

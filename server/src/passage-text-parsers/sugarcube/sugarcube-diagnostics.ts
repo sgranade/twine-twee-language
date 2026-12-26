@@ -16,6 +16,7 @@ import { allMacros, isBuiltInChildTag, isBuiltInMacro } from "./macros";
 import {
     builtinVars,
     builtInVarsAndProperties,
+    prototypeMethodNames,
     storyDataObjects,
 } from "./sugarcube-api";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
@@ -169,6 +170,7 @@ export function generateDiagnostics(
             builtInVariables: builtinVars,
             builtInProperties: builtInVarsAndProperties,
             indexedBuiltInVariables: storyDataObjects,
+            builtInMethodNames: prototypeMethodNames,
             message:
                 "This isn't set in any <<set>> macro, setter link, or JavaScript section; make sure you've spelled it correctly.",
         }),
