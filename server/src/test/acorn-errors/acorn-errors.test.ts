@@ -419,6 +419,119 @@ describe("Acorn Error Messages", () => {
             expectedEnd: 17,
         },
 
+        // --- Delimiters closed after the failure aren't unclosed ---
+        {
+            description: "the failing token in a call that's closed later",
+            input: "foo(a b)",
+            expectedMessage: "Unexpected token 'b'",
+            expectedStart: 6,
+            expectedEnd: 7,
+        },
+        {
+            description: "the failing token in a block that's closed later",
+            input: "if (x) { a b }",
+            expectedMessage: "Unexpected token 'b'",
+            expectedStart: 11,
+            expectedEnd: 12,
+        },
+        {
+            description:
+                "the failing token in an object literal parsed as a block",
+            input: "{a: 1, b: 2}",
+            expectedMessage: "Unexpected token ':'",
+            expectedStart: 8,
+            expectedEnd: 9,
+        },
+        {
+            description: "the failing token in an array that's closed later",
+            input: "[a b]",
+            expectedMessage: "Unexpected token 'b'",
+            expectedStart: 3,
+            expectedEnd: 4,
+        },
+        {
+            description:
+                "the failing token when the closer comes before an unterminated string",
+            input: "foo(a b); 'c",
+            expectedMessage: "Unexpected token 'b'",
+            expectedStart: 6,
+            expectedEnd: 7,
+        },
+        {
+            description: "an unclosed '{' with a complete property",
+            input: "{a: 1",
+            expectedMessage: "Opening '{' is missing a matching '}'",
+            expectedStart: 0,
+            expectedEnd: 1,
+        },
+        {
+            description: "an unclosed '(' with a failure inside it",
+            input: "foo(a b",
+            expectedMessage: "Opening '(' is missing a matching ')'",
+            expectedStart: 3,
+            expectedEnd: 4,
+        },
+        {
+            description: "an unclosed '(' when a later pair is closed",
+            input: "foo(a (b)",
+            expectedMessage: "Opening '(' is missing a matching ')'",
+            expectedStart: 3,
+            expectedEnd: 4,
+        },
+        {
+            description:
+                "an unclosed '(' when a pair after the failure is closed",
+            input: "foo(a b (c)",
+            expectedMessage: "Opening '(' is missing a matching ')'",
+            expectedStart: 3,
+            expectedEnd: 4,
+        },
+        {
+            description:
+                "an unclosed '(' when only the block around it is closed",
+            input: "if (x) { foo(a b; }",
+            expectedMessage: "Opening '(' is missing a matching ')'",
+            expectedStart: 12,
+            expectedEnd: 13,
+        },
+        {
+            description: "an unclosed '(' when the only closer is in a string",
+            input: 'foo(a b ")"',
+            expectedMessage: "Opening '(' is missing a matching ')'",
+            expectedStart: 3,
+            expectedEnd: 4,
+        },
+        {
+            description: "an unclosed '(' when the only closer is in a comment",
+            input: "foo(a b /* ) */",
+            expectedMessage: "Opening '(' is missing a matching ')'",
+            expectedStart: 3,
+            expectedEnd: 4,
+        },
+        {
+            description:
+                "an unclosed '(' when the text after the failure can't be tokenized",
+            input: "foo(a b ')",
+            expectedMessage: "Opening '(' is missing a matching ')'",
+            expectedStart: 3,
+            expectedEnd: 4,
+        },
+        {
+            description:
+                "the failing token when a template substitution closes before the call",
+            input: "if (x) { foo(a b, `${c}`) }",
+            expectedMessage: "Unexpected token 'b'",
+            expectedStart: 15,
+            expectedEnd: 16,
+        },
+        {
+            description: "the failing token inside a template substitution",
+            input: "if (x) { foo(`${a b}`) }",
+            expectedMessage: "Unexpected token 'b'",
+            expectedStart: 18,
+            expectedEnd: 19,
+        },
+
         // --- Fallback span: what gets underlined when no rule matched ---
         {
             description:

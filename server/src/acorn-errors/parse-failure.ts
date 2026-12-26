@@ -176,7 +176,24 @@ export class ParseFailure {
     }
 
     /**
-     * The innermost delimiter still open when the parse failed.
+     * The innermost delimiter open when the parse failed, if it's never closed.
+     *
+     * If that delimiter is closed after the failure, nothing is reported, even
+     * if one further out is unclosed, b/c the mistake is at the failing token.
+     *
+     * @returns The unclosed delimiter, or `undefined` if none is open or the
+     * innermost is closed later in the text.
+     */
+    unclosedDelimiter(): OpenDelimiter | undefined {
+        const open = this.innermostOpenDelimiter();
+        return open === undefined || this.isClosedLater(open)
+            ? undefined
+            : open;
+    }
+
+    /**
+     * The innermost delimiter open at the failure, whether or not it's closed
+     * later.
      *
      * Positions come from the token stream, since Acorn's `context` stack
      * carries labels but no offsets. The parser state, when present, decides
@@ -189,7 +206,7 @@ export class ParseFailure {
      *
      * @returns The innermost open delimiter, or `undefined` if none is open.
      */
-    unclosedDelimiter(): OpenDelimiter | undefined {
+    private innermostOpenDelimiter(): OpenDelimiter | undefined {
         // Get still-open delimeters before the problem from the token stack
         const stack = this.openDelimiterStack();
         if (this.parserState === undefined) {
@@ -433,6 +450,41 @@ export class ParseFailure {
         }
 
         return stack;
+    }
+
+    /**
+     * Whether a delimiter's own closer appears anywhere after it.
+     *
+     * This has to read tokens past the failure, which Acorn's parser state
+     * can't describe. They're less reliable than the ones before it, but a
+     * mistake here only changes which message is shown. If a lexing fault cuts
+     * the token stream short, only a closer before the fault counts.
+     *
+     * @param delimiter Delimiter to check.
+     * @returns True if the delimiter is closed.
+     */
+    private isClosedLater(delimiter: OpenDelimiter): boolean {
+        const stack: { close: string; start: number }[] = [];
+
+        for (const token of this.tokens()) {
+            const label = token.type.label;
+            // `${` is tracked too, so that the `}` that ends a template
+            // substitution isn't taken for the end of a block.
+            const close = label === "${" ? "}" : closerFor[label];
+            if (close !== undefined) {
+                stack.push({ close, start: token.start });
+            } else if (closers.has(label)) {
+                // The text is broken, so a closer may not match the innermost
+                // opener. Match it to the nearest one it fits, which leaves
+                // the openers inside that one unclosed.
+                const match = stack.map((o) => o.close).lastIndexOf(label);
+                if (match === -1) continue;
+                if (stack[match].start === delimiter.start) return true;
+                stack.length = match;
+            }
+        }
+
+        return false;
     }
 
     /**
