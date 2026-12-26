@@ -659,30 +659,76 @@ function createRootTracer(
 }
 
 /**
- * Get the root-typed path of the object a member access in script code reads
- * from, if the object is a MacroContext or Passage object or one of their
- * members: `<MacroContext>` for `this.` in a macro handler, or
- * `<MacroContext>.args` for `this.args.`.
+ * What a member access in script code reads from.
+ */
+export type AccessedObject =
+    /**
+     * A MacroContext or Passage object or one of their members, w/its
+     * root-typed path: `<MacroContext>` for `this.` in a macro handler, or
+     * `<MacroContext>.args` for `this.args.`
+     */
+    | { kind: "root-typed"; path: string }
+    /**
+     * Something reached through an alias whose members are story variables,
+     * setup properties or settings, or properties of those. Adding a member's
+     * name to the prefix gives the member's indexed path: `$` for `v.` after
+     * `const v = State.variables`, or `$player.` for `v.player.`.
+     */
+    | { kind: "story-alias"; memberPrefix: string };
+
+/**
+ * Find what a member access in script code reads from, if it's a MacroContext
+ * or Passage object, or a state root, story data object, variable or property
+ * reached through an alias.
  *
  * @param text Script code.
  * @param dot Offset in the code of the member access's `.`.
- * @returns The object's root-typed path, or undefined if it isn't one.
+ * @returns The object, or undefined if it isn't one of those. That includes a
+ * direct root (`State.variables`, `setup`) and paths from one.
  */
-export function rootTypedPathBefore(
+export function accessedObjectBefore(
     text: string,
     dot: number,
-): string | undefined {
-    const [ast] = parseJS(text, true);
+): AccessedObject | undefined {
+    // Acorn doesn't read a `?.` that ends the text as optional chaining
+    const [ast] = parseJS(text + "\n", true);
     if (ast === undefined) return undefined;
-    const { rootTypeOf, rootMemberChain } = createRootTracer(
-        ast,
-        text,
-        analyzeScopes(ast),
-    );
-    let path: string | undefined;
-    acornWalk.full(ast, (node) => {
-        if (path !== undefined || node.type !== "MemberExpression") return;
-        const { object, computed } = node as acorn.MemberExpression;
+    const tracer = createRootTracer(ast, text, analyzeScopes(ast));
+
+    // Does a member path start at a name the script binds?
+    const startsAtBoundName = (node: acorn.AnyNode): boolean => {
+        if (node.type === "MemberExpression")
+            return startsAtBoundName(node.object);
+        return node.type === "Identifier" && !tracer.isUnbound(node);
+    };
+
+    const describeObject = (
+        object: acorn.AnyNode,
+    ): AccessedObject | undefined => {
+        const rootTypedPath =
+            tracer.rootTypeOf(object) ??
+            (object.type === "MemberExpression"
+                ? tracer.rootMemberChain(object)?.names.join(".")
+                : undefined);
+        if (rootTypedPath !== undefined)
+            return { kind: "root-typed", path: rootTypedPath };
+        // Leave out a direct root, whose path is readable from its text alone
+        if (!startsAtBoundName(object)) return undefined;
+        const sigil = tracer.rootSigil(object);
+        if (sigil !== undefined)
+            return { kind: "story-alias", memberPrefix: sigil };
+        const path =
+            tracer.statePathOf(object) ?? tracer.storyDataPathOf(object);
+        return path === undefined
+            ? undefined
+            : { kind: "story-alias", memberPrefix: `${path}.` };
+    };
+
+    let found: AccessedObject | undefined;
+    acornWalk.full(ast, (rawNode) => {
+        const node = rawNode as acorn.AnyNode;
+        if (found !== undefined || node.type !== "MemberExpression") return;
+        const { object, computed } = node;
         // The access's object ends at the dot, or at the `?` of a `?.`
         if (
             computed ||
@@ -690,13 +736,9 @@ export function rootTypedPathBefore(
             !/^\s*\??$/.test(text.slice(object.end, dot))
         )
             return;
-        path =
-            rootTypeOf(object) ??
-            (object.type === "MemberExpression"
-                ? rootMemberChain(object)?.names.join(".")
-                : undefined);
+        found = describeObject(object as acorn.AnyNode);
     });
-    return path;
+    return found;
 }
 
 /**
