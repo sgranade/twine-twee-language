@@ -917,5 +917,77 @@ describe("SugarCube TwineScript", () => {
             expect(result?.start).to.equal(133);
             expect(result?.end).to.equal(134);
         });
+
+        // [expression, message, underlined text]
+        const errorMessages: [string, string, string][] = [
+            ["$a to 1 $b", "Unexpected token '$b'", "$b"],
+            ["_a to 1 _b", "Unexpected token '_b'", "_b"],
+            ["$$a to 1 $$b", "Unexpected token '$$b'", "$$b"],
+            ["is $a", "Unexpected token 'is'", "is"],
+            [
+                "$a gte gte 1",
+                "Incomplete expression after the operator 'gte'",
+                "gte",
+            ],
+            // Text the author wrote that looks desugared
+            ["$a to 1 Xb", "Unexpected token 'Xb'", "Xb"],
+            [
+                "$a gte >= 1",
+                "Incomplete expression after the operator 'gte'",
+                "gte",
+            ],
+            [
+                "$a >= gte 1",
+                "Incomplete expression after the operator '>='",
+                ">=",
+            ],
+            // JavaScript tokens that start or end inside a word operator's replacement
+            ["1<eq 2", "Incomplete expression after the operator '<eq'", "<eq"],
+            [
+                "$a !is 2",
+                "Incomplete expression after the operator '!is'",
+                "!is",
+            ],
+            // Acorn's own messages that quote the code
+            [
+                "let $a = 1; let $a = 2",
+                "Identifier '$a' has already been declared",
+                "$a",
+            ],
+            [
+                "let Xa = 1; let Xa = 2",
+                "Identifier 'Xa' has already been declared",
+                "Xa",
+            ],
+            ["_a: _a: 1", "Label '_a' is already declared", "_a"],
+            [
+                "$b to /$a to [b-a]/",
+                "Invalid regular expression: /$a to [b-a]/: Range out of order in character class",
+                "$a to [b-a]/",
+            ],
+        ];
+        for (const [expression, message, underlined] of errorMessages) {
+            it(`should name what the author wrote in the error for \`${expression}\``, () => {
+                const offset = 13;
+                const textDocument = TextDocument.create(
+                    "fake-uri",
+                    "twine",
+                    1,
+                    `twinescript: ${expression}`,
+                );
+
+                const { error } = uut.tokenizeTwineScript(
+                    expression,
+                    offset,
+                    textDocument,
+                    { passageTokens: {} },
+                );
+
+                expect(error?.message).to.equal(message);
+                expect(
+                    textDocument.getText().slice(error?.start, error?.end),
+                ).to.equal(underlined);
+            });
+        }
     });
 });

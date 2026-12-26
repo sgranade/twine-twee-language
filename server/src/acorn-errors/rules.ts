@@ -18,6 +18,21 @@ export type ImprovedMessageKind =
     | "unknown";
 
 /**
+ * Where an error message quotes the parsed text.
+ *
+ * A caller that changed the text before parsing it can use this to
+ * quote the original text instead.
+ */
+export interface QuotedSpan {
+    /** Index in the message where the quoted text starts. */
+    messageIndex: number;
+    /** Start of the quoted text in the parsed text. */
+    start: number;
+    /** End of the quoted text in the parsed text. */
+    end: number;
+}
+
+/**
  * A diagnostic a rule proposes relative to the parsed text.
  */
 export interface ImprovedMessage {
@@ -27,6 +42,29 @@ export interface ImprovedMessage {
     /** End of the text the diagnostic refers to. */
     end: number;
     message: string;
+    /** The parsed text that the message quotes, if any. */
+    quoted?: QuotedSpan;
+}
+
+/**
+ * Make a message that ends by quoting a token.
+ *
+ * @param intro Message text that goes before the quoted token.
+ * @param token Token to quote.
+ * @returns The message and where it quotes the token.
+ */
+function quoteToken(
+    intro: string,
+    token: FailureToken,
+): Pick<ImprovedMessage, "message" | "quoted"> {
+    return {
+        message: `${intro} '${token.text}'`,
+        quoted: {
+            messageIndex: intro.length + 2, // Skip the space and quote mark
+            start: token.start,
+            end: token.end,
+        },
+    };
 }
 
 /**
@@ -222,7 +260,7 @@ const incompleteExpressionRule: Rule = (failure) => {
         kind: "incomplete-expression",
         start: before.start,
         end: before.end,
-        message: `Incomplete expression after the operator '${before.text}'`,
+        ...quoteToken("Incomplete expression after the operator", before),
     };
 };
 
@@ -241,7 +279,7 @@ const missingControlParensRule: Rule = (failure) => {
         kind: "missing-control-parens",
         start: before.start,
         end: before.end,
-        message: `Missing '(' after '${before.text}'`,
+        ...quoteToken("Missing '(' after", before),
     };
 };
 
@@ -292,6 +330,47 @@ export const rules: readonly Rule[] = [
 ];
 
 /**
+ * Find where one of Acorn's messages quotes the text at the failure, like
+ * `Identifier 'foo' has already been declared`.
+ *
+ * @param failure The parse failure context.
+ * @param message Message to look in.
+ * @returns Where the message quotes the text, or undefined if it doesn't.
+ */
+function findQuotedText(
+    failure: ParseFailure,
+    message: string,
+): QuotedSpan | undefined {
+    const atFailure = failure.text.slice(failure.pos);
+
+    const regexIntro = "Invalid regular expression: /";
+    if (message.startsWith(regexIntro)) {
+        // The expression can contain anything, including what follows it in
+        // the message, so take as much as matches the text
+        const rest = message.slice(regexIntro.length);
+        let length = 0;
+        while (length < rest.length && rest[length] === atFailure[length]) {
+            ++length;
+        }
+        return {
+            messageIndex: regexIntro.length,
+            start: failure.pos,
+            end: failure.pos + length,
+        };
+    }
+
+    // A name written with escape sequences doesn't match the text, so its
+    // quote can't be located
+    const m = /'([^']+)'/.exec(message);
+    if (m === null || !atFailure.startsWith(m[1])) return undefined;
+    return {
+        messageIndex: m.index + 1,
+        start: failure.pos,
+        end: failure.pos + m[1].length,
+    };
+}
+
+/**
  * If no rule matches, fall back to the original Acorn message but with an
  * improved span.
  *
@@ -307,6 +386,7 @@ export function fallbackMessage(
         kind: "unknown",
         ...failure.fallbackSpan(),
         message,
+        quoted: findQuotedText(failure, message),
     };
 }
 
@@ -321,17 +401,20 @@ export function unknownErrorMessage(
     failure: ParseFailure,
     token: FailureToken | undefined,
 ): ImprovedMessage {
-    let message = failure.message;
-
     // Acorn's generic `Unexpected token` has no further information, which isn't
     // helpful. Append the actual unexpected token to the message.
-    if (message === "Unexpected token") {
+    if (failure.message === "Unexpected token") {
         if (token?.label === "eof") {
-            message = "Unexpected end of input";
-        } else if (token !== undefined && token.text !== "") {
-            message = `Unexpected token '${token.text}'`;
+            return fallbackMessage(failure, "Unexpected end of input");
+        }
+        if (token !== undefined && token.text !== "") {
+            return {
+                kind: "unknown",
+                ...failure.fallbackSpan(),
+                ...quoteToken("Unexpected token", token),
+            };
         }
     }
 
-    return fallbackMessage(failure, message);
+    return fallbackMessage(failure, failure.message);
 }

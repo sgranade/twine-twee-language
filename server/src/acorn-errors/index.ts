@@ -8,7 +8,9 @@ import {
     unknownErrorMessage,
     unterminatedStringRule,
 } from "./rules";
-import type { ImprovedMessage } from "./rules";
+import type { ImprovedMessage, QuotedSpan } from "./rules";
+
+export type { QuotedSpan } from "./rules";
 
 /**
  * A `SyntaxError` as Acorn throws it plus possible `ParserWithState` state
@@ -74,7 +76,8 @@ function arbitrate(
  * @param text Text containing the error.
  * @param err Error as reported by Acorn.
  * @param offset Offset into the containing document where the expression occurs.
- * @returns Updated diagnostic in document-relative coords.
+ * @returns Updated diagnostic and where its message quotes the text (if it
+ * does), in document-relative coords.
  */
 export function improveAcornErrorMessage(
     text: string,
@@ -84,6 +87,7 @@ export function improveAcornErrorMessage(
     start: number;
     end: number;
     message: string;
+    quoted?: QuotedSpan;
 } {
     const failure = new ParseFailure(text, err);
 
@@ -92,6 +96,13 @@ export function improveAcornErrorMessage(
         start: improvedMessage.start + offset,
         end: improvedMessage.end + offset,
         message: improvedMessage.message,
+        ...(improvedMessage.quoted && {
+            quoted: {
+                ...improvedMessage.quoted,
+                start: improvedMessage.quoted.start + offset,
+                end: improvedMessage.quoted.end + offset,
+            },
+        }),
     });
 
     // Handle unterminated strings & templates 1st since they're lexical

@@ -5625,7 +5625,7 @@ describe("SugarCube Parser", () => {
                 "[[a|P][$x to <<a>>]]",
                 [
                     "Macros aren't evaluated inside link setters@13+5",
-                    "Incomplete expression after the operator '='@10+2",
+                    "Incomplete expression after the operator 'to'@10+2",
                 ],
                 ["P@4", "$x@7"],
                 [],
@@ -5745,7 +5745,7 @@ describe("SugarCube Parser", () => {
                 "[[a|P][$x to <<print 1>>]]",
                 [
                     "Macros aren't evaluated inside link setters@13+11",
-                    "Incomplete expression after the operator '='@10+2",
+                    "Incomplete expression after the operator 'to'@10+2",
                 ],
                 ["P@4", "$x@7"],
                 [],

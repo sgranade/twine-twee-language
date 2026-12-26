@@ -8,6 +8,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import type { DiagnosticCode } from "@tt3/shared";
 import { improveAcornErrorMessage } from "./acorn-errors";
+import type { QuotedSpan } from "./acorn-errors";
 import { ParserWithState } from "./acorn-errors/parser-state";
 import { ParseEcmaVersion, ScopeEcmaVersion } from "./ecma-version";
 import {
@@ -186,6 +187,11 @@ interface JSDiagnostic {
      */
     end: number;
     message: string;
+    /**
+     * Where the message quotes the parsed text, if it does. Its start and end
+     * are indices in the document.
+     */
+    quoted?: QuotedSpan;
     severity: DiagnosticSeverity;
 }
 

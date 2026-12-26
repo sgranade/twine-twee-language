@@ -305,6 +305,40 @@ function getSugaredPositionAndNewText(
 }
 
 /**
+ * Map a span of the desugared string to the original TwineScript.
+ *
+ * If the span covers only part of a replacement, like the `<=` in the `<==`
+ * that `<eq` turns into, the result includes all of the original sugar.
+ *
+ * @param start Start of the span in the desugared string.
+ * @param end End of the span in the desugared string.
+ * @param positionMapping Position mapping from desugaring the TwineScript string.
+ * @returns The span in the original string.
+ */
+function getSugaredSpan(
+    start: number,
+    end: number,
+    positionMapping: PositionMapping[],
+): { start: number; end: number } {
+    const replacementAround = (position: number) =>
+        positionMapping.find(
+            (p) => p.newStart < position && position < p.newEnd,
+        );
+    const first = replacementAround(start);
+    const last = replacementAround(end);
+    return {
+        start:
+            first?.originalStart ??
+            getSugaredPositionAndNewText(start, positionMapping)
+                .sugaredPosition,
+        end: last
+            ? last.originalStart + last.originalString.length
+            : getSugaredPositionAndNewText(end, positionMapping)
+                  .sugaredPosition,
+    };
+}
+
+/**
  * See if an expression is valid TwineScript.
  *
  * Note that this expects an expression (like `{prop: "value"}`) and not a full program.
@@ -589,20 +623,28 @@ export function tokenizeTwineScript(
             startIsVarRegexp.test(`${p.prefix}.${p.contents}`),
     );
 
-    // Adjust diagnostic location
+    // Adjust diagnostic location and message
     if (jsTokens.error) {
-        // Both endpoints are mapped on their own, since the desugared-to-sugared
-        // delta at the end of a span can differ from the delta at its start.
-        const { sugaredPosition: sugaredStart } = getSugaredPositionAndNewText(
+        // Quote what the author wrote instead of what it was desugared to
+        const { message, quoted } = jsTokens.error;
+        if (quoted) {
+            const { messageIndex, start, end } = quoted;
+            const original = getSugaredSpan(start, end, positionMapping);
+            jsTokens.error.message =
+                message.slice(0, messageIndex) +
+                twinescript.slice(original.start, original.end) +
+                message.slice(messageIndex + end - start);
+            // Its positions are in the desugared text
+            delete jsTokens.error.quoted;
+        }
+
+        const span = getSugaredSpan(
             jsTokens.error.start,
-            positionMapping,
-        );
-        const { sugaredPosition: sugaredEnd } = getSugaredPositionAndNewText(
             jsTokens.error.end,
             positionMapping,
         );
-        jsTokens.error.start = offset + sugaredStart;
-        jsTokens.error.end = offset + sugaredEnd;
+        jsTokens.error.start = offset + span.start;
+        jsTokens.error.end = offset + span.end;
     }
     const sugared = (position: number) =>
         offset +
