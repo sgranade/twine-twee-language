@@ -23,7 +23,6 @@ import {
     ScriptSymbolExtractor,
     ScriptVariableOccurrence,
     StaticPathOf,
-    storyPathOf,
     TextReplacement,
 } from "../../js-parser";
 import { shapeFlags, shorthandFlag, ValueShape } from "../../project-index";
@@ -370,7 +369,8 @@ function createRootTracer(
     };
 
     // Story variable a state-root expression names directly (`$a` for
-    // `variables().a` or `State.getVar("$a")`), if it names one
+    // `variables().a` or `State.getVar("$a")`), if it names one. `getVar` can
+    // also name a property (`State.getVar("$a.b")`)
     const stateRootPath = (node: acorn.AnyNode): string | undefined => {
         if (node.type === "MemberExpression") {
             const name = memberName(node);
@@ -379,7 +379,12 @@ function createRootTracer(
         }
         if (node.type === "CallExpression") {
             const call = stateVarCall(node);
-            return call?.method === "getVar" ? call.key.name : undefined;
+            if (call?.method !== "getVar") return undefined;
+            const path = call.key.name;
+            return isSigil(path[0]) &&
+                path.slice(1).split(".").every(isIdentifierName)
+                ? path
+                : undefined;
         }
         return undefined;
     };
@@ -402,19 +407,25 @@ function createRootTracer(
 
     // Build a getter for the path an expression stands for: the path its
     // root gives, extended by each static member after it (`$a.b` for
-    // `variables().a.b`)
+    // `variables().a.b`). A never-reassigned alias stands for its
+    // initializer's path. `isSegment` judges whether a static member name can
+    // extend a path.
     const pathThrough = (
         rootPath: (node: acorn.AnyNode) => string | undefined,
+        isSegment: (name: string) => boolean = () => true,
     ): StaticPathOf => {
         const pathOf: StaticPathOf = (node) => {
             const root = rootPath(node);
             if (root) return root;
             if (node.type === "ChainExpression") return pathOf(node.expression);
+            if (node.type === "Identifier") return aliasRoot(node, aliasPathOf);
             if (node.type !== "MemberExpression") return undefined;
             const name = memberName(node);
-            const parent = name && pathOf(node.object as acorn.AnyNode);
+            if (!name || !isSegment(name.name)) return undefined;
+            const parent = pathOf(node.object);
             return parent ? `${parent}.${name.name}` : undefined;
         };
+        const aliasPathOf = (node: acorn.Node) => pathOf(node as acorn.AnyNode);
         return pathOf;
     };
 
@@ -623,6 +634,18 @@ function createRootTracer(
         rootSigil,
         statePathOf: pathThrough(stateRootPath),
         storyDataPathOf: pathThrough(storyDataObjectOf),
+        // The path of an unbound name that isn't a global, as in TwineScript's
+        // desugared names
+        unboundPathOf: (isGlobalName: (name: string) => boolean) =>
+            pathThrough(
+                (node) =>
+                    node.type === "Identifier" &&
+                    isUnbound(node) &&
+                    !isGlobalName(node.name)
+                        ? node.name
+                        : undefined,
+                isIdentifierName,
+            ),
         storyDataObjectOf,
         settingCall,
         stateVarCall,
@@ -1114,7 +1137,8 @@ export function createSugarCubeScriptExtractor({
          * `window.`), and a setting the same way through `settings`. A
          * `Setting` call with a literal name (`addToggle`, `getValue`, …) also
          * reaches a setting. A never-reassigned binding
-         * initialized with any kind of root is also that kind of root. Bare
+         * initialized with any kind of root is also that kind of root, and one
+         * initialized with a variable or property stands for its path. Bare
          * identifiers are never story variables.
          *
          * We also record names for the script-local declaration check. Story
@@ -1126,7 +1150,7 @@ export function createSugarCubeScriptExtractor({
         const tracer = createRootTracer(ast, text, scopeManager);
         const pathOf: StaticPathOf = (node) =>
             tracer.statePathOf(node) ?? tracer.storyDataPathOf(node);
-        const stateRooted = extractStateRootSymbols(ast, tracer, pathOf);
+        const stateRooted = extractTracedSymbols(ast, tracer, pathOf);
         const storyData = extractStoryDataObjectAndAssignedProperties(
             ast,
             tracer,
@@ -1212,11 +1236,10 @@ function findApiCallNames(
 function extractStoryDataObjectAndAssignedProperties(
     ast: acorn.Node,
     {
+        isUnbound,
         storyDataObjectOf,
-        storyDataPathOf,
         settingCall,
         memberName,
-        staticKeyName,
         objectAssignCall,
     }: RootTracer,
     pathOf: StaticPathOf,
@@ -1227,35 +1250,18 @@ function extractStoryDataObjectAndAssignedProperties(
     const variables: ScriptVariableOccurrence[] = [];
     const properties: ScriptPropertyOccurrence[] = [];
 
-    // Reads of a destructured setup or setting path's keys (`a` in
-    // `const { a } = setup`)
-    const captureDestructuring = (
-        pattern: acorn.ObjectPattern,
-        source: acorn.AnyNode,
-    ) => {
-        const path = storyDataPathOf(source);
-        if (!path) return;
-        for (const prop of pattern.properties) {
-            if (prop.type !== "Property") continue;
-            const name = staticKeyName(prop.key, prop.computed);
-            if (name) {
-                properties.push({
-                    text: name.name,
-                    at: name.start,
-                    scope: path,
-                    assigned: false,
-                    isCallee: false,
-                });
-            }
-        }
-    };
-
     acornWalk.fullAncestor(ast, (rawNode, _, ancestors) => {
         const node = rawNode as acorn.AnyNode;
         switch (node.type) {
             case "MemberExpression": {
                 const root = storyDataObjectOf(node.object);
                 if (!root) break;
+                // An alias's properties are extracted w/those of other aliases
+                if (
+                    node.object.type === "Identifier" &&
+                    !isUnbound(node.object)
+                )
+                    break;
                 properties.push(
                     ...memberChainProperties(
                         node.object,
@@ -1302,16 +1308,6 @@ function extractStoryDataObjectAndAssignedProperties(
                 properties.push(...added.properties);
                 break;
             }
-
-            case "VariableDeclarator":
-                if (node.id.type === "ObjectPattern" && node.init)
-                    captureDestructuring(node.id, node.init);
-                break;
-
-            case "AssignmentExpression":
-                if (node.left.type === "ObjectPattern")
-                    captureDestructuring(node.left, node.right);
-                break;
         }
     });
     return { variables, properties };
@@ -1327,23 +1323,24 @@ export function createTwineScriptExtractor({
     return ({ ast, text, scopeManager, isGlobalName, isAssignmentContext }) => {
         // In TwineScript, a story variable is either a sigiled name (which
         // is found by the default extractor) or reached through a state
-        // root as in script code. For copies of either, we'll capture their
+        // root as in script code. An alias of either has the same path as its
+        // variable or property. For copies of either, we'll capture their
         // story path as a shape source, with state root's path sigiled (`$a`)
         // and a sigiled name left desugared (`Xa`). Its unbound bare names
         // are recorded for the script-local declaration check, also located
         // in the desugared text.
         const tracer = createRootTracer(ast, text, scopeManager);
-        const defaultPathOf = storyPathOf(isGlobalName);
+        const unboundPathOf = tracer.unboundPathOf(isGlobalName);
         const pathOf: StaticPathOf = (node) =>
             tracer.statePathOf(node) ??
             tracer.storyDataPathOf(node) ??
-            defaultPathOf(node);
+            unboundPathOf(node);
         const sigiled = extractSymbols(ast, isGlobalName, {
             isAssignmentContext,
             objectAssignCall: tracer.objectAssignCall,
             pathOf,
         });
-        const stateRooted = extractStateRootSymbols(ast, tracer, pathOf);
+        const stateRooted = extractTracedSymbols(ast, tracer, pathOf);
         // `delete $x` removes a sigiled name
         const deleted = new Set<number>();
         acornWalk.ancestor(ast, {
@@ -1400,16 +1397,20 @@ function directRootTemporaryForm(
 }
 
 /**
- * Extract story variables and properties reached through state roots.
+ * Extract story variables and properties reached through state roots, and the
+ * properties reached by destructuring or through an alias of anything w/a path
+ * (`p.hp` after `const p = State.variables.player` or `const p = setup.player`).
  *
  * @param ast Parsed code.
  * @param tracer Root helpers for the code.
- * @param pathOf Gets an expression's story path, to find shape sources.
+ * @param pathOf Gets an expression's story, setup, or settings path, to find
+ * aliases and shape sources.
  * @returns Variable and property occurrences, in ascending order of position.
  */
-function extractStateRootSymbols(
+function extractTracedSymbols(
     ast: acorn.Node,
     {
+        isUnbound,
         isActiveMoment,
         rootSigil,
         stateVarCall,
@@ -1520,19 +1521,31 @@ function extractStateRootSymbols(
                 break;
             }
 
-            case "VariableDeclarator": {
-                if (node.id.type !== "ObjectPattern" || !node.init) break;
-                const sigil = rootSigil(node.init);
-                if (sigil) captureDestructuring(node.id, sigil);
+            case "Identifier": {
+                // An alias, as other extraction handles an unbound root
+                const path = isUnbound(node) ? undefined : pathOf(node);
+                if (path)
+                    properties.push(
+                        ...memberChainProperties(
+                            node,
+                            path,
+                            ancestors,
+                            memberName,
+                            pathOf,
+                        ),
+                    );
                 break;
             }
 
-            case "AssignmentExpression": {
-                if (node.left.type !== "ObjectPattern") break;
-                const sigil = rootSigil(node.right);
-                if (sigil) captureDestructuring(node.left, sigil);
+            case "VariableDeclarator":
+                if (node.id.type === "ObjectPattern" && node.init)
+                    captureDestructuring(node.id, node.init);
                 break;
-            }
+
+            case "AssignmentExpression":
+                if (node.left.type === "ObjectPattern")
+                    captureDestructuring(node.left, node.right);
+                break;
 
             case "CallExpression": {
                 // The keys of a source that is, or could be, a literal are
@@ -1612,16 +1625,62 @@ function extractStateRootSymbols(
         }
     }
 
-    function captureDestructuring(pattern: acorn.ObjectPattern, sigil: Sigil) {
-        for (const prop of pattern.properties) {
-            if (prop.type !== "Property") continue;
-            const name = staticKeyName(prop.key, prop.computed);
-            if (name)
-                addVariable(sigil, name, {
-                    assigned: false,
-                    shorthand: prop.shorthand,
-                });
+    // Reads of the variables or properties that a pattern's keys name
+    function captureDestructuring(
+        pattern: acorn.ObjectPattern,
+        source: acorn.AnyNode,
+    ) {
+        const sigil = rootSigil(source);
+        if (!sigil) {
+            const path = pathOf(source);
+            if (path) captureDestructuredProperties(pattern, path);
+            return;
         }
+        for (const { name, shorthand, nested } of patternKeys(pattern)) {
+            addVariable(sigil, name, { assigned: false, shorthand });
+            if (nested)
+                captureDestructuredProperties(nested, sigil + name.name);
+        }
+    }
+
+    function captureDestructuredProperties(
+        pattern: acorn.ObjectPattern,
+        path: string,
+    ) {
+        for (const { name, shorthand, nested } of patternKeys(pattern)) {
+            properties.push({
+                text: name.name,
+                at: name.start,
+                scope: path,
+                assigned: false,
+                isCallee: false,
+                ...shorthandFlag({ shorthand }),
+            });
+            if (nested)
+                captureDestructuredProperties(nested, `${path}.${name.name}`);
+        }
+    }
+
+    // A pattern's static keys, w/the pattern that unpacks each one's value,
+    // if any
+    function patternKeys(pattern: acorn.ObjectPattern) {
+        return pattern.properties.flatMap((prop) => {
+            if (prop.type !== "Property") return [];
+            const name = staticKeyName(prop.key, prop.computed);
+            if (!name) return [];
+            const target =
+                prop.value.type === "AssignmentPattern"
+                    ? prop.value.left
+                    : prop.value;
+            return [
+                {
+                    name,
+                    shorthand: prop.shorthand,
+                    nested:
+                        target.type === "ObjectPattern" ? target : undefined,
+                },
+            ];
+        });
     }
 
     variables.sort((a, b) => a.at - b.at);

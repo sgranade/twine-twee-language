@@ -111,7 +111,9 @@ export interface ScriptAnalysis {
     memberName(node: acorn.MemberExpression): StaticName | undefined;
     /**
      * Resolve an identifier that's a never-reassigned `var`/`let`/`const`
-     * whose single initializer is a root, as judged by `rootOf`.
+     * whose single initializer is a root, as judged by `rootOf`. A
+     * destructured name (`b` in `const { a: b } = x`) is judged as the
+     * member expression it stands for (`x.a`).
      *
      * @param id Identifier to resolve.
      * @param rootOf Returns the root value for an initializer expression, if it is one.
@@ -128,6 +130,40 @@ export interface ScriptAnalysis {
      * to the global `Object.assign` with a target.
      */
     objectAssignCall(node: acorn.CallExpression): ObjectAssignCall | undefined;
+}
+
+/**
+ * Get the expression whose value a declaration gives a name.
+ *
+ * @param pattern The declared name or destructuring pattern.
+ * @param value Expression that the pattern unpacks.
+ * @param name The name's node in the pattern.
+ * @returns The value for a plain name, or a member expression for a
+ * destructured one: `x.a.b` for `c` in `{ a: { b: c } } = x`. Undefined if the
+ * name has a default, or is in an array pattern or a rest element.
+ */
+function declaredValue(
+    pattern: acorn.Node,
+    value: acorn.Node,
+    name: acorn.Node,
+): acorn.Node | undefined {
+    if (pattern === name) return value;
+    if (pattern.type !== "ObjectPattern") return undefined;
+    for (const prop of (pattern as acorn.ObjectPattern).properties) {
+        if (prop.type !== "Property") continue;
+        const member = {
+            type: "MemberExpression",
+            start: prop.key.start,
+            end: prop.key.end,
+            object: value,
+            property: prop.key,
+            computed: prop.computed,
+            optional: false,
+        } as acorn.MemberExpression;
+        const found = declaredValue(prop.value, member, name);
+        if (found) return found;
+    }
+    return undefined;
 }
 
 /**
@@ -236,9 +272,14 @@ export function createScriptAnalysis(
                     id: acorn.Node;
                     init?: acorn.Node | null;
                 };
-                if (declarator.id.type === "Identifier" && declarator.init) {
-                    root = rootOf(declarator.init);
-                }
+                const value =
+                    declarator.init &&
+                    declaredValue(
+                        declarator.id,
+                        declarator.init,
+                        variable.defs[0].name as unknown as acorn.Node,
+                    );
+                if (value) root = rootOf(value);
             }
             aliasCache.set(variable, root);
             return root;

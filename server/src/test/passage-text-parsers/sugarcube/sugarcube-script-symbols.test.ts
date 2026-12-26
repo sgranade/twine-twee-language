@@ -139,6 +139,7 @@ describe("SugarCube Script Symbols", () => {
         ["const v = State.active.variables; v.gold;", ["$gold"]],
         ["const m = State.active; m.variables.gold;", ["$gold"]],
         ["const m = State.active, v = m.variables; v.gold;", ["$gold"]],
+        ["const { variables: v } = State; v.gold;", ["$gold"]],
         // An alias of a variable isn't a root, so only the variable is read
         ["const v = State.variables.a; v.gold;", ["$a"]],
         // Reassigned
@@ -168,6 +169,83 @@ describe("SugarCube Script Symbols", () => {
             expect(extract(code).vars).to.eql([]);
         });
     }
+
+    // Properties as [path, assigned], in source order
+    for (const [code, expected] of [
+        // Nested properties, and aliases of aliases
+        [
+            "const i = State.variables.player.inv; i.sword = 1;",
+            [
+                ["$player.inv", false],
+                ["$player.inv.sword", true],
+            ],
+        ],
+        [
+            "const v = State.variables, p = v.player, q = p; q.inv.sword;",
+            [
+                ["$player.inv", false],
+                ["$player.inv.sword", false],
+            ],
+        ],
+        ["const t = State.temporary.t; t.a++;", [["_t.a", true]]],
+        ["const s = setup; const t = s; t.a = 1;", [["setup.a", true]]],
+        [
+            "const s = settings.sound; s.on = 1;",
+            [
+                ["settings.sound", false],
+                ["settings.sound.on", true],
+            ],
+        ],
+        // Used in a nested function
+        [
+            "const p = State.variables.player; function f() { return p.hp; }",
+            [["$player.hp", false]],
+        ],
+        // Destructured
+        [
+            "const { player: { inv: i } } = State.variables; i.sword = 1;",
+            [
+                ["$player.inv", false],
+                ["$player.inv.sword", true],
+            ],
+        ],
+        [
+            "const p = State.variables.player; const { inv } = p; inv.sword;",
+            [
+                ["$player.inv", false],
+                ["$player.inv.sword", false],
+            ],
+        ],
+        // The local could be the default or a copy instead
+        ["const { player = {} } = State.variables; player.hp = 1;", []],
+        ["const { ...rest } = State.variables; rest.hp = 1;", []],
+        ["const [a] = State.variables.list; a.hp = 1;", []],
+        // Circular
+        ["const a = b, b = a; a.hp = 1;", []],
+        ["const a = b.x, { b } = a; a.hp = 1;", []],
+        // Reassigned or shadowed
+        ["let p = State.variables.player; p = {}; p.hp = 1;", []],
+        ["let { player } = State.variables; player = {}; player.hp = 1;", []],
+        ["const p = State.variables.player; function f(p) { p.hp = 1; }", []],
+        // Not a variable's name or a copy, not the object itself
+        ["const p = State.getVar('player'); p.hp = 1;", []],
+        ["const p = clone(State.variables.player); p.hp = 1;", []],
+    ] as [string, [string, boolean][]][]) {
+        it(`should index ${expected.map(([path]) => path).join() || "no properties"} through variable aliases in ${code}`, () => {
+            expect(
+                extract(code).located.map(([prefix, name, assigned]) => [
+                    `${prefix}.${name}`,
+                    assigned,
+                ]),
+            ).to.eql(expected);
+        });
+    }
+
+    it("should not count assigning to an alias as setting its variable", () => {
+        expect(extract("let p = State.variables.player; p = 5;").vars).to.eql([
+            ["$player", "player", false, true],
+        ]);
+    });
 
     it("should index destructured reads", () => {
         const result = extract("const { gold, hp: h } = State.variables;");

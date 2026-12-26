@@ -559,7 +559,7 @@ export type StaticPathOf = (node: acorn.AnyNode) => string | undefined;
  * @param isGlobalName Global-name predicate.
  * @returns The path getter.
  */
-export function storyPathOf(isGlobalName: IsGlobalName): StaticPathOf {
+function storyPathOf(isGlobalName: IsGlobalName): StaticPathOf {
     return (node) => {
         // A root that scope analysis found to be locally bound, or that's a global,
         // has no story path.

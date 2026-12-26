@@ -779,6 +779,60 @@ describe(".js File Story Variable References", () => {
                 "<<print $inv.bag.gem + $inv.bag.typo>>",
                 "typo",
             ],
+            ...[
+                "const p = State.variables.player; p.hp = 1;",
+                "const p = variables().player; p.hp = 1;",
+                "const p = State.getVar('$player'); p.hp = 1;",
+                "const { player } = State.variables; player.hp = 1;",
+                "const p = State.variables.player; Object.assign(p, { hp: 1 });",
+            ].flatMap((code) => {
+                const set = '<<set $player to {name: "x"}>>';
+                const print = "<<print $player.hp + $player.typo>>";
+                return [
+                    [`${code} in a .js`, code, set + print],
+                    [
+                        `${code} in a script passage`,
+                        "",
+                        `${set}${print}\n\n:: Init [script]\n${code}`,
+                    ],
+                    [
+                        `${code} in <<script>>`,
+                        "",
+                        `${set}<<script>>${code}<</script>>${print}`,
+                    ],
+                    [`${code} in <<run>>`, "", `${set}<<run ${code}>>${print}`],
+                ].map((row) => [...row, "typo"]);
+            }),
+            [
+                "an alias of a sigiled variable in <<run>>",
+                "",
+                '<<set $player to {name: "x"}>><<run const p = $player; p.hp = 1>><<print $player.hp + $player.typo>>',
+                "typo",
+            ],
+            [
+                "Object.assign to an alias of a sigiled variable in <<run>>",
+                "",
+                '<<set $player to {name: "x"}>><<run const p = $player; Object.assign(p, { hp: 1 })>><<print $player.hp + $player.typo>>',
+                "typo",
+            ],
+            [
+                "a copy of an alias in <<run>>",
+                "",
+                "<<set $player to {hp: 1}>><<run const p = $player; $foe = p>><<print $foe.hp + $foe.typo>>",
+                "typo",
+            ],
+            [
+                "an alias of a setup property in a .js",
+                "setup.shop = {};\nconst s = setup.shop; s.hp = 1;\n",
+                "<<print setup.shop.hp + setup.shop.typo>>",
+                "typo",
+            ],
+            [
+                "an alias of a setup property in <<run>>",
+                "",
+                "<<set setup.shop to {}>><<run const s = setup.shop; s.hp = 1;>><<print setup.shop.hp + setup.shop.typo>>",
+                "typo",
+            ],
             [
                 "a member write through State.getVar in <<run>>",
                 "",

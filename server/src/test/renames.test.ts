@@ -464,6 +464,76 @@ describe("Renames", () => {
                 });
             });
 
+            for (const [marker, newName, twAfter, jsAfter] of [
+                [
+                    "hp",
+                    "health",
+                    "<<set $player to {health: 1}>><<run const q = $player; q.health = 2; const { health: hp } = q>>",
+                    "const p = State.variables.player;\np.health = 2;\nconst { player } = State.variables;\nplayer.health;\nconst { health: hp } = p;\n",
+                ],
+                [
+                    "$player",
+                    "$hero",
+                    "<<set $hero to {hp: 1}>><<run const q = $hero; q.hp = 2; const { hp } = q>>",
+                    "const p = State.variables.hero;\np.hp = 2;\nconst { hero: player } = State.variables;\nplayer.hp;\nconst { hp } = p;\n",
+                ],
+            ]) {
+                it(`should rename ${marker} through aliases of a variable`, () => {
+                    const { index, docs } = buildProject([
+                        {
+                            uri: "file:///story.tw",
+                            content:
+                                sugarcube +
+                                ":: Start\n<<set $player to {hp: 1}>><<run const q = $player; q.hp = 2; const { hp } = q>>\n",
+                        },
+                        {
+                            uri: "file:///s.js",
+                            content:
+                                "const p = State.variables.player;\np.hp = 2;\nconst { player } = State.variables;\nplayer.hp;\nconst { hp } = p;\n",
+                            role: "story-script",
+                        },
+                    ]);
+                    const tw = docs["file:///story.tw"];
+
+                    const result = uut.generateRenames(
+                        tw.uri,
+                        positionOf(tw, marker),
+                        newName,
+                        index,
+                    );
+
+                    expect(applied(docs, result)).to.eql({
+                        "file:///story.tw": `${sugarcube}:: Start\n${twAfter}\n`,
+                        "file:///s.js": jsAfter,
+                    });
+                });
+            }
+
+            it("should keep the local binding when renaming a shorthand destructured setup property", () => {
+                const { index, docs } = buildProject([
+                    { uri: "file:///story.tw", content: sugarcube },
+                    {
+                        uri: "file:///s.js",
+                        content:
+                            "setup.shop = {};\nconst { shop } = setup;\nshop.hp = 1;\n",
+                        role: "story-script",
+                    },
+                ]);
+                const js = docs["file:///s.js"];
+
+                const result = uut.generateRenames(
+                    js.uri,
+                    positionOf(js, "shop ="),
+                    "store",
+                    index,
+                );
+
+                expect(applied(docs, result)).to.eql({
+                    "file:///s.js":
+                        "setup.store = {};\nconst { store: shop } = setup;\nshop.hp = 1;\n",
+                });
+            });
+
             it("should keep the local binding when renaming a shorthand destructured name", () => {
                 const { index, docs } = buildProject([
                     {

@@ -332,31 +332,35 @@ describe("Chapbook Parser", () => {
             ]);
         });
 
-        it("should treat setDefault as an assignment and follow an engine.state alias", () => {
-            const header = ":: Passage [script]\n";
-            const passage =
-                "const s = engine.state; s.setDefault('a', 1); s.get('b');\n";
-            const callbacks = new MockCallbacks();
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: header + passage,
-                callbacks: callbacks,
+        for (const declaration of [
+            "const s = engine.state;",
+            "const { state: s } = engine;",
+        ]) {
+            it(`should treat setDefault as an assignment and follow the engine.state alias in ${declaration}`, () => {
+                const header = ":: Passage [script]\n";
+                const passage = `${declaration} s.setDefault('a', 1); s.get('b');\n`;
+                const callbacks = new MockCallbacks();
+                const state = buildParsingState({
+                    uri: "fake-uri",
+                    content: header + passage,
+                    callbacks: callbacks,
+                });
+                state.currentPassage = buildPassage({ isScript: true });
+                const parser = uut.getChapbookParser(undefined);
+
+                parser?.parsePassageText(passage, header.length, state);
+                const result = callbacks.references.map((r) => [
+                    r.contents,
+                    r.kind,
+                ]);
+
+                expect(result).to.eql([
+                    ["s", OChapbookSymbolKind.RootDeclaration],
+                    ["a", OChapbookSymbolKind.VariableSet],
+                    ["b", OChapbookSymbolKind.Variable],
+                ]);
             });
-            state.currentPassage = buildPassage({ isScript: true });
-            const parser = uut.getChapbookParser(undefined);
-
-            parser?.parsePassageText(passage, header.length, state);
-            const result = callbacks.references.map((r) => [
-                r.contents,
-                r.kind,
-            ]);
-
-            expect(result).to.eql([
-                ["s", OChapbookSymbolKind.RootDeclaration],
-                ["a", OChapbookSymbolKind.VariableSet],
-                ["b", OChapbookSymbolKind.Variable],
-            ]);
-        });
+        }
 
         it("should parse variables in script passages", () => {
             const header = ":: Passage [script]\n";
