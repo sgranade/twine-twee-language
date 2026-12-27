@@ -37,6 +37,8 @@ jobs:
               run: npm run build --if-present
             - name: Lint
               run: npm run lint
+            - name: Check Formatting
+              run: npm run check-format
             - name: Test
               run: npm test
 

@@ -307,7 +307,8 @@
         "test": "mocha --import=tsx",
         "test:vscode": "npm run build && tsx client/vscode-tests/run.ts",
         "coverage": "nyc npm run test && nyc report --reporter=text-lcov > coverage.lcov",
-        "lint": "eslint ./client/src ./server/src ./shared/src"
+        "lint": "eslint ./client/src ./server/src ./shared/src",
+        "check-format": "prettier --check client server shared"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",
