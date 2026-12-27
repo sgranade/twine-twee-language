@@ -800,6 +800,18 @@ export class Parameters {
     }
 
     /**
+     * Whether any variant accepts having no arguments.
+     * (SRG added for completions)
+     */
+    acceptsNoArguments(): boolean {
+        return this.variants.some(
+            ({ format }) =>
+                format === null ||
+                reachableArgIndexes(format, new Set([0]), [], new Set()).has(0),
+        );
+    }
+
+    /**
      * Whether the variants are empty.
      */
     isEmpty(): boolean {

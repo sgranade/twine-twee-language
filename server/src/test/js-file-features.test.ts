@@ -2452,7 +2452,7 @@ describe(".js File Story Variable References", () => {
                 const item = completions?.items.find((i) => i.label === "b");
                 expect(item).to.not.be.undefined;
                 expect(item?.textEdit?.newText).to.equal(
-                    closes ? "b>>${0}<</b>>" : undefined,
+                    closes ? "b${1}>>${0}<</b>>" : undefined,
                 );
                 expect(
                     diagnostics

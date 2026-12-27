@@ -2,6 +2,12 @@
 
 Changes to the extension.
 
+## Unreleased
+
+### Changed
+
+- SugarCube: Completing the name of a container widget or macro that can take arguments (e.g. `<<if>>` or `<<for>>`) now leaves the cursor in its arguments. Tab moves between the opening and closing tags. (n.b. `<<script>>` still puts the cursor between the tags, as its argument is rarely used.)
+
 ## [2.0.0] - 2026 12 26
 
 Four big changes:

@@ -82,6 +82,13 @@ export interface MacroReplacement {
 }
 
 /**
+ * Whether authors usually give a macro arguments: `"expected"` if they do,
+ * `"optional"` if they may or we can't tell, and `"none"` if they don't. This
+ * is so's we can give hints for completions.
+ */
+export type ArgumentUse = "expected" | "optional" | "none";
+
+/**
  * Information about a specific macro.
  */
 export interface MacroInfo {
@@ -106,6 +113,12 @@ export interface MacroInfo {
      * Macro arguments parsed into T3LT parameters.
      */
     parsedArguments?: Parameters;
+    /**
+     * Whether authors usually give the macro arguments. Only set where
+     * `arguments` doesn't say or is misleading. It doesn't affect argument
+     * validation.
+     */
+    usualArgumentUse?: ArgumentUse;
     /**
      * Are the macro's arguments a TwineScript expression or a setter?
      */
@@ -224,6 +237,25 @@ export namespace MacroInfo {
             info.deprecated !== undefined &&
             isVersionAtLeast(version, info.deprecated)
         );
+    }
+
+    /**
+     * Whether authors usually give a macro arguments, as a hint for
+     * completions.
+     *
+     * @param info Macro information.
+     * @returns The macro's argument use.
+     */
+    export function usualArgumentUse(info: MacroInfo): ArgumentUse {
+        if (info.usualArgumentUse !== undefined) return info.usualArgumentUse;
+        if (info.arguments === true) return "expected";
+        if (info.arguments === false) return "none";
+        // Without parsed parameters, there were none or they couldn't be read
+        if (info.parsedArguments === undefined) return "optional";
+        if (info.parsedArguments.isEmpty()) return "none";
+        return info.parsedArguments.acceptsNoArguments()
+            ? "optional"
+            : "expected";
     }
 }
 

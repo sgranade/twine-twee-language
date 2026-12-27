@@ -21,7 +21,7 @@ import { EmbeddedDocument } from "../../embedded-languages";
 import { LexedToken, tokenize } from "../../js-tokenize";
 import { ProjectIndex } from "../../project-index";
 import { escapeStringText, isVersionAtLeast, rangeOf } from "../../utilities";
-import { MacroInfo, MacroParent } from "./macros";
+import { ArgumentUse, MacroInfo, MacroParent } from "./macros";
 import {
     AudioArgument,
     AudioIdKind,
@@ -342,14 +342,23 @@ function isMacroUsableIn(
     return openContainers.some((c) => parentNames.includes(c.name));
 }
 
+// What a container macro's snippet has between its name and `>>`. Optional
+// arguments get no space, so that tabbing past them doesn't leave one.
+const argumentStops: Record<ArgumentUse, string> = {
+    expected: " ${1}",
+    optional: "${1}",
+    none: "",
+};
+
 /**
  * Make a completion candidate for a macro's name. A container macro gets a
  * snippet that closes it.
  *
  * @param name The macro's name.
  * @param isContainer True if the macro is a container.
- * @param hasArguments True if the macro takes arguments, which puts the
- * snippet's tab stop before its `>>`, not in its body.
+ * @param argumentUse Whether authors usually give the macro
+ * arguments. Unless it's `"none"`, the snippet's first tab stop is there,
+ * before the final one in the body.
  * @param snippetRange Range a container macro's snippet replaces, or
  * undefined if the macro gets no snippet.
  * @returns The candidate.
@@ -357,7 +366,7 @@ function isMacroUsableIn(
 function macroCandidate(
     name: string,
     isContainer: boolean,
-    hasArguments: boolean,
+    argumentUse: ArgumentUse,
     snippetRange: Range | undefined,
 ): CompletionCandidate {
     const candidate: CompletionCandidate = {
@@ -368,9 +377,7 @@ function macroCandidate(
         candidate.insertTextFormat = InsertTextFormat.Snippet;
         candidate.textEdit = TextEdit.replace(
             snippetRange,
-            hasArguments
-                ? `${name} \${0}>><</${name}>>`
-                : `${name}>>\${0}<</${name}>>`,
+            `${name}${argumentStops[argumentUse]}>>\${0}<</${name}>>`,
         );
     }
     return candidate;
@@ -426,12 +433,12 @@ function generateMacroNameCompletions(
                 macroCandidate(
                     info.name,
                     isContainer(info.name),
-                    Boolean(info.arguments),
+                    MacroInfo.usualArgumentUse(info),
                     snippetRange,
                 ),
             ),
-        // Story macros, whose snippets leave out arguments. Child tags are
-        // left out, as they're only valid inside their macro.
+        // Story macros, whose arguments aren't known. Child tags are left
+        // out, as they're only valid inside their macro.
         ...getSugarCubeDefinitions(OSugarCubeSymbolKind.StoryMacro, index)
             .filter(
                 (def) =>
@@ -442,7 +449,7 @@ function generateMacroNameCompletions(
                 macroCandidate(
                     def.contents,
                     isContainer(def.contents),
-                    false,
+                    "optional",
                     snippetRange,
                 ),
             ),

@@ -15,6 +15,7 @@ export const ifMacro: MacroInfo = {
     name: "if",
     twineScriptArguments: "expression",
     container: true,
+    usualArgumentUse: "expected",
     syntax: "<<if conditional>> … [<<elseif conditional>> …] [<<else>> …] <</if>>",
     description:
         "Executes its contents if the given conditional expression evaluates to true. If the condition evaluates to false and an `<<elseif>>` or `<<else>>` exists, then other contents can be executed.",
@@ -92,6 +93,7 @@ export const forMacro: MacroInfo = {
     name: "for",
     twineScriptArguments: "expression",
     container: true,
+    usualArgumentUse: "expected", // An empty `<<for>>` is valid but rare
     syntax: "<<for [conditional]>> … <</for>>\n<<for [init] ; [conditional] ; [post]>> … <</for>>\n<<for [keyVariable ,] valueVariable range collection>> … <</for>>",
     description:
         "Repeatedly executes its contents. There are three forms: a conditional-only form, a 3-part conditional form, and a range form.",
@@ -234,6 +236,7 @@ export const switchMacro: MacroInfo = {
     name: "switch",
     twineScriptArguments: "expression",
     container: true,
+    usualArgumentUse: "expected",
     syntax: "<<switch expression>>\n\t[<<case valueList>> …]\n\t[<<default>> …]\n<</switch>>",
     description:
         "Evaluates the given expression and compares it to the value(s) within its `<<case>>` children. The value(s) within each case are compared to the result of the expression given to the parent `<<switch>>`. Upon a successful match, the matching case will have its contents executed. If no cases match and an optional `<<default>>` case exists, which must be the final case, then its contents will be executed. At most one case will execute.",

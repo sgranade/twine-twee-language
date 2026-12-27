@@ -1181,10 +1181,19 @@ describe("SugarCube Completions", () => {
     describe("Macros", () => {
         const testy = buildMacroInfo({ name: "testy" });
         // A container macro with the given arguments
-        const testyContainer = (args: MacroInfo["arguments"]): MacroInfo => ({
-            ...buildMacroInfo({ name: "testy", container: true }),
-            arguments: args,
-        });
+        const testyContainer = (
+            args: boolean | readonly string[] | undefined,
+        ): MacroInfo =>
+            typeof args === "object"
+                ? buildMacroInfoWithArgs({
+                      name: "testy",
+                      container: true,
+                      args: [...args],
+                  })
+                : {
+                      ...buildMacroInfo({ name: "testy", container: true }),
+                      arguments: args,
+                  };
 
         // Each row is [description, text, options]
         for (const [description, text, extraOptions] of [
@@ -1235,19 +1244,61 @@ describe("SugarCube Completions", () => {
         // default edit range covers only the name.
         for (const [text, args, newText, end] of [
             // No other text
-            ["Let's try <<te|", undefined, "testy>>${0}<</testy>>", 14],
-            ["Let's try <<te|", true, "testy ${0}>><</testy>>", 14],
+            ["Let's try <<te|", undefined, "testy${1}>>${0}<</testy>>", 14],
+            ["Let's try <<te|", true, "testy ${1}>>${0}<</testy>>", 14],
+            ["Let's try <<te|", false, "testy>>${0}<</testy>>", 14],
+            // Parameters that need an argument
+            ["Let's try <<te|", ["text"], "testy ${1}>>${0}<</testy>>", 14],
+            [
+                "Let's try <<te|",
+                ["text |+ number", "number"],
+                "testy ${1}>>${0}<</testy>>",
+                14,
+            ],
+            // Parameters that can all be left out
+            [
+                "Let's try <<te|",
+                ["|+ text |+ number"],
+                "testy${1}>>${0}<</testy>>",
+                14,
+            ],
+            ["Let's try <<te|", ["...text"], "testy${1}>>${0}<</testy>>", 14],
+            [
+                "Let's try <<te|",
+                ["...(|+ text)"],
+                "testy${1}>>${0}<</testy>>",
+                14,
+            ],
+            // Parameters that only one form needs
+            [
+                "Let's try <<te|",
+                ["text", "|+ number"],
+                "testy${1}>>${0}<</testy>>",
+                14,
+            ],
+            ["Let's try <<te|", ["text", ""], "testy${1}>>${0}<</testy>>", 14],
+            // Parameters that accept no arguments
+            ["Let's try <<te|", [], "testy>>${0}<</testy>>", 14],
+            // Parameters that can't be read
+            ["Let's try <<te|", ["nope"], "testy${1}>>${0}<</testy>>", 14],
             // Up to a following >>
             ["Let's try <<te|  >>", false, "testy>>${0}<</testy>>", 18],
+            ["Let's try <<te|>>", true, "testy ${1}>>${0}<</testy>>", 16],
+            ["Let's try <<te|>>", undefined, "testy${1}>>${0}<</testy>>", 16],
             // Following text but no >>
             [
                 "Let's try <<te| other stuff",
                 undefined,
-                "testy>>${0}<</testy>>",
+                "testy${1}>>${0}<</testy>>",
                 14,
             ],
             // A >> in a string isn't the tag's end
-            ['Let\'s try <<te| "a>>b"', undefined, "testy>>${0}<</testy>>", 14],
+            [
+                'Let\'s try <<te| "a>>b"',
+                undefined,
+                "testy${1}>>${0}<</testy>>",
+                14,
+            ],
             // Following text and a >>
             [
                 "Let's try <<te| other arguments>> stuff",
@@ -1276,6 +1327,43 @@ describe("SugarCube Completions", () => {
                 );
             });
         }
+
+        it("should insert the right snippet for every built-in container", () => {
+            const inserted = (
+                completionListAt("<<|", undefined).list?.items ?? []
+            )
+                .filter((item) => item.textEdit !== undefined)
+                .map((item) => item.textEdit?.newText);
+
+            const expected = [
+                "append",
+                "button",
+                "capture",
+                "createaudiogroup",
+                "createplaylist",
+                "cycle",
+                "for",
+                "if",
+                "link",
+                "linkappend",
+                "linkprepend",
+                "linkreplace",
+                "listbox",
+                "prepend",
+                "repeat",
+                "replace",
+                "switch",
+                "timed",
+                "type",
+                "widget",
+            ];
+            const none = ["done", "nobr", "script", "silent", "silently"];
+            expect(inserted).to.have.members([
+                ...expected.map((name) => `${name} \${1}>>\${0}<</${name}>>`),
+                "do${1}>>${0}<</do>>",
+                ...none.map((name) => `${name}>>\${0}<</${name}>>`),
+            ]);
+        });
 
         it("should sort the closing names after <</ innermost first", () => {
             const items = completionListAt(

@@ -6,6 +6,7 @@ export const captureMacro: MacroInfo = {
     name: "capture",
     container: true,
     arguments: ["...var"],
+    usualArgumentUse: "expected", // `...var` also accepts no arguments
     syntax: "<<capture variableList>>...<</capture>>",
     description:
         "Captures story `$variables` and temporary `_variables`, creating localized versions of their values within the macro body.",

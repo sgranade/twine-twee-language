@@ -13,6 +13,7 @@ export const scriptMacro: MacroInfo = {
     name: "script",
     container: true,
     arguments: undefined, // Since it's an optional argument
+    usualArgumentUse: "none", // since the language arg is rarely given
     syntax: "<<script [language]>>...<</script>>",
     description:
         "Silently executes its contents as either JavaScript or TwineScript code (default: JavaScript).",
