@@ -1472,22 +1472,95 @@ describe("SugarCube Completions", () => {
             ]);
         });
 
-        it("should sort the closing names after <</ innermost first", () => {
-            const items = completionListAt(
-                // n.b. innermost first isn't the label order here
-                "<<for _i range 3>><<if true>>x<</|",
-                "2.37.3",
-            ).list?.items;
-
-            const sorted = items
-                ?.toSorted((a, b) =>
+        // Labels at the `|` in the order an editor shows them
+        const sortedLabelsAt = (text: string) =>
+            completionListAt(text, "2.37.3")
+                .list?.items.toSorted((a, b) =>
                     (a.sortText ?? a.label).localeCompare(
                         b.sortText ?? b.label,
                     ),
                 )
-                .map((item) => item.label);
-            expect(sorted).to.eql(["if", "for"]);
+                .map((item) => item.label) ?? [];
+
+        it("should sort the closing names after <</ innermost first", () => {
+            // n.b. innermost first isn't the label order here
+            expect(sortedLabelsAt("<<for _i range 3>><<if true>>x<</|")).to.eql(
+                ["if", "for"],
+            );
         });
+
+        it("should sort the closing tag after << ahead of the other macros by name", () => {
+            const [first, ...others] = sortedLabelsAt("<<for _i range 3>>x<<|");
+
+            expect(first).to.equal("/for");
+            expect(others).to.include.members(["for", "if", "break"]);
+            expect(others).to.eql(
+                others.toSorted((a, b) => a.localeCompare(b)),
+            );
+        });
+
+        // Each row is [text, completed text], or only the text if there's no
+        // closing tag to offer
+        for (const [text, completed] of [
+            ["<<for _i range 3>>x<<|", "<<for _i range 3>>x<</for>>"],
+            ["<<for _i range 3>>x<<|>>", "<<for _i range 3>>x<</for>>"],
+            [
+                "<<for _i range 3>>x<<| <<= $x>>",
+                "<<for _i range 3>>x<</for>> <<= $x>>",
+            ],
+            // Only for the innermost container
+            [
+                "<<for _i range 3>><<if $x>>y<<|",
+                "<<for _i range 3>><<if $x>>y<</if>>",
+            ],
+            ["<<for _i range 3>><<if $x>>y<<|<</if>>"],
+            [
+                "<<for _i range 3>><<if $x>>y<</if>><<|",
+                "<<for _i range 3>><<if $x>>y<</if>><</for>>",
+            ],
+            [
+                "<<if $a>><<if $b>>y<<|<</if>>",
+                "<<if $a>><<if $b>>y<</if>><</if>>",
+            ],
+            ["<<if $x>>y<<|>>z<</if>>"],
+            ["<<if $x>>y<<|<<endif>>"],
+            ["<<if $x>>y<<else>>z<<|", "<<if $x>>y<<else>>z<</if>>"],
+            // Tags in the body before the cursor count, even in a comment
+            [
+                "<<if $a>>/* <<if $b>> */y<<|<</if>>",
+                "<<if $a>>/* <<if $b>> */y<</if>><</if>>",
+            ],
+            ["<<if $a>>/* <</if>> */y<<|"],
+            ["<<if $x>>y<<|>>/* <</if>> */", "<<if $x>>y<</if>>/* <</if>> */"],
+            // No container's open
+            ["<<|"],
+            ["<<if $x>>y<</if>><<|"],
+            ["<<if $x>>y\n\n:: Next\n<<|"],
+            // Not once there's a name
+            ["<<for _i range 3>>x<<f|"],
+            ["<<for _i range 3>>x<<|if $x>>"],
+            // Container story macros
+            [
+                `${boxWidget("container")}<<if $x>><<box 1>>y<<|`,
+                `${boxWidget("container")}<<if $x>><<box 1>>y<</box>>`,
+            ],
+            [`${boxWidget("container")}<<if $x>><<box 1>>y<<|<</box>>`],
+            [
+                `${boxMacro("tags: null,")}<<box 1>>y<<|`,
+                `${boxMacro("tags: null,")}<<box 1>>y<</box>>`,
+            ],
+        ] as [string, string?][]) {
+            it(`should ${completed === undefined ? "not offer a closing tag" : `offer a closing tag that gives ${JSON.stringify(completed)}`} after << at ${JSON.stringify(text)}`, () => {
+                const labels = sortedLabelsAt(text);
+                const closing = labels.filter((l) => l.startsWith("/"));
+
+                // The other macros are still there
+                expect(labels.length).to.be.above(closing.length);
+                expect(
+                    closing.map((l) => textAfterCompleting(text, l, "2.37.3")),
+                ).to.eql(completed === undefined ? [] : [completed]);
+            });
+        }
 
         // The closing name's replaced columns on the passage's line
         for (const [text, newText, start, end] of [

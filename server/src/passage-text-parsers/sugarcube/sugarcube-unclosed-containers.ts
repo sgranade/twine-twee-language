@@ -112,3 +112,40 @@ export function unclosedContainersAt(
         );
     };
 }
+
+/**
+ * Find the innermost container open at a place in a passage if it's unclosed
+ * and so needs a closing tag there.
+ *
+ * @param text Document text.
+ * @param offset Document offset of the place. It can't be in a complete macro
+ * tag or unparsed text.
+ * @param index Project index.
+ * @param macros Known macros (`SugarCubeParserAPI.allMacros()`).
+ * @returns The container's name, or undefined if no container is open or the
+ * innermost one is closed.
+ */
+export function innermostUnclosedContainer(
+    text: string,
+    offset: number,
+    index: ProjectIndex,
+    macros: Readonly<Record<string, MacroInfo>>,
+): string | undefined {
+    const passage = findPassage(text, offset);
+    const walk = new MacroWalk(withStoryContainers(index, macros));
+    for (const walked of walk.macros(text.slice(passage.start, passage.end))) {
+        if (passage.start + walked.match.index >= offset) break;
+        walk.update(walked);
+    }
+    const innermost = walk.liveOpenMacros.at(-1);
+    if (innermost === undefined) return undefined;
+    const start = passage.start + innermost.at;
+    const isUnclosed = unclosedContainersAt(
+        text,
+        start,
+        start + innermost.fullText.length,
+        index,
+        macros,
+    );
+    return isUnclosed(innermost.name) ? innermost.name : undefined;
+}

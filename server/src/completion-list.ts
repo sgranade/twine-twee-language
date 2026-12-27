@@ -17,7 +17,7 @@ import { rangeOf } from "./utilities";
  * Inside a group the client sorts by label unless the list keeps its
  * order.
  */
-const sortTiers = ["keyword", "other"] as const;
+const sortTiers = ["closing-tag", "keyword", "other"] as const;
 /**
  * A group of completions a list sorts ahead of the next.
  */

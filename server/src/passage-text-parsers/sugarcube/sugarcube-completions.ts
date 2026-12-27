@@ -44,6 +44,7 @@ import {
     classifyCompletionContext,
     CompletionContext,
     CompletionSite,
+    MacroClose,
     OpenContainer,
     Path,
     scriptFileSiteAt,
@@ -68,7 +69,10 @@ import { desugar } from "./sc2/sc2-twinescript";
 import { Arg, ArgType, argumentTokenToT3LTArg } from "./sc2/t3lt-parameters";
 import * as SC2Patterns from "./sc2/sc2-patterns";
 import { macroContainment } from "./sugarcube-macro-containment";
-import { unclosedContainersAt } from "./sugarcube-unclosed-containers";
+import {
+    innermostUnclosedContainer,
+    unclosedContainersAt,
+} from "./sugarcube-unclosed-containers";
 import { isChildTag } from "./sugarcube-story-macros";
 
 // Right now we can't tell if we're in a macro (TwineScript) or passage
@@ -294,6 +298,17 @@ function generateMacroContainerCloseCompletions(
 }
 
 /**
+ * Get the text that completes a closing macro after its `<</`.
+ *
+ * @param name Name of the macro to close.
+ * @param close The closing macro's `>>`, if it has one on the name's line.
+ * @returns The name, plus a `>>` unless it's already there.
+ */
+function closingNameText(name: string, close: MacroClose | undefined): string {
+    return close?.followsName ? name : `${name}>>`;
+}
+
+/**
  * Generate completions for a closing macro's name after `<</`.
  *
  * @param document Document in which to generate the completions.
@@ -309,8 +324,6 @@ function generateMacroCloseNameCompletions(
     const partialName = document
         .getText()
         .slice(site.nameStart, document.offsetAt(position));
-    // Close the macro unless its `>>` is already there
-    const close = site.close?.followsName ? "" : ">>";
     const range = rangeOf(site.nameStart, site.nameEnd, document);
     const names = site.closable
         .map((c) => c.name)
@@ -321,7 +334,10 @@ function generateMacroCloseNameCompletions(
         candidates: names.map((name) => ({
             label: name,
             kind: CompletionItemKind.Function,
-            textEdit: TextEdit.replace(range, name + close),
+            textEdit: TextEdit.replace(
+                range,
+                closingNameText(name, site.close),
+            ),
         })),
         keepOrder: true,
     };
@@ -434,11 +450,36 @@ function generateMacroNameCompletions(
         return candidate;
     };
 
+    // Right after the `<<`, the innermost container's closing tag comes first
+    // if it needs one. `openContainers` can't say which container that is, as
+    // it leaves out container story macros.
+    const unclosedName =
+        partialMacroName === ""
+            ? innermostUnclosedContainer(
+                  document.getText(),
+                  nameStart - "<<".length,
+                  index,
+                  macros,
+              )
+            : undefined;
+    const closingCandidates: CompletionCandidate[] =
+        unclosedName === undefined
+            ? []
+            : [
+                  {
+                      label: `/${unclosedName}`,
+                      kind: CompletionItemKind.Function,
+                      sortTier: "closing-tag",
+                      textEditText: `/${closingNameText(unclosedName, close)}`,
+                  },
+              ];
+
     const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
     // The list builder drops duplicates in case of overlaps between known
     // macros (via T3LT definition files) and macro definitions (from
     // <<widget>> macros)
     return rangedCompletions(document, nameStart, nameEnd, [
+        ...closingCandidates,
         // Known macros the project's SugarCube version offers
         ...Object.values(macros)
             .filter(
