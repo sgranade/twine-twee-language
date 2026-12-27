@@ -4,6 +4,7 @@ import {
     CompletionItemKind,
     CompletionList,
     Location,
+    Position,
     Range,
     TextEdit,
 } from "vscode-languageserver";
@@ -1585,8 +1586,8 @@ describe("SugarCube Completions", () => {
             });
         }
 
-        // Each row is [text, closing tag], or only the text if there's no
-        // closing tag to insert
+        // Each row is [text, closing tag to insert], [text, ""] to remove an
+        // extra `>>`, or only the text if there's nothing to change
         for (const [text, closingTag] of [
             ["<<for _i range 3>>|", "<</for>>"],
             ["<<if $a > 1>>|", "<</if>>"],
@@ -1631,16 +1632,49 @@ describe("SugarCube Completions", () => {
             ["<<if $x>>|y"],
             ["<<if $x>>|<b>y</b>"],
             ["<<if $x>>|>>"],
+            // An extra `>>` before the container's own closing tag
+            ["<<for x>>|>><</for>>", ""],
+            ["<<nobr>>|>><</nobr>>", ""],
+            ["<<if $x>>|>><<endif>>", ""],
+            ["<<if $a>><<if $b>>|>><</if>>", ""],
+            ["<<if $a>><<if $b>>|>><</if>><</if>>", ""],
+            [`${boxWidget("container")}<<box 1>>|>><</box>>`, ""],
+            ["<<if $x>>|>><</for>>"],
+            ["<<if $x>>|>> <</if>>"],
+            ["<<if $x>>|><</if>>", ""],
+            ["<<if $x>>|><</for>>"],
+            ["<<if $x>>|>>><</if>>"],
+            ["<<if $x>>>>|>><</if>>"],
+            ["<<if $x>>y>>|>><</if>>"],
+            ["<<if $x>><<else>>|>><</if>>"],
+            ["<<if $x>><<set $y to 1>>|>><</if>>"],
+            ["<<if $x>><</if>>|>><</if>>"],
+            ["/* <<if $x>>|>><</if>> */"],
+            [":: S [stylesheet]\n<<if $x>>|>><</if>>"],
         ] as [string, string?][]) {
-            it(`should insert ${closingTag ?? "no closing tag"} after an opening tag's typed at ${JSON.stringify(text)}`, () => {
+            const change =
+                closingTag === ""
+                    ? "remove the extra >>"
+                    : `insert ${closingTag ?? "no closing tag"}`;
+            it(`should ${change} after an opening tag's typed at ${JSON.stringify(text)}`, () => {
                 const { doc, position, index, parser } = projectAt(
                     text,
                     "2.37.3",
                 );
 
-                expect(
-                    parser?.closingTagToInsert?.(doc, position, index),
-                ).to.equal(closingTag);
+                const { line, character } = position;
+                const extra = /\|(>*)/.exec(text)![1];
+                const extraRange = Range.create(
+                    position,
+                    Position.create(line, character + extra.length),
+                );
+                expect(parser?.closingTagEdit?.(doc, position, index)).to.eql(
+                    closingTag === undefined
+                        ? undefined
+                        : closingTag === ""
+                          ? TextEdit.del(extraRange)
+                          : TextEdit.insert(position, closingTag),
+                );
             });
         }
 

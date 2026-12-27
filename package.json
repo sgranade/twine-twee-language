@@ -225,7 +225,7 @@
                     "type": "boolean",
                     "default": true,
                     "order": 4,
-                    "markdownDescription": "Insert a SugarCube container macro's closing tag, like `<</if>>`, when you type the `>>` that ends its opening tag."
+                    "markdownDescription": "Insert a SugarCube container macro's closing tag, like `<</if>>`, when you type the `>>` that ends its opening tag. If a completion already added both, this removes the extra `>>` instead."
                 },
                 "twineTweeLanguage.project.storyFilesDirectory": {
                     "type": "string",

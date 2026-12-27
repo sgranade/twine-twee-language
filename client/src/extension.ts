@@ -11,7 +11,7 @@ import {
 } from "vscode-languageclient/node";
 
 import {
-    ClosingTagRequest,
+    ClosingTagEditRequest,
     CustomMessages,
     FindFilesRequest,
     ReadDocumentRequest,
@@ -23,7 +23,7 @@ import {
     StoryFormat,
 } from "@tt3/shared";
 import { clearAnnotationOnChangeEvent } from "./annotations";
-import { insertClosingTagOnChange } from "./auto-close-containers";
+import { closeContainerOnChange } from "./auto-close-containers";
 import {
     build,
     downloadLocalStoryFormatIfNeeded,
@@ -531,7 +531,7 @@ export function startClient(context: vscode.ExtensionContext) {
     );
 
     // Close container macros as the author types them
-    const requestClosingTag = async (
+    const requestClosingTagEdit = async (
         document: vscode.TextDocument,
         position: vscode.Position,
     ) => {
@@ -539,16 +539,15 @@ export function startClient(context: vscode.ExtensionContext) {
         // Let the client hear of the change too, so that it sends it first
         await Promise.resolve();
         try {
-            return (
-                (await client?.sendRequest(ClosingTagRequest, {
-                    uri: document.uri.toString(),
-                    version,
-                    position: {
-                        line: position.line,
-                        character: position.character,
-                    },
-                })) ?? null
-            );
+            const edit = await client?.sendRequest(ClosingTagEditRequest, {
+                uri: document.uri.toString(),
+                version,
+                position: {
+                    line: position.line,
+                    character: position.character,
+                },
+            });
+            return client?.protocol2CodeConverter.asTextEdit(edit) ?? null;
         } catch (e) {
             client?.error("Couldn't get a macro's closing tag", e, false);
             return null;
@@ -556,7 +555,7 @@ export function startClient(context: vscode.ExtensionContext) {
     };
     context.subscriptions.push(
         vscode.workspace.onDidChangeTextDocument((e) =>
-            insertClosingTagOnChange(e, requestClosingTag),
+            closeContainerOnChange(e, requestClosingTagEdit),
         ),
     );
 

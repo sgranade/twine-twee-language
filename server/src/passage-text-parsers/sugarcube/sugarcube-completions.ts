@@ -256,6 +256,22 @@ function generateStoryPathCompletions(
 }
 
 /**
+ * Is a macro tag a container's opening tag?
+ *
+ * @param macro Macro tag.
+ * @param index Project index.
+ * @param macros Known macros (`SugarCubeParserAPI.allMacros()`).
+ * @returns True if it opens a container, false otherwise.
+ */
+function opensContainer(
+    { name, isClosing }: SiteOf<"after-macro">["macro"],
+    index: ProjectIndex,
+    macros: Readonly<Record<string, MacroInfo>>,
+): boolean {
+    return !isClosing && macroContainment(name, index, macros) === "container";
+}
+
+/**
  * Get the closing tag that a macro needs right after its opening tag.
  *
  * @param document Document with the macro.
@@ -273,11 +289,7 @@ function neededClosingTag(
     index: ProjectIndex,
     macros: Readonly<Record<string, MacroInfo>>,
 ): string | undefined {
-    if (
-        macro.isClosing ||
-        macroContainment(macro.name, index, macros) !== "container"
-    )
-        return undefined;
+    if (!opensContainer(macro, index, macros)) return undefined;
     const isUnclosed = unclosedContainersAt(
         document.getText(),
         macro.start,
@@ -325,8 +337,13 @@ const nonMarkupPassageNames: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Get the closing tag to insert after a container macro's opening tag that the
- * author has just finished typing.
+ * Get the edit that puts a container macro's closing tag right after its
+ * opening tag, which the author has just finished typing.
+ *
+ * It inserts the closing tag if the container needs one. If the closing tag is
+ * there but has an extra `>>` before it, as when the author types the `>>` that
+ * a completion already added, the edit deletes that instead. The extra is a lone
+ * `>` if VS Code typed over the other.
  *
  * There's none if other text comes right after the opening tag, as the author
  * is probably wrapping that text.
@@ -335,16 +352,19 @@ const nonMarkupPassageNames: ReadonlySet<string> = new Set([
  * @param position Position just after the typed text.
  * @param index Project index.
  * @param api SugarCube parser API.
- * @returns Closing tag to insert at the position, or undefined if none is needed.
+ * @returns Insertion at the position or deletion just after it, or undefined if
+ * neither is needed.
  */
-export function closingTagToInsert(
+export function closingTagEdit(
     document: TextDocument,
     position: Position,
     index: ProjectIndex,
     api: SugarCubeParserAPI,
-): string | undefined {
-    const after = document.getText().slice(document.offsetAt(position));
-    if (!/^(?:\s|<<|$)/.test(after)) return undefined;
+): TextEdit | undefined {
+    const offset = document.offsetAt(position);
+    const after = document.getText().slice(offset);
+    const extra = /^>>?(?=<<)/.exec(after)?.[0];
+    if (extra === undefined && !/^(?:\s|<<|$)/.test(after)) return undefined;
     const passage = index.getPassageAt(document.uri, position);
     if (
         passage?.isStylesheet ||
@@ -359,9 +379,29 @@ export function closingTagToInsert(
         macros,
         index.getStoryData()?.storyFormat?.formatVersion,
     );
-    return site.kind === "after-macro"
-        ? neededClosingTag(document, site, position, index, macros)
-        : undefined;
+    if (site.kind !== "after-macro") return undefined;
+
+    if (extra !== undefined) {
+        const { name } = site.macro;
+        const isClosedNext =
+            opensContainer(site.macro, index, macros) &&
+            [`<</${name}>>`, `<<end${name}>>`].some((tag) =>
+                after.startsWith(tag, extra.length),
+            );
+        return isClosedNext
+            ? TextEdit.del(rangeOf(offset, offset + extra.length, document))
+            : undefined;
+    }
+    const closingTag = neededClosingTag(
+        document,
+        site,
+        position,
+        index,
+        macros,
+    );
+    return closingTag === undefined
+        ? undefined
+        : TextEdit.insert(position, closingTag);
 }
 
 /**

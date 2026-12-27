@@ -815,6 +815,55 @@ const scripts: Tests = {
         }
     },
 
+    "typing >> in a completed container macro doesn't leave an extra one":
+        async () => {
+            const complete = async (name: string) => {
+                await editTypingPassage("|");
+                await typeText(`<<${name}`);
+                await vscode.commands.executeCommand(
+                    "editor.action.triggerSuggest",
+                );
+                await settle();
+                await vscode.commands.executeCommand(
+                    "acceptSelectedSuggestion",
+                );
+                return vscode.window.activeTextEditor!;
+            };
+            await waitUntil(
+                "the for macro is completed",
+                async () =>
+                    typingPassage(await complete("for")) === "<<for >><</for>>",
+            );
+            const editor = vscode.window.activeTextEditor!;
+
+            await typeText("x>>");
+            await settle();
+            assert.equal(typingPassage(editor), "<<for x>><</for>>");
+            // Tab indents, instead of moving to the snippet's next stop
+            await vscode.commands.executeCommand("tab");
+            await typeText("|");
+            assert.match(typingPassage(editor), /^<<for x>>\s+\|<<\/for>>$/);
+
+            // One undo brings back only the extra `>>`
+            await editTypingPassage("<<for x|>><</for>>");
+            await typeText(">>");
+            await settle();
+            assert.equal(typingPassage(editor), "<<for x>><</for>>");
+            await vscode.commands.executeCommand("undo");
+            await settle();
+            assert.equal(typingPassage(editor), "<<for x>>>><</for>>");
+
+            for (const [text, typed, expected] of [
+                // VS Code types over one `>` after a completion, but not here
+                ["<<for x|>><</for>>", ">>", "<<for x>>|<</for>>"],
+                ["<<box 1|>><</box>>", ">>", "<<box 1>>|<</box>>"],
+                ["<<if $x|>><</for>>", ">>", "<<if $x>>|>><</for>>"],
+                ["<<set $x to 1|>><</if>>", ">>", "<<set $x to 1>>|>><</if>>"],
+            ]) {
+                assert.equal(await typeInPassage(text, typed), expected);
+            }
+        },
+
     "undoing an inserted closing tag removes only that": async () => {
         const editor = await editTypingPassage("|");
         await typeText("<<if $x>>");
@@ -889,7 +938,7 @@ const scripts: Tests = {
             assert.equal(typingPassage(editor), "<<if $x>>");
         },
 
-    "a closing tag isn't inserted outside SugarCube or if the setting's off":
+    "nothing is inserted or removed outside SugarCube or if the setting's off":
         async () => {
             const { document } = await editTypingPassage("");
             const { languageId } = document;
@@ -921,6 +970,10 @@ const scripts: Tests = {
                 assert.equal(
                     await typeInPassage("<<if $x|", ">>"),
                     "<<if $x>>|",
+                );
+                assert.equal(
+                    await typeInPassage("<<if $x|>><</if>>", ">>"),
+                    "<<if $x>>|>><</if>>",
                 );
             } finally {
                 await setEnabled(undefined);

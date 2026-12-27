@@ -30,7 +30,7 @@ import {
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import {
-    ClosingTagRequest,
+    ClosingTagEditRequest,
     CustomMessages,
     DecorationRangeInfo,
     FindFilesRequest,
@@ -43,7 +43,7 @@ import {
     StatFileRequest,
     StoryFormat,
 } from "@tt3/shared";
-import { getClosingTagToInsert } from "./closing-tag";
+import { getClosingTagEdit } from "./closing-tag";
 import { getCodeActionsAt } from "./code-actions";
 import { generateCompletions } from "./completions";
 import { getDefinitionAt } from "./definition";
@@ -393,10 +393,10 @@ connection.onCompletion(
     },
 );
 
-connection.onRequest(ClosingTagRequest, ({ uri, version, position }) => {
+connection.onRequest(ClosingTagEditRequest, ({ uri, version, position }) => {
     const document = documents.get(uri);
     if (document?.version !== version) return null;
-    return getClosingTagToInsert(document, position, projectIndex) ?? null;
+    return getClosingTagEdit(document, position, projectIndex) ?? null;
 });
 
 connection.onDefinition(

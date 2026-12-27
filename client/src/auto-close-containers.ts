@@ -3,14 +3,15 @@ import * as vscode from "vscode";
 import { Configuration } from "./constants";
 
 /**
- * Ask for the closing tag to insert at a position in a document.
+ * Ask for the edit that puts a closing tag at a position in a document.
  *
- * @returns The closing tag, or null if none is needed.
+ * @returns An insertion at the position or a deletion just after it, or null if
+ * neither is needed.
  */
-export type RequestClosingTag = (
+export type RequestClosingTagEdit = (
     document: vscode.TextDocument,
     position: vscode.Position,
-) => Promise<string | null>;
+) => Promise<vscode.TextEdit | null>;
 
 /**
  * Get where a text change left the cursor if the author typed a macro tag's last `>`.
@@ -71,14 +72,15 @@ async function cursorUpdated(
 
 /**
  * If a text change was the author finishing a SugarCube container macro's
- * opening tag, insert its closing tag after the cursor if it needs one.
+ * opening tag, insert its closing tag after the cursor if it needs one, or
+ * remove an extra `>>` between the cursor and its closing tag.
  *
  * @param event Text change.
- * @param requestClosingTag Function that asks the server for the closing tag.
+ * @param requestClosingTagEdit Function that asks the server for the edit.
  */
-export async function insertClosingTagOnChange(
+export async function closeContainerOnChange(
     event: vscode.TextDocumentChangeEvent,
-    requestClosingTag: RequestClosingTag,
+    requestClosingTagEdit: RequestClosingTagEdit,
 ): Promise<void> {
     const { document } = event;
     if (document.languageId !== "twee3-sugarcube-2") return;
@@ -92,12 +94,12 @@ export async function insertClosingTagOnChange(
     if (!isEnabled) return;
 
     const { version } = document;
-    const [closingTag] = await Promise.all([
-        requestClosingTag(document, position),
+    const [edit] = await Promise.all([
+        requestClosingTagEdit(document, position),
         cursorUpdated(editor, position),
     ]);
 
-    if (closingTag === null) return;
+    if (edit === null) return;
 
     // The author may have typed or moved the cursor in the meantime
     const isUnchanged =
@@ -107,10 +109,16 @@ export async function insertClosingTagOnChange(
         editor.selection.active.isEqual(position);
     if (!isUnchanged) return;
 
+    // A deletion has no new text
+    if (edit.newText === "") {
+        await editor.edit((builder) => builder.delete(edit.range));
+        return;
+    }
+
     // A snippet adds the tag and puts the cursor before it in one step, where an
     // edit would leave the cursor after it. It's undone separately from the `>`.
     await editor.insertSnippet(
-        new vscode.SnippetString().appendTabstop(0).appendText(closingTag),
+        new vscode.SnippetString().appendTabstop(0).appendText(edit.newText),
         position,
     );
 }
