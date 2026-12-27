@@ -253,6 +253,13 @@ function textAfterCompleting(
         : completed.slice(completed.indexOf("\n") + 1);
 }
 
+// A passage that defines a `<<box>>` story macro, up to the start of the next
+// passage's text
+const boxWidget = (container: string) =>
+    `:: Box [widget]\n<<widget "box" ${container}>>x<</widget>>\n\n:: Passage\n`;
+const boxMacro = (tags: string) =>
+    `:: Box [script]\nMacro.add("box", { ${tags} handler() {} });\n\n:: Passage\n`;
+
 // A project with only the story data
 const emptyProject = { project: "empty" } as const;
 
@@ -379,6 +386,54 @@ describe("SugarCube Completions", () => {
             ["<<set $x to 1>>|", []],
             ["<<if $x>><</if>>|", []],
             ["<<if $x>><<endif>>|", []],
+            // Only if the container is unclosed
+            ["<<if $a>>|x<</if>>", []],
+            ["<<if $a>>|<<endif>>", []],
+            ["<<if $a>><<if $b>>|<</if>>", ["<</if>>"]],
+            ["<<if $a>><<if $b>>|<</if>><</if>>", []],
+            ["<<if $a>>|x<</if>> <<if $c>>y", []],
+            ["<<if $a>>|<<if $b>>x<</if>>", ["<</if>>"]],
+            ['<<link "a">><<if $x>>|<</link>>', ["<</if>>"]],
+            ["<<if $x>>|\n\n:: Next\n<</if>>", ["<</if>>"]],
+            // SugarCube counts tags in unparsed text inside a container's body
+            ["<<if $a>>|<<if $b>>/* <</if>> */<</if>>", []],
+            ["<<if $a>>/* <</if>> */<<if $b>>|<</if>>", []],
+            ["<<if $a>><<if $b>>|/* <</if>> */<</if>>", []],
+            [
+                "<<if $a>>|<<if $b>><!-- <<if $c>> --><</if>><</if>>",
+                ["<</if>>"],
+            ],
+            // But a closing tag there doesn't stop the offer if there's no
+            // other for the container and the offered tag leaves none over
+            ["<<if $x>>|/* <</if>> */", ["<</if>>"]],
+            ["<<if $x>>|<!-- <</if>> -->", ["<</if>>"]],
+            ["<<if $x>>|{{{ <</if>> }}}", ["<</if>>"]],
+            ["<<if $x>>|a /* <</if>> */ b<</if>>", []],
+            ["<<if $x>>|<!-- <</if>> --><</if>>", []],
+            ["/* <<if $a>> */<<if $b>>|<</if>>", []],
+            ["<<if $x>>|<nowiki><</if>></nowiki>", ["<</if>>"]],
+            // Tags in macro arguments and script bodies don't count
+            // A URL runs into the tag after it, but SugarCube still finds the tag
+            ["<<if $x>>|https://example.com<</if>>", []],
+            ["<<if $a>>https://a.com<</if>><<if $b>>|<</if>>", []],
+            ["<<if $a>>|https://a.com<<if $b>>x<</if>>", ["<</if>>"]],
+            ['<<if $x>>|<<print "<</if>>">>', ["<</if>>"]],
+            ["<<if $x>>|<<script>><</if>><</script>>", ["<</if>>"]],
+            // A script body is code, not markup
+            ["<<script>>/* <<if $a>> */<</script>><<if $b>>|<</if>>", []],
+            ["<<script>>|x", ["<</script>>"]],
+            ["<<script>>|let s = '[[a'; // <!-- \n<</script>>", []],
+            ["<<script>>|<</script>><<script>>x", []],
+            // Container story macros
+            [`${boxWidget("container")}<<box 1>>|`, ["<</box>>"]],
+            [`${boxWidget("container")}<<box 1>>|<</box>>`, []],
+            [`${boxWidget("container")}<<box 1>>|<<endbox>>`, []],
+            [`${boxWidget("container")}<<box>><<box>>|<</box>>`, ["<</box>>"]],
+            [`${boxWidget("container")}<<box>><</box>>|`, []],
+            [`${boxWidget("container")}<<box>><<endbox>>|`, []],
+            [`${boxWidget("")}<<box 1>>|`, []],
+            [`${boxMacro("tags: null,")}<<box 1>>|`, ["<</box>>"]],
+            [`${boxMacro("")}<<box 1>>|`, []],
             // Child macros only inside an open parent
             ["<<els|", []],
             ["<<if true>><<els|", ["elseif", "else"]],
@@ -755,6 +810,58 @@ describe("SugarCube Completions", () => {
     // Each row is [text, label, kind, completed text], at SugarCube 2.37.3,
     // or with a version after them
     for (const [group, rows] of Object.entries({
+        // The completed text has the snippet's tab stops
+        "Container names": [
+            // The closing tag's left out if there's already one
+            ["<<i|>>x<</if>>", "if", "Function", "<<if ${1}>>${0}x<</if>>"],
+            ["<<i|>>x<<endif>>", "if", "Function", "<<if ${1}>>${0}x<<endif>>"],
+            ["<<i|\nx<</if>>", "if", "Function", "<<if ${1}>>${0}\nx<</if>>"],
+            [
+                "<<nob|>>x<</nobr>>",
+                "nobr",
+                "Function",
+                "<<nobr>>${0}x<</nobr>>",
+            ],
+            [
+                "<<scrip|>>'[[a';<</script>>",
+                "script",
+                "Function",
+                "<<script>>${0}'[[a';<</script>>",
+            ],
+            // It belongs to a container that's already open
+            [
+                "<<if $a>><<i|>><</if>>",
+                "if",
+                "Function",
+                "<<if $a>><<if ${1}>>${0}<</if>><</if>>",
+            ],
+            [
+                "<<if $a>><<i|>><</if>><</if>>",
+                "if",
+                "Function",
+                "<<if $a>><<if ${1}>>${0}<</if>><</if>>",
+            ],
+            // It's in a comment
+            [
+                "<<i|>>/* <</if>> */",
+                "if",
+                "Function",
+                "<<if ${1}>>${0}<</if>>/* <</if>> */",
+            ],
+            // Container story macros
+            [
+                `${boxWidget("container")}<<bo|>>x`,
+                "box",
+                "Function",
+                `${boxWidget("container")}<<box\${1}>>\${0}<</box>>x`,
+            ],
+            [
+                `${boxWidget("container")}<<bo|>>x<</box>>`,
+                "box",
+                "Function",
+                `${boxWidget("container")}<<box\${1}>>\${0}x<</box>>`,
+            ],
+        ],
         "Variables, templates and audio IDs": [
             ["$go|", "$gold", "Variable", "$gold"],
             ["$player.na|", "name", "Property", "$player.name"],

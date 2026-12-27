@@ -1,4 +1,4 @@
-import { DiagnosticCodes } from "@tt3/shared";
+import { DiagnosticCodes, passageHeaderRegex } from "@tt3/shared";
 import { createDiagnosticFromRange } from "../../diagnostics";
 import { ScriptOccurrenceRole, TokenizedJS } from "../../js-parser";
 import { logDiagnostic, logRawDiagnostic } from "../../parser";
@@ -304,4 +304,42 @@ export function reportDeprecatedWidgetArgs(
             { preferredFix: fix },
         );
     }
+}
+
+/**
+ * Find the passage that holds an offset.
+ *
+ * @param text Document text.
+ * @param offset Document offset.
+ * @returns The passage's header (if any), whether the offset is on the
+ * header line, and the passage text's start and end offsets.
+ */
+export function findPassage(
+    text: string,
+    offset: number,
+): {
+    header: string | undefined;
+    onHeader: boolean;
+    start: number;
+    end: number;
+} {
+    let header: RegExpExecArray | undefined;
+    let end = text.length;
+    for (const m of text.matchAll(passageHeaderRegex)) {
+        if (m.index > offset) {
+            end = m.index;
+            break;
+        }
+        header = m as RegExpExecArray;
+    }
+    if (header === undefined) {
+        return { header: undefined, onHeader: false, start: 0, end };
+    }
+    const headerEnd = header.index + header[0].length;
+    return {
+        header: header[1],
+        onHeader: offset <= headerEnd,
+        start: Math.min(headerEnd + 1, text.length),
+        end,
+    };
 }

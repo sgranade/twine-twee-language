@@ -68,6 +68,7 @@ import { desugar } from "./sc2/sc2-twinescript";
 import { Arg, ArgType, argumentTokenToT3LTArg } from "./sc2/t3lt-parameters";
 import * as SC2Patterns from "./sc2/sc2-patterns";
 import { macroContainment } from "./sugarcube-macro-containment";
+import { unclosedContainersAt } from "./sugarcube-unclosed-containers";
 import { isChildTag } from "./sugarcube-story-macros";
 
 // Right now we can't tell if we're in a macro (TwineScript) or passage
@@ -253,17 +254,39 @@ function generateStoryPathCompletions(
 /**
  * Generate completions to close a SugarCube container <<macro>>.
  *
+ * @param document Document in which to generate the completions.
  * @param site The position's after-macro site.
- * @returns Completions, or null if the macro doesn't open a container.
+ * @param position Completion position.
+ * @param index Project index.
+ * @param api SugarCube parser API.
+ * @returns Completions, or null if the macro doesn't open a container or the
+ * container is already closed.
  */
-function generateMacroContainerCloseCompletions({
-    macro,
-}: SiteOf<"after-macro">): GeneratedCompletions | null {
-    if (!macro.info?.container || macro.isClosing) return null;
+function generateMacroContainerCloseCompletions(
+    document: TextDocument,
+    { macro }: SiteOf<"after-macro">,
+    position: Position,
+    index: ProjectIndex,
+    api: SugarCubeParserAPI,
+): GeneratedCompletions | null {
+    const macros = api.allMacros();
+    if (
+        macro.isClosing ||
+        macroContainment(macro.name, index, macros) !== "container"
+    )
+        return null;
+    const isUnclosed = unclosedContainersAt(
+        document.getText(),
+        macro.start,
+        document.offsetAt(position),
+        index,
+        macros,
+    );
+    if (!isUnclosed(macro.name)) return null;
     return {
         candidates: [
             {
-                label: `<</${macro.info.name}>>`,
+                label: `<</${macro.name}>>`,
                 kind: CompletionItemKind.Function,
             },
         ],
@@ -351,39 +374,6 @@ const argumentStops: Record<ArgumentUse, string> = {
 };
 
 /**
- * Make a completion candidate for a macro's name. A container macro gets a
- * snippet that closes it.
- *
- * @param name The macro's name.
- * @param isContainer True if the macro is a container.
- * @param argumentUse Whether authors usually give the macro
- * arguments. Unless it's `"none"`, the snippet's first tab stop is there,
- * before the final one in the body.
- * @param snippetRange Range a container macro's snippet replaces, or
- * undefined if the macro gets no snippet.
- * @returns The candidate.
- */
-function macroCandidate(
-    name: string,
-    isContainer: boolean,
-    argumentUse: ArgumentUse,
-    snippetRange: Range | undefined,
-): CompletionCandidate {
-    const candidate: CompletionCandidate = {
-        label: name,
-        kind: CompletionItemKind.Function,
-    };
-    if (isContainer && snippetRange !== undefined) {
-        candidate.insertTextFormat = InsertTextFormat.Snippet;
-        candidate.textEdit = TextEdit.replace(
-            snippetRange,
-            `${name}${argumentStops[argumentUse]}>>\${0}<</${name}>>`,
-        );
-    }
-    return candidate;
-}
-
-/**
  * Generate completions for a SugarCube <<macro>>.
  *
  * @param document Document in which to generate the completions.
@@ -415,6 +405,34 @@ function generateMacroNameCompletions(
     const macros = api.allMacros();
     const isContainer = (name: string) =>
         macroContainment(name, index, macros) === "container";
+    const isUnclosed = unclosedContainersAt(
+        document.getText(),
+        nameStart - "<<".length,
+        close?.end ?? nameEnd,
+        index,
+        macros,
+    );
+    // A container macro gets a snippet, which closes it if it's unclosed.
+    // Unless its argument use is `"none"`, the snippet's first tab stop is in
+    // the arguments, before the final one in the body.
+    const macroCandidate = (
+        name: string,
+        argumentUse: ArgumentUse,
+    ): CompletionCandidate => {
+        const candidate: CompletionCandidate = {
+            label: name,
+            kind: CompletionItemKind.Function,
+        };
+        if (snippetRange !== undefined && isContainer(name)) {
+            const closingTag = isUnclosed(name) ? `<</${name}>>` : "";
+            candidate.insertTextFormat = InsertTextFormat.Snippet;
+            candidate.textEdit = TextEdit.replace(
+                snippetRange,
+                `${name}${argumentStops[argumentUse]}>>\${0}${closingTag}`,
+            );
+        }
+        return candidate;
+    };
 
     const formatVersion = index.getStoryData()?.storyFormat?.formatVersion;
     // The list builder drops duplicates in case of overlaps between known
@@ -430,12 +448,7 @@ function generateMacroNameCompletions(
                     isMacroUsableIn(info, openContainers),
             )
             .map((info) =>
-                macroCandidate(
-                    info.name,
-                    isContainer(info.name),
-                    MacroInfo.usualArgumentUse(info),
-                    snippetRange,
-                ),
+                macroCandidate(info.name, MacroInfo.usualArgumentUse(info)),
             ),
         // Story macros, whose arguments aren't known. Child tags are left
         // out, as they're only valid inside their macro.
@@ -445,14 +458,7 @@ function generateMacroNameCompletions(
                     !isChildTag(def) &&
                     def.contents.startsWith(partialMacroName),
             )
-            .map((def) =>
-                macroCandidate(
-                    def.contents,
-                    isContainer(def.contents),
-                    "optional",
-                    snippetRange,
-                ),
-            ),
+            .map((def) => macroCandidate(def.contents, "optional")),
     ]);
 }
 
@@ -1311,7 +1317,13 @@ export function generateCompletions(
             );
             break;
         case "after-macro":
-            generated = generateMacroContainerCloseCompletions(site);
+            generated = generateMacroContainerCloseCompletions(
+                document,
+                site,
+                position,
+                index,
+                api,
+            );
             break;
         case "argument":
             generated = generateArgumentCompletions(

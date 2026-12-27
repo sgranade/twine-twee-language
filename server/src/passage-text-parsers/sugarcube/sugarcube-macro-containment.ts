@@ -5,8 +5,11 @@ import { OSugarCubeSymbolKind, SugarCubeSymbol } from "./types";
 
 /**
  * Get every story macro definition in the project that isn't a child tag.
+ *
+ * @param index Project index.
+ * @returns The definitions.
  */
-function storyMacroDefinitions(index: ProjectIndex): SugarCubeSymbol[] {
+export function storyMacroDefinitions(index: ProjectIndex): SugarCubeSymbol[] {
     return index
         .getProjectDefinitions(OSugarCubeSymbolKind.StoryMacro)
         .filter((d) => !isChildTag(d));

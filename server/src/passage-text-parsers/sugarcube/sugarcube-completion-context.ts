@@ -3,7 +3,6 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import {
     findHeaderTagList,
-    passageHeaderRegex,
     sc2MacroBodyPieces,
     unescapeHeaderText,
 } from "@tt3/shared";
@@ -31,6 +30,7 @@ import {
     bareUrlPattern,
     templateNamePattern,
 } from "./sugarcube-templates";
+import { findPassage } from "./sugarcube-utils";
 import { MacroLocationInfo } from "./types";
 
 /**
@@ -1128,44 +1128,6 @@ function markupTwineScriptSiteAt(
         start,
         in: lexicalSpotAtEnd(text.slice(start, offset)),
         path: pathEndingAt(text, offset, start),
-    };
-}
-
-/**
- * Find the passage that holds an offset.
- *
- * @param text Document text.
- * @param offset Document offset.
- * @returns The passage's header (if any), whether the offset is on the
- * header line, and the passage text's start and end offsets.
- */
-function findPassage(
-    text: string,
-    offset: number,
-): {
-    header: string | undefined;
-    onHeader: boolean;
-    start: number;
-    end: number;
-} {
-    let header: RegExpExecArray | undefined;
-    let end = text.length;
-    for (const m of text.matchAll(passageHeaderRegex)) {
-        if (m.index > offset) {
-            end = m.index;
-            break;
-        }
-        header = m as RegExpExecArray;
-    }
-    if (header === undefined) {
-        return { header: undefined, onHeader: false, start: 0, end };
-    }
-    const headerEnd = header.index + header[0].length;
-    return {
-        header: header[1],
-        onHeader: offset <= headerEnd,
-        start: Math.min(headerEnd + 1, text.length),
-        end,
     };
 }
 
