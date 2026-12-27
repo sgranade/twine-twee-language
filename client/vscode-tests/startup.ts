@@ -13,7 +13,7 @@ import {
     publisher as PackagePublisher,
 } from "../../package.json";
 import { ConfigFilename } from "../src/config";
-import { CustomCommands } from "../src/constants";
+import { Configuration, CustomCommands } from "../src/constants";
 
 type Tests = Record<string, () => Promise<void>>;
 
@@ -159,6 +159,65 @@ async function checkEnter(cases: [before: string, after: string][]) {
         }
     }
     assert.deepEqual(wrong, [], "before -> expected -> actual");
+}
+
+/** Put text in a SugarCube file's last passage. */
+async function editTypingPassage(text: string): Promise<vscode.TextEditor> {
+    const editor = await vscode.window.showTextDocument(
+        projectFile("story/typing.twee"),
+    );
+    const { document } = editor;
+    const header = ":: Typing\n";
+    const start = document.getText().indexOf(header) + header.length;
+    const cursors = [...text.matchAll(/\|/g)].map(
+        (m, i) => start + m.index - i,
+    );
+    assert.ok(
+        await editor.edit((edit) =>
+            edit.replace(
+                new vscode.Range(
+                    document.positionAt(start),
+                    document.positionAt(document.getText().length),
+                ),
+                text.replaceAll("|", ""),
+            ),
+        ),
+    );
+    editor.selections = cursors.map((offset) => {
+        const cursor = document.positionAt(offset);
+        return new vscode.Selection(cursor, cursor);
+    });
+    return editor;
+}
+
+/** Get the text of the passage that `editTypingPassage()` changes. */
+function typingPassage({ document }: vscode.TextEditor): string {
+    return document.getText().split(":: Typing\n")[1];
+}
+
+/** Wait longer than it takes the extension to insert a closing tag. */
+const settle = () => new Promise((r) => setTimeout(r, 400));
+
+async function typeText(text: string) {
+    for (const char of text) {
+        await vscode.commands.executeCommand("type", { text: char });
+    }
+}
+
+/**
+ * Type in a SugarCube passage.
+ *
+ * @param text Passage's text, with `|` at each cursor.
+ * @param typed What to type, one key at a time.
+ * @returns Passage's text afterwards, with `|` at each cursor.
+ */
+async function typeInPassage(text: string, typed: string): Promise<string> {
+    const editor = await editTypingPassage(text);
+    await typeText(typed);
+    await settle();
+    // Type the marks, since VS Code 1.151 reports the wrong cursor after a snippet
+    await typeText("|");
+    return typingPassage(editor);
 }
 
 /** What Enter does, whether or not the server has listed the known macros. */
@@ -725,6 +784,151 @@ const scripts: Tests = {
                     "<<else>>\n\t|<<nobr>>x<</nobr>>",
                 ],
             ]);
+        },
+
+    "typing an opening container tag inserts its closing tag": async () => {
+        await waitUntil(
+            "a closing tag is inserted",
+            async () =>
+                (await typeInPassage("<<if $x|", ">>")) === "<<if $x>>|<</if>>",
+        );
+
+        for (const [text, typed, expected] of [
+            // VS Code adds a `>>`, which this types over
+            ["|", "<<for _i range 3>>", "<<for _i range 3>>|<</for>>"],
+            // It doesn't here
+            ["<<for _i range 3|", ">>", "<<for _i range 3>>|<</for>>"],
+            ["|", "<<box 1>>", "<<box 1>>|<</box>>"],
+            [
+                "<<nobr>>|<</nobr>>",
+                "<<if $x>>",
+                "<<nobr>><<if $x>>|<</if>><</nobr>>",
+            ],
+            ["<<if $x|\n<</if>>", ">>", "<<if $x>>|\n<</if>>"],
+            ["<<set $x to 1|", ">>", "<<set $x to 1>>|"],
+            ["<<if $x>>y<</if|", ">>", "<<if $x>>y<</if>>|"],
+            ["/* <<if $x| */", ">>", "/* <<if $x>>| */"],
+            ["<<if $x|wrapped", ">>", "<<if $x>>|wrapped"],
+            ["<<if $x|\n<<if $y|", ">>", "<<if $x>>|\n<<if $y>>|"],
+        ]) {
+            assert.equal(await typeInPassage(text, typed), expected);
+        }
+    },
+
+    "undoing an inserted closing tag removes only that": async () => {
+        const editor = await editTypingPassage("|");
+        await typeText("<<if $x>>");
+        await settle();
+        assert.equal(typingPassage(editor), "<<if $x>><</if>>");
+
+        await vscode.commands.executeCommand("undo");
+        await settle();
+        assert.equal(typingPassage(editor), "<<if $x>>");
+
+        await vscode.commands.executeCommand("redo");
+        await settle();
+        assert.equal(typingPassage(editor), "<<if $x>><</if>>");
+    },
+
+    "undo, redo and paste don't insert a closing tag": async () => {
+        const run = async (command: string) => {
+            await vscode.commands.executeCommand(command);
+            await settle();
+        };
+        const editor = await editTypingPassage("<<if $x>>|");
+        await run("deleteLeft");
+        assert.equal(typingPassage(editor), "<<if $x>");
+        await run("undo");
+        assert.equal(typingPassage(editor), "<<if $x>>");
+
+        // Redo typing the `>`, but not inserting the closing tag
+        await editTypingPassage("<<if $x>|");
+        await typeText(">");
+        await settle();
+        assert.equal(typingPassage(editor), "<<if $x>><</if>>");
+        await run("undo");
+        await run("undo");
+        assert.equal(typingPassage(editor), "<<if $x>");
+        await run("redo");
+        assert.equal(typingPassage(editor), "<<if $x>>");
+
+        const clipboard = await vscode.env.clipboard.readText();
+        try {
+            for (const [text, pasted] of [
+                ["|", "<<if $x>>"],
+                ["<<if $x|", ">>"],
+            ]) {
+                await vscode.env.clipboard.writeText(pasted);
+                await editTypingPassage(text);
+                await run("editor.action.clipboardPasteAction");
+                assert.equal(typingPassage(editor), "<<if $x>>");
+            }
+        } finally {
+            await vscode.env.clipboard.writeText(clipboard);
+        }
+    },
+
+    "a closing tag isn't inserted once the text or cursor has changed":
+        async () => {
+            // Without waiting, so that the space comes before the server's reply
+            const editor = await editTypingPassage("<<if $x>|");
+            await Promise.all([typeText(">"), typeText(" ")]);
+            await settle();
+            assert.equal(typingPassage(editor), "<<if $x>> ");
+
+            await editTypingPassage("<<if $x>|");
+            const start = editor.selection.active.with({ character: 0 });
+            const listener = vscode.window.onDidChangeTextEditorSelection(
+                () => {
+                    listener.dispose();
+                    editor.selection = new vscode.Selection(start, start);
+                },
+            );
+            await typeText(">");
+            await settle();
+            assert.equal(typingPassage(editor), "<<if $x>>");
+        },
+
+    "a closing tag isn't inserted outside SugarCube or if the setting's off":
+        async () => {
+            const { document } = await editTypingPassage("");
+            const { languageId } = document;
+            await vscode.languages.setTextDocumentLanguage(document, "twee3");
+            try {
+                assert.equal(
+                    await typeInPassage("<<if $x|", ">>"),
+                    "<<if $x>>|",
+                );
+                assert.equal(document.languageId, "twee3");
+            } finally {
+                await vscode.languages.setTextDocumentLanguage(
+                    document,
+                    languageId,
+                );
+            }
+
+            const config = vscode.workspace.getConfiguration(
+                Configuration.BaseSection,
+            );
+            const setEnabled = (value: boolean | undefined) =>
+                config.update(
+                    Configuration.AutoCloseContainerMacros,
+                    value,
+                    vscode.ConfigurationTarget.Global,
+                );
+            await setEnabled(false);
+            try {
+                assert.equal(
+                    await typeInPassage("<<if $x|", ">>"),
+                    "<<if $x>>|",
+                );
+            } finally {
+                await setEnabled(undefined);
+            }
+            assert.equal(
+                await typeInPassage("<<if $x|", ">>"),
+                "<<if $x>>|<</if>>",
+            );
         },
 };
 

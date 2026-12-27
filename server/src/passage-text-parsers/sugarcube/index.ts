@@ -3,6 +3,7 @@ import { StoryFormatParser } from "../types";
 import { allMacros, allMacroEnums } from "./macros";
 import type { SugarCubeParserAPI } from "./types";
 import {
+    closingTagToInsert,
     generateCompletions,
     generateScriptFileCompletions,
 } from "./sugarcube-completions";
@@ -59,6 +60,8 @@ export function getSugarCubeParser(
         generateCompletions: (document, position, deferred, index) =>
             generateCompletions(document, position, deferred, index, api),
         generateScriptFileCompletions: generateScriptFileCompletions,
+        closingTagToInsert: (document, position, index) =>
+            closingTagToInsert(document, position, index, api),
         getSpecialPassageNames: (index) =>
             completableNames(
                 specialPassageNames,

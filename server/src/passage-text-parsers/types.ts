@@ -135,6 +135,20 @@ export interface StoryFormatParser {
         index: ProjectIndex,
     ): CompletionList | null;
     /**
+     * Get the closing tag to insert after an opening tag that the author has
+     * just finished typing.
+     *
+     * @param document Document the author's typing in.
+     * @param position Position just after the typed text.
+     * @param index Twine project index.
+     * @returns Closing tag to insert at the position, or undefined if none is needed.
+     */
+    closingTagToInsert?(
+        document: TextDocument,
+        position: Position,
+        index: ProjectIndex,
+    ): string | undefined;
+    /**
      * Get the format's special passage names to offer as completions in a
      * passage header's name.
      *

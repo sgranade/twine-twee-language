@@ -56,15 +56,16 @@ interface ProjectOptions {
 }
 
 /**
- * Completions at the `|` in a passage w/SugarCube's macros.
+ * A passage with SugarCube's macros, in a project.
  *
  * @param textWithCursor Document text with `|` at the cursor. A `:: Passage`
  * header goes before it unless it starts with `::`.
  * @param formatVersion SugarCube version.
  * @param options What the project holds.
- * @returns The passage's document and the list, if there is one.
+ * @returns The passage's document, the cursor's position, the project's index,
+ * and the SugarCube parser.
  */
-function completionListAt(
+function projectAt(
     textWithCursor: string,
     formatVersion: string | undefined,
     {
@@ -74,7 +75,7 @@ function completionListAt(
         passages = [],
         references = [],
     }: ProjectOptions = {},
-): { doc: TextDocument; list: CompletionList | null | undefined } {
+) {
     const fullText = textWithCursor.startsWith("::")
         ? textWithCursor
         : `:: Passage\n${textWithCursor}`;
@@ -138,21 +139,43 @@ function completionListAt(
         })),
     );
     updateProjectIndex(doc, ParseLevel.Full, index);
-    const list = uut
-        .getSugarCubeParser(
-            formatVersion,
-            macros === undefined
-                ? undefined
-                : {
-                      allMacros: () =>
-                          Object.fromEntries(
-                              macros.map((info) => [info.name, info]),
-                          ),
-                      allMacroEnums: () => ({}),
-                  },
-        )
-        ?.generateCompletions(doc, doc.positionAt(offset), [], index);
-    return { doc, list };
+    const parser = uut.getSugarCubeParser(
+        formatVersion,
+        macros === undefined
+            ? undefined
+            : {
+                  allMacros: () =>
+                      Object.fromEntries(
+                          macros.map((info) => [info.name, info]),
+                      ),
+                  allMacroEnums: () => ({}),
+              },
+    );
+    return { doc, position: doc.positionAt(offset), index, parser };
+}
+
+/**
+ * Completions at the `|` in a passage w/SugarCube's macros.
+ *
+ * @param textWithCursor Document text with `|` at the cursor.
+ * @param formatVersion SugarCube version.
+ * @param options What the project holds.
+ * @returns The passage's document and the list, if there is one.
+ */
+function completionListAt(
+    textWithCursor: string,
+    formatVersion: string | undefined,
+    options?: ProjectOptions,
+): { doc: TextDocument; list: CompletionList | null | undefined } {
+    const { doc, position, index, parser } = projectAt(
+        textWithCursor,
+        formatVersion,
+        options,
+    );
+    return {
+        doc,
+        list: parser?.generateCompletions(doc, position, [], index),
+    };
 }
 
 /**
@@ -1559,6 +1582,65 @@ describe("SugarCube Completions", () => {
                 expect(
                     closing.map((l) => textAfterCompleting(text, l, "2.37.3")),
                 ).to.eql(completed === undefined ? [] : [completed]);
+            });
+        }
+
+        // Each row is [text, closing tag], or only the text if there's no
+        // closing tag to insert
+        for (const [text, closingTag] of [
+            ["<<for _i range 3>>|", "<</for>>"],
+            ["<<if $a > 1>>|", "<</if>>"],
+            ["<<script>>|", "<</script>>"],
+            [`${boxWidget("container")}<<box 1>>|`, "<</box>>"],
+            [`${boxMacro("tags: null,")}<<box 1>>|`, "<</box>>"],
+            // Only for an unclosed container's opening tag
+            ["<<if $a>>|<</if>>"],
+            ["<<if $a>>|\nx\n<</if>>"],
+            ["<<if $a>><<if $b>>|<</if>>", "<</if>>"],
+            ["<<set $x to 1>>|"],
+            ["<<if $x>><<else>>|"],
+            [`${boxWidget("")}<<box 1>>|`],
+            ["<<if $x>><</if>>|"],
+            ["<<if $x>><<endif>>|"],
+            ["<</if>>|"],
+            ["<<if $x>|"],
+            ["<<if $x>>y|"],
+            // Not in text SugarCube doesn't read as a tag
+            ["/* <<if $x>>| */"],
+            ["<!-- <<if $x>>| -->"],
+            ["{{{<<if $x>>| }}}"],
+            ['<<set $x to "<<if $y>>| ">>'],
+            ["<<script>><<if $x>>|\n<</script>>"],
+            [":: S [script]\n<<if $x>>|"],
+            [":: S <<if $x>>|"],
+            // Not in passages SugarCube doesn't read as markup
+            [":: S [stylesheet]\n<<if $x>>|"],
+            [":: StoryInterface\n<<if $x>>|"],
+            [":: StoryData\n<<if $x>>|"],
+            [":: StoryTitle\n<<if $x>>|"],
+            [":: StoryCaption\n<<if $x>>|", "<</if>>"],
+            // An unclosed comment is plain text
+            ["/* <<if $x>>|", "<</if>>"],
+            // Only before whitespace, the end of the line, or a tag
+            ["<<if $x>>| y", "<</if>>"],
+            ["<<if $x>>|\ty", "<</if>>"],
+            ["<<if $x>>|\ny", "<</if>>"],
+            ["<<if $x>>|\r\ny", "<</if>>"],
+            ["<<if $x>>|<<set $y to 1>>", "<</if>>"],
+            ["<<nobr>><<if $x>>|<</nobr>>", "<</if>>"],
+            ["<<if $x>>|y"],
+            ["<<if $x>>|<b>y</b>"],
+            ["<<if $x>>|>>"],
+        ] as [string, string?][]) {
+            it(`should insert ${closingTag ?? "no closing tag"} after an opening tag's typed at ${JSON.stringify(text)}`, () => {
+                const { doc, position, index, parser } = projectAt(
+                    text,
+                    "2.37.3",
+                );
+
+                expect(
+                    parser?.closingTagToInsert?.(doc, position, index),
+                ).to.equal(closingTag);
             });
         }
 

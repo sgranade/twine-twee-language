@@ -1,6 +1,11 @@
 // For interfaces and constants that need to be the same on client and server side
 
-import { RequestType, RequestType0, URI } from "vscode-languageserver-protocol";
+import {
+    Position,
+    RequestType,
+    RequestType0,
+    URI,
+} from "vscode-languageserver-protocol";
 
 /**
  * An `includeSourcePaths` entry whose files couldn't be found.
@@ -68,6 +73,19 @@ export const ReadDocumentRequest: RequestType<
     { text: string; version: number | null },
     unknown
 > = new RequestType("twee3/readDocument");
+
+/**
+ * Request from the client for the closing tag to insert at a position just
+ * after an opening tag that the author has finished typing.
+ *
+ * The version is the documents' that contains the position. The result is null if
+ * no closing tag is needed or the server has a different version.
+ */
+export const ClosingTagRequest: RequestType<
+    { uri: URI; version: number; position: Position },
+    string | null,
+    unknown
+> = new RequestType("twee3/closingTag");
 
 /**
  * Request from the server that the client get a file's on-disk size in bytes.

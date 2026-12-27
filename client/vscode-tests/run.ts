@@ -1,9 +1,10 @@
 /**
  * Run the extension's startup tests in real VS Code.
  *
- * Usage: tsx client/vscode-tests/run.ts [stable | minimum | <version>]
+ * Usage: tsx client/vscode-tests/run.ts [stable | minimum | <version>] [<suite>...]
  *
  * "minimum" is the oldest version that package.json's `engines.vscode` allows.
+ * With no suites listed, all of them run.
  */
 import * as esbuild from "esbuild";
 import * as fs from "node:fs/promises";
@@ -69,6 +70,8 @@ const projects: Record<string, Record<string, string>> = {
         }),
         "story/story.twee":
             ':: StoryTitle\nTest Story\n\n:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "SugarCube", "format-version": "2.37.3", "start": "Start"}\n\n:: Start\n<<set $gold to 1>>\n',
+        "story/typing.twee":
+            ':: Box [widget]\n<<widget "box" container>>_contents<</widget>>\n\n:: Typing\n',
         "story/script.js": aliasScript,
         "elsewhere/other.js": aliasScript,
         // Keeps the extension from offering to download it
@@ -118,7 +121,23 @@ async function writeProject(dir: string, files: Record<string, string>) {
     }
 }
 
+/** Suites that can run at the same time. */
+const parallelSuites = ["project", "folders", "read-only-folder"];
+/** Suites that type, which needs focus, so no other window can be open. */
+const typingSuites = ["scripts", "no-folder"];
+
 async function main() {
+    const requested = process.argv.slice(3);
+    const allSuites = [...parallelSuites, ...typingSuites];
+    const unknown = requested.filter((suite) => !allSuites.includes(suite));
+    if (unknown.length > 0) {
+        throw new Error(
+            `Unknown suites: ${unknown.join(", ")}. The suites are ${allSuites.join(", ")}.`,
+        );
+    }
+    const isRequested = (suite: string) =>
+        requested.length === 0 || requested.includes(suite);
+
     const version = await resolveVersion(process.argv[2] ?? "stable");
     await esbuild.build({
         entryPoints: [path.join(import.meta.dirname, "startup.ts")],
@@ -131,18 +150,19 @@ async function main() {
     console.log(`Testing on VS Code ${version}`);
     const vscodeExecutablePath = await downloadAndUnzipVSCode(version);
 
-    const suites = ["project", "folders"];
+    let suites = parallelSuites.filter(isRequested);
     // Windows ignores the folder's mode, and root can write to it anyway
-    if (process.platform !== "win32" && process.getuid?.() !== 0) {
-        suites.push("read-only-folder");
-    } else {
+    if (
+        suites.includes("read-only-folder") &&
+        (process.platform === "win32" || process.getuid?.() === 0)
+    ) {
         console.log("Skipping read-only-folder, which can't work here");
+        suites = suites.filter((suite) => suite !== "read-only-folder");
     }
     const results = await Promise.all(
         suites.map((suite) => runSuite(suite, vscodeExecutablePath)),
     );
-    // These type, which needs focus, so no other window can be open
-    for (const suite of ["scripts", "no-folder"]) {
+    for (const suite of typingSuites.filter(isRequested)) {
         results.push(await runSuite(suite, vscodeExecutablePath));
     }
     if (results.includes(false)) process.exitCode = 1;

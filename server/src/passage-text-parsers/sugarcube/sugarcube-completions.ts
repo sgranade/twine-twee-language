@@ -256,6 +256,39 @@ function generateStoryPathCompletions(
 }
 
 /**
+ * Get the closing tag that a macro needs right after its opening tag.
+ *
+ * @param document Document with the macro.
+ * @param site After-macro site just past the opening tag.
+ * @param position The site's position.
+ * @param index Project index.
+ * @param macros Known macros (`SugarCubeParserAPI.allMacros()`).
+ * @returns The closing tag, or undefined if the macro doesn't open a container
+ * or the container is already closed.
+ */
+function neededClosingTag(
+    document: TextDocument,
+    { macro }: SiteOf<"after-macro">,
+    position: Position,
+    index: ProjectIndex,
+    macros: Readonly<Record<string, MacroInfo>>,
+): string | undefined {
+    if (
+        macro.isClosing ||
+        macroContainment(macro.name, index, macros) !== "container"
+    )
+        return undefined;
+    const isUnclosed = unclosedContainersAt(
+        document.getText(),
+        macro.start,
+        document.offsetAt(position),
+        index,
+        macros,
+    );
+    return isUnclosed(macro.name) ? `<</${macro.name}>>` : undefined;
+}
+
+/**
  * Generate completions to close a SugarCube container <<macro>>.
  *
  * @param document Document in which to generate the completions.
@@ -268,33 +301,67 @@ function generateStoryPathCompletions(
  */
 function generateMacroContainerCloseCompletions(
     document: TextDocument,
-    { macro }: SiteOf<"after-macro">,
+    site: SiteOf<"after-macro">,
     position: Position,
     index: ProjectIndex,
     api: SugarCubeParserAPI,
 ): GeneratedCompletions | null {
-    const macros = api.allMacros();
-    if (
-        macro.isClosing ||
-        macroContainment(macro.name, index, macros) !== "container"
-    )
-        return null;
-    const isUnclosed = unclosedContainersAt(
-        document.getText(),
-        macro.start,
-        document.offsetAt(position),
+    const label = neededClosingTag(
+        document,
+        site,
+        position,
         index,
-        macros,
+        api.allMacros(),
     );
-    if (!isUnclosed(macro.name)) return null;
-    return {
-        candidates: [
-            {
-                label: `<</${macro.name}>>`,
-                kind: CompletionItemKind.Function,
-            },
-        ],
-    };
+    if (label === undefined) return null;
+    return { candidates: [{ label, kind: CompletionItemKind.Function }] };
+}
+
+// Passages whose text SugarCube never reads as markup, whatever their tags
+const nonMarkupPassageNames: ReadonlySet<string> = new Set([
+    "StoryData",
+    "StoryInterface",
+    "StoryTitle",
+]);
+
+/**
+ * Get the closing tag to insert after a container macro's opening tag that the
+ * author has just finished typing.
+ *
+ * There's none if other text comes right after the opening tag, as the author
+ * is probably wrapping that text.
+ *
+ * @param document Document the author's typing in.
+ * @param position Position just after the typed text.
+ * @param index Project index.
+ * @param api SugarCube parser API.
+ * @returns Closing tag to insert at the position, or undefined if none is needed.
+ */
+export function closingTagToInsert(
+    document: TextDocument,
+    position: Position,
+    index: ProjectIndex,
+    api: SugarCubeParserAPI,
+): string | undefined {
+    const after = document.getText().slice(document.offsetAt(position));
+    if (!/^(?:\s|<<|$)/.test(after)) return undefined;
+    const passage = index.getPassageAt(document.uri, position);
+    if (
+        passage?.isStylesheet ||
+        nonMarkupPassageNames.has(passage?.name.contents ?? "")
+    )
+        return undefined;
+
+    const macros = api.allMacros();
+    const { site } = classifyCompletionContext(
+        document,
+        position,
+        macros,
+        index.getStoryData()?.storyFormat?.formatVersion,
+    );
+    return site.kind === "after-macro"
+        ? neededClosingTag(document, site, position, index, macros)
+        : undefined;
 }
 
 /**

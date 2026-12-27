@@ -6,6 +6,7 @@ export enum Configuration {
     ProjectCreate = "project.create",
     DownloadStoryFormat = "project.downloadStoryFormat",
     RunningGameUpdate = "build.runningGameUpdate",
+    AutoCloseContainerMacros = "sugarCube.autoCloseContainerMacros",
     // Depreciated configurations after 1.1.5
     // We're keeping them to let us move their values to a
     // configuration file

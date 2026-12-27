@@ -221,10 +221,16 @@
                     "order": 3,
                     "markdownDescription": "What to do with a running game after building a new version."
                 },
+                "twineTweeLanguage.sugarCube.autoCloseContainerMacros": {
+                    "type": "boolean",
+                    "default": true,
+                    "order": 4,
+                    "markdownDescription": "Insert a SugarCube container macro's closing tag, like `<</if>>`, when you type the `>>` that ends its opening tag."
+                },
                 "twineTweeLanguage.project.storyFilesDirectory": {
                     "type": "string",
                     "default": "src",
-                    "order": 4,
+                    "order": 5,
                     "markdownDescription": "Directory with game source files (relative to the workspace). Files in this directory and all of its subdirectories will be compiled. Supports [all Tweego-supported files](http://www.motoslave.net/tweego/docs/#usage-supported-files) except for `.tw2`, `.twee2`, `.htm`, and `.html`.",
                     "deprecationMessage": "This setting is now handled by the tt3.config.json file and will be ignored.",
                     "markdownDeprecationMessage": "This setting is now handled by the `tt3.config.json` file and will be ignored."
@@ -232,7 +238,7 @@
                 "twineTweeLanguage.project.storyFormatsDirectory": {
                     "type": "string",
                     "default": ".storyformats",
-                    "order": 5,
+                    "order": 6,
                     "description": "Directory relative to the root level of the project where Twine story formats are stored.",
                     "deprecationMessage": "This setting is now handled by the tt3.config.json file and will be ignored.",
                     "markdownDeprecationMessage": "This setting is now handled by the `tt3.config.json` file and will be ignored."
@@ -240,7 +246,7 @@
                 "twineTweeLanguage.build.outputFile": {
                     "type": "string",
                     "default": "",
-                    "order": 6,
+                    "order": 7,
                     "markdownDescription": "Name to give the game when turned into an HTML file, such as `story.html`. If blank, the game's filename will be its name from the `StoryTitle` passage, with spaces replaced by hyphens.",
                     "deprecationMessage": "This setting is now handled by the tt3.config.json file and will be ignored.",
                     "markdownDeprecationMessage": "This setting is now handled by the `tt3.config.json` file and will be ignored."
@@ -248,7 +254,7 @@
                 "twineTweeLanguage.build.buildDirectory": {
                     "type": "string",
                     "default": "build",
-                    "order": 7,
+                    "order": 8,
                     "markdownDescription": "Directory to put the output `.html` file in (relative to the workspace).",
                     "deprecationMessage": "This setting is now handled by the tt3.config.json file and will be ignored.",
                     "markdownDeprecationMessage": "This setting is now handled by the `tt3.config.json` file and will be ignored."
@@ -256,7 +262,7 @@
                 "twineTweeLanguage.build.includeDirectory": {
                     "type": "string",
                     "default": "include",
-                    "order": 8,
+                    "order": 9,
                     "markdownDescription": "Directory with non-game files to add to the build directory (relative to the workspace). Files in this directory and all of its subdirectories will be added as-is to the build directory. If blank, no files will be included. Useful for images, fonts, and other files you don't want to bundle directly into the compiled `.html` file.",
                     "deprecationMessage": "This setting is now handled by the tt3.config.json file and will be ignored.",
                     "markdownDeprecationMessage": "This setting is now handled by the `tt3.config.json` file and will be ignored."
