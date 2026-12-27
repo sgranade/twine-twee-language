@@ -98,6 +98,101 @@ async function serverStarted(): Promise<boolean> {
     return !shown.some((e) => e.includes("Open a Twee file first"));
 }
 
+let enterDocument: vscode.TextDocument | undefined; // Where `pressEnter` types
+
+/**
+ * Press Enter in a SugarCube passage.
+ *
+ * @param text Passage's text, with `|` at the cursor, or `^` if the text has a `|`.
+ * @param options Editor's indentation settings.
+ * @returns Passage's text afterwards, with the same mark at the cursor.
+ */
+async function pressEnter(
+    text: string,
+    options: vscode.TextEditorOptions = { insertSpaces: false, tabSize: 4 },
+): Promise<string> {
+    const header = ":: Passage\n";
+    const mark = text.includes("^") ? "^" : "|";
+    // VS Code ignores Enter rules until it's tokenized the lines above the cursor,
+    // so reuse one document and leave its header alone
+    enterDocument ??= await vscode.workspace.openTextDocument({
+        language: "twee3-sugarcube-2",
+        content: header,
+    });
+    const document = enterDocument;
+    const editor = await vscode.window.showTextDocument(document);
+    editor.options = options;
+    assert.ok(
+        await editor.edit((edit) =>
+            edit.replace(
+                new vscode.Range(1, 0, document.lineCount, 0),
+                text.replace(mark, ""),
+            ),
+        ),
+    );
+    const cursor = document.positionAt(header.length + text.indexOf(mark));
+    editor.selection = new vscode.Selection(cursor, cursor);
+    const { version } = document;
+    await vscode.commands.executeCommand("type", { text: "\n" });
+    assert.ok(
+        document.version > version,
+        "Nothing was typed. The window needs focus, so list this suite in `run.ts` with those that run one at a time.",
+    );
+    const after = document.getText();
+    const offset = document.offsetAt(editor.selection.active);
+    return (after.slice(0, offset) + mark + after.slice(offset)).slice(
+        header.length,
+    );
+}
+
+/** Check where Enter puts the cursor and the text around it. */
+async function checkEnter(cases: [before: string, after: string][]) {
+    const wrong: string[] = [];
+    for (const [before, expected] of cases) {
+        const actual = await pressEnter(before);
+        if (actual !== expected) {
+            wrong.push(
+                [before, expected, actual]
+                    .map((s) => JSON.stringify(s))
+                    .join(" -> "),
+            );
+        }
+    }
+    assert.deepEqual(wrong, [], "before -> expected -> actual");
+}
+
+/** What Enter does, whether or not the server has listed the known macros. */
+const enterCases: [before: string, after: string][] = [
+    ["<<if $x>>|<</if>>", "<<if $x>>\n\t|\n<</if>>"],
+    ["\t<<if $x>>|<</if>>", "\t<<if $x>>\n\t\t|\n\t<</if>>"],
+    ["Hi <<nobr>>|<</nobr>> you", "Hi <<nobr>>\n\t|\n<</nobr>> you"],
+    ["<<if $a > 1>>|<</if>>", "<<if $a > 1>>\n\t|\n<</if>>"],
+    ['<<if $a is ">>">>|<</if>>', '<<if $a is ">>">>\n\t|\n<</if>>'],
+    [
+        "<<link [[Don't go|Start]]>>^<</link>>",
+        "<<link [[Don't go|Start]]>>\n\t^\n<</link>>",
+    ],
+    ["<<script>>|<</script>>", "<<script>>\n\t|\n<</script>>"],
+    // A macro the server doesn't list, like a widget
+    ["<<my-box 1>>|<</my-box>>", "<<my-box 1>>\n\t|\n<</my-box>>"],
+    [
+        "<<if $a>>x<</if>><<if $b>>|<</if>>",
+        "<<if $a>>x<</if>><<if $b>>\n\t|\n<</if>>",
+    ],
+    // Ordinary new lines
+    ["<<if $x>>text|<</if>>", "<<if $x>>text\n|<</if>>"],
+    ["<<if $x>>|text<</if>>", "<<if $x>>\n|text<</if>>"],
+    ["\t<<if $x>>text|<</if>>", "\t<<if $x>>text\n\t|<</if>>"],
+    [
+        "<<nobr>><<if $x>>text|<</if>><</nobr>>",
+        "<<nobr>><<if $x>>text\n|<</if>><</nobr>>",
+    ],
+    [
+        "<<if $a>><<if $b>>x<</if>>|<</if>>",
+        "<<if $a>><<if $b>>x<</if>>\n|<</if>>",
+    ],
+];
+
 const project: Tests = {
     "Run Game asks for a build when it doesn't know the file": async () => {
         assert.deepEqual(await runCommand(CustomCommands.RunGame), [
@@ -583,6 +678,54 @@ const scripts: Tests = {
             assert.ok(!labels.includes("gold"));
             assert.deepEqual(errors, []);
         },
+
+    "Enter between container tags indents the body once the macros are known":
+        async () => {
+            // Only the rules for known macros do this
+            await waitUntil(
+                "the known macros have Enter rules",
+                async () =>
+                    (await pressEnter("<<if $x>>|")) === "<<if $x>>\n\t|",
+            );
+
+            await checkEnter([
+                ...enterCases,
+                ["<<if $x>>|<<endif>>", "<<if $x>>\n\t|\n<<endif>>"],
+                ["<<if $x>>text|", "<<if $x>>text\n\t|"],
+                ["<<else>>|", "<<else>>\n\t|"],
+                ["<<if $x>>y<</if>>|", "<<if $x>>y<</if>>\n|"],
+                // Not a container, so its tag doesn't start a body
+                ["<<set $y to 1>>|<</if>>", "<<set $y to 1>>\n|<</if>>"],
+                [
+                    "<<if $x>><<set $y to 1>>|<</if>>",
+                    "<<if $x>><<set $y to 1>>\n|<</if>>",
+                ],
+                ["<<else>>|<</if>>", "<<else>>\n\t|\n<</if>>"],
+                // The closing tag is the inner one's, so the outer one is open
+                [
+                    "<<if $a>>|<<if $b>>x<</if>>",
+                    "<<if $a>>\n\t|<<if $b>>x<</if>>",
+                ],
+                [
+                    "<<if $a>>|<<if $b>>x<</if>><</if>>",
+                    "<<if $a>>\n|<<if $b>>x<</if>><</if>>",
+                ],
+                // Deeper nesting isn't worked out
+                [
+                    "<<if $a>>|<<if $b>><<if $c>>x<</if>><</if>>",
+                    "<<if $a>>\n|<<if $b>><<if $c>>x<</if>><</if>>",
+                ],
+                // Child tags whose container closes on this line, or doesn't
+                ["<<else>>b|<</if>>", "<<else>>b\n|<</if>>"],
+                ["<<else>>|b<</if>>", "<<else>>\n|b<</if>>"],
+                ["<<case 1>>b|<</switch>>", "<<case 1>>b\n|<</switch>>"],
+                ["<<else>>b|", "<<else>>b\n\t|"],
+                [
+                    "<<else>>|<<nobr>>x<</nobr>>",
+                    "<<else>>\n\t|<<nobr>>x<</nobr>>",
+                ],
+            ]);
+        },
 };
 
 const folders: Tests = {
@@ -646,6 +789,23 @@ const noFolder: Tests = {
         assert.deepEqual(errors, []);
         assert.deepEqual(await runCommand(CustomCommands.BuildGame), []);
         assert.equal(await serverStarted(), false);
+    },
+
+    "Enter between container tags indents the body": async () => {
+        const [before, after] = enterCases[0];
+        await waitUntil(
+            "Enter rules work",
+            async () => (await pressEnter(before)) === after,
+        );
+
+        await checkEnter(enterCases);
+        assert.equal(
+            await pressEnter("  <<if $x>>|<</if>>", {
+                insertSpaces: true,
+                tabSize: 2,
+            }),
+            "  <<if $x>>\n    |\n  <</if>>",
+        );
     },
 };
 

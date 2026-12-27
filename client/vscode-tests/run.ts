@@ -131,7 +131,7 @@ async function main() {
     console.log(`Testing on VS Code ${version}`);
     const vscodeExecutablePath = await downloadAndUnzipVSCode(version);
 
-    const suites = ["project", "scripts", "folders", "no-folder"];
+    const suites = ["project", "folders"];
     // Windows ignores the folder's mode, and root can write to it anyway
     if (process.platform !== "win32" && process.getuid?.() !== 0) {
         suites.push("read-only-folder");
@@ -141,6 +141,10 @@ async function main() {
     const results = await Promise.all(
         suites.map((suite) => runSuite(suite, vscodeExecutablePath)),
     );
+    // These type, which needs focus, so no other window can be open
+    for (const suite of ["scripts", "no-folder"]) {
+        results.push(await runSuite(suite, vscodeExecutablePath));
+    }
     if (results.includes(false)) process.exitCode = 1;
 }
 

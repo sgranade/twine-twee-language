@@ -7,6 +7,11 @@ Changes to the extension.
 ### Changed
 
 - SugarCube: Completing the name of a container widget or macro that can take arguments (e.g. `<<if>>` or `<<for>>`) now leaves the cursor in its arguments. Tab moves between the opening and closing tags. (n.b. `<<script>>` still puts the cursor between the tags, as its argument is rarely used.)
+- SugarCube: Pressing Enter between a container macro's opening and closing tags now puts the cursor on an indented line of its own for every container, including widgets and macros that your scripts add. If both tags are on one line with text between the cursor and either one, you get an ordinary new line. That includes text after a tag like `<<else>>`.
+
+### Fixed
+
+- SugarCube: Pressing Enter after an opening container tag or a tag like `<<else>>` now indents every time. Before, it depended on how quickly the extension started.
 
 ## [2.0.0] - 2026 12 26
 

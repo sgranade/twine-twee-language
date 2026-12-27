@@ -1,49 +1,112 @@
 {
-	"comments": {
-		"blockComment": [
-			["<!--", "-->"]
-		]
-	},
+    "comments": {
+        "blockComment": [
+            [
+                "<!--",
+                "-->"
+            ]
+        ]
+    },
     // symbols used as brackets
     // For SugarCube 2, we don't treat Twee links (`[[...]]`) as brackets
     // since it supports mid-link setters (`[[...][...]]`). We also don't
     // treat `[` or `]` as brackets so we don't get weird colors on Twine
     // links if the user has bracket coloring turned on
     "brackets": [
-        ["{", "}"],
-        ["(", ")"]
+        [
+            "{",
+            "}"
+        ],
+        [
+            "(",
+            ")"
+        ]
     ],
     // symbols that are auto closed when typing
     "autoClosingPairs": [
-        ["{", "}"],
-        ["[", "]"],
-        ["(", ")"],
-        ["\"", "\""],
-        ["'", "'"],
-		["<", ">"],
-		{
-			"open": "<!--",
-			"close": "-->",
-			"notIn": [
-				"comment",
-				"string"
-			]
-		},
+        [
+            "{",
+            "}"
+        ],
+        [
+            "[",
+            "]"
+        ],
+        [
+            "(",
+            ")"
+        ],
+        [
+            "\"",
+            "\""
+        ],
+        [
+            "'",
+            "'"
+        ],
+        [
+            "<",
+            ">"
+        ],
+        {
+            "open": "<!--",
+            "close": "-->",
+            "notIn": [
+                "comment",
+                "string"
+            ]
+        },
     ],
     // symbols that that can be used to surround a selection
     "surroundingPairs": [
-        ["{", "}"],
-        ["[", "]"],
-        ["(", ")"],
-        ["\"", "\""],
-        ["'", "'"],
-        ["`", "`"],
-        ["<", ">"],
+        [
+            "{",
+            "}"
+        ],
+        [
+            "[",
+            "]"
+        ],
+        [
+            "(",
+            ")"
+        ],
+        [
+            "\"",
+            "\""
+        ],
+        [
+            "'",
+            "'"
+        ],
+        [
+            "`",
+            "`"
+        ],
+        [
+            "<",
+            ">"
+        ],
     ],
-	"folding": {
-		"markers": {
-			"start": "^\\s*<!--\\s*#?region\\b",
-			"end": "^\\s*<!--\\s*#?endregion\\b"
-		}
-	},
+    "folding": {
+        "markers": {
+            "start": "^\\s*<!--\\s*#?region\\b",
+            "end": "^\\s*<!--\\s*#?endregion\\b"
+        }
+    },
+    // Put the body on its own line when Enter is pressed between container tags.
+    // (n.b. once the server lists the known macros, `sc2EnterRules()` in
+    // `client/src/sc2-enter-rules.ts` replaces this, but we need it until the
+    // server is up and running.).
+    "onEnterRules": [
+        {
+            // An opening tag. Its arguments can have a `>`, and a `>>` in a string.
+            // The second set of arguments is for unpaired quotes, like `[[Don't go]]`.
+            "beforeText": "<<[A-Za-z][\\w-]*(?:\\s(?:(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`(?:\\\\.|[^`\\\\])*`|[^>\"'`]|>(?!>))*|(?:[^>]|>(?!>))*))?>>\\s*$",
+            "afterText": "^\\s*<<(?:/[A-Za-z][\\w-]*)\\s*>>",
+            "action": {
+                "indent": "indentOutdent"
+            }
+        }
+    ],
 }
