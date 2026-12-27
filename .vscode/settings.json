@@ -8,5 +8,11 @@
     "prettier.prettierPath": "./node_modules/prettier",
     "editor.formatOnSave": true,
     "mochaExplorer.configFile": ".mocharc.json",
-    "mochaExplorer.mochaPath": "node_modules/mocha"
+    "mochaExplorer.mochaPath": "node_modules/mocha",
+    "[json]": {
+        "editor.defaultFormatter": "esbenp.prettier-vscode"
+    },
+    "[jsonc]": {
+        "editor.defaultFormatter": "esbenp.prettier-vscode"
+    }
 }
