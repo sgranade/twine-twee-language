@@ -35,9 +35,10 @@ const svgNestingRegex = new RegExp(SC2Patterns.svgNestingTag, "gm");
 const htmlTagRegex = new RegExp(SC2Patterns.htmlTag, "gm");
 // An HTML tag's name, which starts it
 const htmlTagNameRegex = /^<([^\s/>]+)/;
-// An attribute in an HTML tag after its name. Group 1 is the name.
-const htmlAttrRegex = new RegExp(
-    `\\s+(${SC2Patterns.htmlAttrName})(?:\\s*=\\s*${SC2Patterns.htmlAttrValue})?`,
+// An attribute in an HTML tag after its name. Group 1 is the name and
+// group 2 is the value, quotes and all, if there is one.
+export const htmlAttrRegex = new RegExp(
+    `\\s+(${SC2Patterns.htmlAttrName})(?:\\s*=\\s*(${SC2Patterns.htmlAttrValue}))?`,
     "g",
 );
 // The inline CSS SugarCube reads after a `@@`

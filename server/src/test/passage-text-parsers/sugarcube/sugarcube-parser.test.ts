@@ -182,6 +182,94 @@ describe("SugarCube Parser", () => {
             });
         }
 
+        // Each row is [header, passage text, references as `contents@offset`,
+        // SugarCube version (2.37.3 by default)]
+        for (const [header, passage, references, version] of [
+            ["StoryInterface", '<div data-passage="Menu"></div>', ["Menu@19"]],
+            ["StoryInterface", "<p DATA-PASSAGE = 'A b'></p>", ["A b@19"]],
+            ["StoryInterface", "<p data-passage=Menu></p>", ["Menu@16"]],
+            [
+                "StoryInterface",
+                '<div data-init-passage="Menu"></div>',
+                ["Menu@24"],
+            ],
+            // Every version
+            [
+                "StoryInterface",
+                '<p data-passage="A"></p><p data-init-passage="B"></p>',
+                ["A@17", "B@46"],
+                "2.18.0",
+            ],
+            // Variables don't work there
+            [
+                "StoryInterface",
+                '<p data-passage="$menu"></p><p data-init-passage="_t"></p>',
+                ["$menu@17", "_t@50"],
+            ],
+            // SugarCube trims names
+            ["StoryInterface", '<p data-passage=" \n A b "></p>', ["A b@20"]],
+            [
+                "StoryInterface",
+                '<p data-passage=""></p><p data-init-passage="  "></p>',
+                [],
+            ],
+            [
+                "StoryInterface",
+                '<!-- <p data-passage="A"> --><p data-passage="B"></p><!-- <p data-init-passage="C">',
+                ["B@46"],
+            ],
+            // Only whole attributes count
+            [
+                "StoryInterface",
+                `<p title="data-passage='A'" x-data-passage="B" data-passage></p>`,
+                [],
+            ],
+            // Nothing else is markup, and an `href` is fine
+            [
+                "StoryInterface",
+                '<a href="x" data-passage="A" data-setter="$x to 1" @title="$y">$z [[B]]</a>',
+                ["A@26"],
+            ],
+            // SugarCube doesn't load this passage
+            ["StoryInterface [annotation]", '<p data-passage="A"></p>', []],
+            // An ordinary attribute in other passages
+            ["Other", '<p data-init-passage="A"></p>', []],
+        ] as [string, string, string[], string?][]) {
+            it(`should index ${references.join(", ") || "nothing"} in ":: ${header}" with the text ${JSON.stringify(passage)}`, () => {
+                const callbacks = new MockCallbacks();
+                const start = `:: ${header}\n`.length;
+                const doc = buildDocument({
+                    content: `:: ${header}\n${passage}`,
+                });
+
+                parse(
+                    doc,
+                    callbacks,
+                    ParseLevel.Full,
+                    {
+                        format: "SugarCube",
+                        formatVersion: version ?? "2.37.3",
+                    },
+                    (format) => uut.getSugarCubeParser(format?.formatVersion),
+                );
+                const found = callbacks.references.filter(
+                    (r) => r.kind !== TwineSymbolKind.Tag,
+                );
+
+                expect(
+                    found.map(
+                        (r) =>
+                            `${r.contents}@${doc.offsetAt(r.location.range.start) - start}`,
+                    ),
+                ).to.eql(references);
+                expect(
+                    found.every((r) => r.kind === TwineSymbolKind.Passage),
+                ).to.equal(true);
+                expect(callbacks.errors).to.eql([]);
+                expect(callbacks.tokens.length).to.equal(references.length);
+            });
+        }
+
         // Each row is [tags, whether the script is indexed]
         for (const [tags, isIndexed] of [
             ["annotation script", true],

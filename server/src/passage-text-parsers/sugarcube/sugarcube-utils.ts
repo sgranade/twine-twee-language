@@ -8,7 +8,7 @@ import {
     shorthandFlag,
     sigilFlag,
 } from "../../project-index";
-import { positionInRange } from "../../utilities";
+import { eraseMatches, positionInRange } from "../../utilities";
 import { ParsingState } from "../types";
 import { builtinVars, builtInVarsAndProperties } from "./sugarcube-api";
 import { audioRoleSymbols } from "./sugarcube-audio";
@@ -304,6 +304,16 @@ export function reportDeprecatedWidgetArgs(
             { preferredFix: fix },
         );
     }
+}
+
+/**
+ * Erase the HTML comments in the text of `StoryInterface`.
+ *
+ * @param text Passage text.
+ * @returns The text with its comments replaced by spaces.
+ */
+export function eraseHtmlComments(text: string): string {
+    return eraseMatches(text, /<!--[^]*?(?:-->|$)/g);
 }
 
 /**

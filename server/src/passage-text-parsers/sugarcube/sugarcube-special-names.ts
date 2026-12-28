@@ -1,6 +1,7 @@
 /**
- * SugarCube's special passage names and passage tags with the version each
- * was introduced in and any deprecation.
+ * SugarCube's special passage names, passage tags, widget variables, and
+ * `StoryInterface` attributes, with the version each was introduced in and
+ * any deprecation.
  */
 
 import { privatePassageTag } from "@tt3/shared";
@@ -8,7 +9,7 @@ import { privatePassageTag } from "@tt3/shared";
 import { isVersionAtLeast, isVersionBefore } from "../../utilities";
 
 /**
- * A special passage name or tag.
+ * A name that's special to SugarCube, like a passage name or tag.
  */
 export interface SugarCubeSpecialName {
     name: string;
@@ -68,6 +69,15 @@ export const widgetSpecialVariables: readonly SugarCubeSpecialName[] = [
     { name: "$args", since: "2.0.0", deprecated: "2.36.0" },
     { name: "_args", since: "2.36.0" },
     { name: "_contents", since: "2.36.0", isContainerOnly: true },
+];
+
+/**
+ * The attributes of `StoryInterface` elements that name a passage to show in
+ * the element.
+ */
+export const storyInterfaceAttributes: readonly SugarCubeSpecialName[] = [
+    { name: "data-init-passage", since: "2.36.0" },
+    { name: "data-passage", since: "2.28.0" },
 ];
 
 // Passages SugarCube never reads as markup, whatever their tags (though ones
@@ -148,6 +158,23 @@ export function isNonMarkupPassage(
         (name !== undefined && nonMarkupPassageNames.has(name)) ||
         hasNonMarkupTag(tags)
     );
+}
+
+/**
+ * Is a passage the `StoryInterface` whose text SugarCube inserts as HTML?
+ *
+ * It isn't if a tag keeps SugarCube from reading it, like `annotation`.
+ *
+ * @param name Passage name, if known.
+ * @param tags Passage tags. The `script` tag is ignored, as in
+ * `isNonMarkupPassage`.
+ * @returns True if the passage's text is the story's interface.
+ */
+export function isStoryInterface(
+    name: string | undefined,
+    tags: readonly string[],
+): boolean {
+    return name === "StoryInterface" && !hasNonMarkupTag(tags);
 }
 
 /**

@@ -8,6 +8,7 @@ Changes to the extension.
 
 - SugarCube: Typing a container macro's opening tag (like `<<if $x>>`) now adds its closing tag after the cursor if it doesn't already have one. This works for container widgets and container macros that your scripts add, too. Nothing's added if there's text right after the cursor. To turn this off, use the new `twineTweeLanguage.sugarCube.autoCloseContainerMacros` setting.
 - SugarCube: Typing `>>` after completing a container macro's name (like `<<for _i range 3>>`) no longer leaves an extra `>` or `>>` before its closing tag. The same setting as above turns this off.
+- SugarCube: Passage names in `StoryInterface` are now completed, checked, found, and renamed in both the `data-passage` and `data-init-passage` attributes.
 
 ### Changed
 

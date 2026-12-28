@@ -317,6 +317,16 @@ const audioSelectorLabels = [
     ":not(",
 ];
 
+// Passages the fixture project offers in `StoryInterface`
+const interfaceNames = [
+    "Audio",
+    "Other",
+    "StoryData",
+    "StoryInit",
+    "StoryInterface",
+    "Templates",
+];
+
 describe("SugarCube Completions", () => {
     // If a row's [text, labels] then it's at SugarCube v2.37.3.
     // If it's [text, labels, version], then it's at that version, or unknown
@@ -511,18 +521,62 @@ describe("SugarCube Completions", () => {
             [":: S [Twine.private]\n<<pr|", []],
             [":: S [annotation]\n<<pr|", []],
             // SugarCube does read this attribute in `StoryInterface`
+            [':: StoryInterface\n<div data-passage="|"></div>', interfaceNames],
+            [':: StoryInterface\n<!-- <div data-passage="|"></div> -->', []],
+            [
+                ":: StoryInterface\n<div data-passage='Oth|'></div>",
+                interfaceNames,
+            ],
+            [
+                ':: StoryInterface\n<div data-init-passage="|"></div>',
+                interfaceNames,
+            ],
+            [
+                ":: StoryInterface\n<div DATA-INIT-PASSAGE='Oth|'></div>",
+                interfaceNames,
+            ],
+            [
+                ':: StoryInterface\n<!-- <div data-init-passage="|"></div> -->',
+                [],
+            ],
+            // A sigil doesn't start a variable there
+            [
+                ':: StoryInterface\n<div data-passage="$|"></div>',
+                interfaceNames,
+            ],
+            [
+                ':: StoryInterface\n<div data-init-passage="_t|"></div>',
+                interfaceNames,
+            ],
+            // Each attribute's first version
+            [':: StoryInterface\n<div data-passage="|"></div>', [], "2.27.0"],
             [
                 ':: StoryInterface\n<div data-passage="|"></div>',
-                [
-                    "Audio",
-                    "Other",
-                    "StoryData",
-                    "StoryInit",
-                    "StoryInterface",
-                    "Templates",
-                ],
+                interfaceNames,
+                "2.28.0",
             ],
-            [':: StoryInterface\n<!-- <div data-passage="|"></div> -->', []],
+            [
+                ':: StoryInterface\n<div data-init-passage="|"></div>',
+                [],
+                "2.35.0",
+            ],
+            [
+                ':: StoryInterface\n<div data-init-passage="|"></div>',
+                interfaceNames,
+                "2.36.0",
+            ],
+            [
+                ':: StoryInterface\n<div data-init-passage="|"></div>',
+                interfaceNames,
+                undefined,
+            ],
+            // SugarCube doesn't load this passage
+            [
+                ':: StoryInterface [annotation]\n<div data-passage="|"></div>',
+                [],
+            ],
+            // Only `StoryInterface` has this attribute
+            ['<div data-init-passage="|"></div>', []],
             // Other special passages are markup
             [":: StoryCaption\n<<if $x>>|", ["<</if>>"]],
             [":: StoryCaption\n$go|", ["$gold"]],

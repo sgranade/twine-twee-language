@@ -10,7 +10,6 @@ import {
 } from "@tt3/shared";
 import { MacroInfo, TwineScriptKind } from "./macros";
 import { splitWidgetArguments } from "./macros/miscellaneous";
-import { eraseMatches } from "../../utilities";
 import {
     ArgumentToken,
     MacroParse,
@@ -28,13 +27,18 @@ import {
     resolveMacroName,
     scriptMacroLanguage,
 } from "./sugarcube-macro-walk";
-import { isNonMarkupPassage } from "./sugarcube-special-names";
+import {
+    completableNames,
+    isNonMarkupPassage,
+    isStoryInterface,
+    storyInterfaceAttributes,
+} from "./sugarcube-special-names";
 import {
     areTemplatesAvailable,
     bareUrlPattern,
     templateNamePattern,
 } from "./sugarcube-templates";
-import { findPassage } from "./sugarcube-utils";
+import { eraseHtmlComments, findPassage } from "./sugarcube-utils";
 import { MacroLocationInfo } from "./types";
 
 /**
@@ -146,9 +150,9 @@ export type CompletionSite =
       }
     /**
      * A passage name SugarCube reads from markup (a `data-passage`
-     * attribute's quoted value or an image's link). Text that starts w/a
-     * variable's sigil is TwineScript instead so it's not a passage
-     * reference.
+     * attribute's quoted value or an image's link) or from an attribute in
+     * `StoryInterface`. In markup, text that starts w/a variable's sigil is
+     * TwineScript instead so it's not a passage reference.
      */
     | {
           kind: "passage-reference";
@@ -869,11 +873,11 @@ function twineScriptAttributeStartAt(
     };
 }
 
-// An HTML tag up to the position in its `data-passage` attribute's quoted
-// value. Group 1 or 2 is the value up to the position in double or single
-// quotes.
-const dataPassageAttributeRegex = new RegExp(
-    htmlTagHeadPattern + `\\s+data-passage\\s*=\\s*(?:"([^"]*)|'([^']*))$`,
+// An HTML tag up to the position in the quoted value of an attribute.
+// Group 1 is the attribute's name and group 2 or 3 is the value up to the
+// position in double or single quotes.
+const passageAttributeRegex = new RegExp(
+    htmlTagHeadPattern + `\\s+(${htmlAttrName})\\s*=\\s*(?:"([^"]*)|'([^']*))$`,
     // The browser lowercases attribute names, so SugarCube honors any case
     "i",
 );
@@ -893,26 +897,49 @@ function startsWithVariableSigil(text: string): boolean {
 }
 
 /**
- * Get the passage-reference site of a position in a `data-passage`
- * attribute's quoted value.
+ * How SugarCube reads the attributes that name a passage.
+ */
+interface PassageAttributes {
+    /**
+     * The attributes' lowercase names.
+     */
+    names: readonly string[];
+    /**
+     * Whether a value can be a variable instead of a passage name.
+     */
+    canBeVariable: boolean;
+}
+
+const markupPassageAttributes: PassageAttributes = {
+    names: ["data-passage"],
+    canBeVariable: true,
+};
+
+/**
+ * Get the passage-reference site of a position in the quoted value of an
+ * attribute that names a passage.
  *
  * @param erased Passage text with unparsed text erased.
  * @param passageOffset Document offset of the passage text.
  * @param at Position in the passage text.
+ * @param attributes The attributes that name a passage.
  * @returns The site, or undefined if the position isn't in such a value.
  */
-function dataPassageSiteAt(
+function passageAttributeSiteAt(
     erased: string,
     passageOffset: number,
     at: number,
+    attributes: PassageAttributes,
 ): CompletionSite | undefined {
     const tagStart = tagStartBefore(erased, at);
     if (tagStart === undefined) return undefined;
-    const m = dataPassageAttributeRegex.exec(erased.slice(tagStart, at));
-    if (m === null) return undefined;
-    const value = m[1] ?? m[2];
-    if (startsWithVariableSigil(value)) return undefined;
-    const quote = m[1] !== undefined ? '"' : "'";
+    const m = passageAttributeRegex.exec(erased.slice(tagStart, at));
+    if (m === null || !attributes.names.includes(m[1].toLowerCase()))
+        return undefined;
+    const value = m[2] ?? m[3];
+    if (attributes.canBeVariable && startsWithVariableSigil(value))
+        return undefined;
+    const quote = m[2] !== undefined ? '"' : "'";
     // An attribute value has no escapes, so its quote closes it
     const closingQuote = erased.indexOf(quote, at);
     return {
@@ -1218,16 +1245,22 @@ export function classifyCompletionContext(
     const passageText = text.slice(passage.start, passage.end);
     const at = offset - passage.start; // Position in the passage text
     if (isNonMarkupPassage(name, tags)) {
-        // SugarCube does show the passages that `data-passage` attributes
-        // name in `StoryInterface`
-        const site =
-            name === "StoryInterface"
-                ? dataPassageSiteAt(
-                      eraseMatches(passageText, /<!--[^]*?(?:-->|$)/g),
-                      passage.start,
-                      at,
-                  )
-                : undefined;
+        // SugarCube does show the passages that attributes name in
+        // `StoryInterface`, but it never evaluates the names as TwineScript
+        const site = isStoryInterface(name, tags)
+            ? passageAttributeSiteAt(
+                  eraseHtmlComments(passageText),
+                  passage.start,
+                  at,
+                  {
+                      names: completableNames(
+                          storyInterfaceAttributes,
+                          formatVersion,
+                      ),
+                      canBeVariable: false,
+                  },
+              )
+            : undefined;
         return { site: site ?? { kind: "not-markup" }, ...noContainers };
     }
 
@@ -1363,7 +1396,12 @@ export function classifyCompletionContext(
         site = { kind: "svg-block" };
     } else {
         site = markupTwineScriptSiteAt(text, erased, passage.start, offset) ??
-            dataPassageSiteAt(erased, passage.start, at) ??
+            passageAttributeSiteAt(
+                erased,
+                passage.start,
+                at,
+                markupPassageAttributes,
+            ) ??
             squareBracketSiteAt(erased, passage.start, at) ??
             (areTemplatesAvailable(formatVersion)
                 ? templateNameSiteAt(erased, passage.start, at)

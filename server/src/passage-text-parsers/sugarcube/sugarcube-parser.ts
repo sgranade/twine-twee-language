@@ -42,6 +42,7 @@ import {
 } from "./sugarcube-audio";
 import {
     ClaimedMarkup,
+    htmlAttrRegex,
     MacroWalk,
     scriptMacroLanguage,
 } from "./sugarcube-macro-walk";
@@ -52,7 +53,9 @@ import {
     hasNonMarkupTag,
     isDeprecated,
     isNonMarkupPassage,
+    isStoryInterface,
     isSupported,
+    storyInterfaceAttributes,
 } from "./sugarcube-special-names";
 import {
     areTemplatesAvailable,
@@ -67,6 +70,7 @@ import {
     SugarCubeSymbolKind,
 } from "./types";
 import {
+    eraseHtmlComments,
     createVariableAndPropertyReferences,
     macroUseKind,
     reportDeprecatedWidgetArgs,
@@ -1762,6 +1766,46 @@ function parseHtmlAttributesAndDirectives(
 }
 
 /**
+ * Parse the passage names in the attributes of `StoryInterface`'s elements.
+ *
+ * Every SugarCube version's names are indexed, so renaming a passage never
+ * misses one.
+ *
+ * @param passageText Passage text to parse.
+ * @param textIndex Index of the text in the document (zero-based).
+ * @param state Parsing state.
+ * @param sugarcubeState SugarCube-specific parsing state.
+ */
+function parseStoryInterface(
+    passageText: string,
+    textIndex: number,
+    state: ParsingState,
+    sugarcubeState: SugarCubeParsingState,
+): void {
+    for (const tag of eraseHtmlComments(passageText).matchAll(htmlTagRegex)) {
+        for (const m of tag[0].matchAll(htmlAttrRegex)) {
+            const attrName = m[1].toLowerCase();
+            if (!storyInterfaceAttributes.some((a) => a.name === attrName))
+                continue;
+            const value = m[2] ?? "";
+            const contents = /^["']/.test(value) ? value.slice(1, -1) : value;
+            // SugarCube trims the name and, unlike in markup, never evaluates
+            // it as TwineScript
+            const name = contents.trim();
+            if (name === "") continue;
+            // The value ends the match
+            const valueIndex = tag.index + m.index + m[0].length - value.length;
+            parsePassageReference(
+                name,
+                textIndex + valueIndex + value.indexOf(name),
+                state,
+                sugarcubeState,
+            );
+        }
+    }
+}
+
+/**
  * Check for special passages that are deprecated or unsupported.
  *
  * @param state Parsing state.
@@ -1919,6 +1963,54 @@ export function parseStylesheetPassage(
 }
 
 /**
+ * Parse the text of a passage that SugarCube reads as markup.
+ *
+ * @param passageText Passage text to parse.
+ * @param textIndex Index of the text in the document (zero-based).
+ * @param state Parsing state.
+ * @param sugarcubeState SugarCube-specific parsing state.
+ */
+function parseMarkup(
+    passageText: string,
+    textIndex: number,
+    state: ParsingState,
+    sugarcubeState: SugarCubeParsingState,
+): void {
+    // This parsing order mostly matches that of the SC2 Wikifier Parser (`parserlib.js`)
+
+    // The macro walk erases <script>, <style>, verbatim <html>, no-wiki
+    // text, and comments.
+    passageText = parseAndRemoveMacros(
+        passageText,
+        textIndex,
+        state,
+        sugarcubeState,
+    );
+
+    passageText = parseHtmlAttributesAndDirectives(
+        passageText,
+        textIndex,
+        state,
+        sugarcubeState,
+    );
+
+    passageText = parseAndRemoveTwineLinks(
+        passageText,
+        textIndex,
+        state,
+        sugarcubeState,
+    );
+
+    parseCustomStyles(passageText, textIndex, state, sugarcubeState);
+
+    parseNakedVariables(passageText, textIndex, state, sugarcubeState);
+
+    parseTemplates(passageText, textIndex, state);
+
+    reportDeprecatedWidgetArgs(state, sugarcubeState);
+}
+
+/**
  * Parse the text of a SugarCube passage.
  *
  * @param passageText Passage text to parse.
@@ -1963,48 +2055,15 @@ export function parsePassageText(
 
         checkForSpecialPassages(state);
 
-        // Nothing in the text of a passage that isn't markup is indexed
-        if (
-            isNonMarkupPassage(
-                state.currentPassage?.name.contents,
-                (state.currentPassage?.tags ?? []).map((t) => t.contents),
-            )
-        ) {
-            return;
+        // Of the passages that aren't markup, only `StoryInterface` has
+        // anything to index
+        const name = state.currentPassage?.name.contents;
+        const tags = (state.currentPassage?.tags ?? []).map((t) => t.contents);
+        if (isStoryInterface(name, tags)) {
+            parseStoryInterface(passageText, textIndex, state, sugarcubeState);
+        } else if (!isNonMarkupPassage(name, tags)) {
+            parseMarkup(passageText, textIndex, state, sugarcubeState);
         }
-
-        // This parsing order mostly matches that of the SC2 Wikifier Parser (`parserlib.js`)
-
-        // The macro walk erases <script>, <style>, verbatim <html>, no-wiki
-        // text, and comments.
-        passageText = parseAndRemoveMacros(
-            passageText,
-            textIndex,
-            state,
-            sugarcubeState,
-        );
-
-        passageText = parseHtmlAttributesAndDirectives(
-            passageText,
-            textIndex,
-            state,
-            sugarcubeState,
-        );
-
-        passageText = parseAndRemoveTwineLinks(
-            passageText,
-            textIndex,
-            state,
-            sugarcubeState,
-        );
-
-        parseCustomStyles(passageText, textIndex, state, sugarcubeState);
-
-        parseNakedVariables(passageText, textIndex, state, sugarcubeState);
-
-        parseTemplates(passageText, textIndex, state);
-
-        reportDeprecatedWidgetArgs(state, sugarcubeState);
     }
 
     // Submit semantic tokens in document order
