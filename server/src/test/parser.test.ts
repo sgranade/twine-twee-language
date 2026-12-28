@@ -503,6 +503,67 @@ describe("Server Twine Parser", () => {
                 }).to.eql({ css: 0, received: [["P1 contents", 26]] });
             });
 
+            // Which of the story format's functions get the passage's text.
+            // Each row is [header, functions called]
+            for (const [header, expected] of [
+                ["P [Twine.private]", []],
+                ["P [Twine.private script]", []],
+                ["P [stylesheet Twine.private]", []],
+                ["P [script stylesheet]", ["passage"]],
+                ["P [stylesheet]", ["stylesheet"]],
+                // Only SugarCube skips these
+                ["P [annotation]", ["passage"]],
+            ] as [string, string[]][]) {
+                it(`should send the text of ":: ${header}" to ${expected[0] ?? "no"} parser`, () => {
+                    const callbacks = new MockCallbacks();
+                    const doc = buildDocument({
+                        content: `:: ${header}\nP1 contents`,
+                    });
+                    const called: string[] = [];
+
+                    uut.parse(
+                        doc,
+                        callbacks,
+                        ParseLevel.Full,
+                        undefined,
+                        () =>
+                            ({
+                                id: "FakeFormat",
+                                parsePassageText: () => called.push("passage"),
+                                parseStylesheetPassage: () =>
+                                    called.push("stylesheet"),
+                            }) as unknown as StoryFormatParser,
+                    );
+
+                    expect(called).to.eql(expected);
+                    expect(callbacks.embeddedDocuments).to.eql([]);
+                    expect(
+                        callbacks.passages.map((p) => p.name.contents),
+                    ).to.eql(["P"]);
+                    expect(callbacks.references).to.not.be.empty; // The tags
+                });
+            }
+
+            it("should still read a private StoryTitle and StoryData", () => {
+                const callbacks = new MockCallbacks();
+                const doc = buildDocument({
+                    content:
+                        ":: StoryTitle [Twine.private]\nA Title\n\n" +
+                        ':: StoryData [Twine.private]\n{"ifid": "mock-ifid"}',
+                });
+
+                uut.parse(
+                    doc,
+                    callbacks,
+                    ParseLevel.Full,
+                    undefined,
+                    noStoryFormatParser,
+                );
+
+                expect(callbacks.storyTitle).to.equal("A Title");
+                expect(callbacks.storyData?.ifid).to.equal("mock-ifid");
+            });
+
             it("should call back with the passage's metadata captured", () => {
                 const callbacks = new MockCallbacks();
                 const doc = buildDocument({

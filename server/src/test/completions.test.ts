@@ -1246,6 +1246,48 @@ describe("Completions", () => {
     });
 
     describe("Story Formats", () => {
+        // Each row is [document, whether there are completions]
+        for (const [textWithCursor, expected] of [
+            [":: P [Twine.private]\nal|", false],
+            [":: P [Twine.private]\n[[al|", false],
+            [":: P [Twine.private script]\nal|", false],
+            [":: P [Twine.private al|]\ntext", true],
+            [":: P [nobr]\nal|", true],
+            [":: P [nobr]\n[[al|", true],
+        ] as [string, boolean][]) {
+            it(`should ${expected ? "" : "not "}complete at ${JSON.stringify(textWithCursor)}`, async () => {
+                const { text, offset } = splitAtCursor(textWithCursor);
+                const doc = buildDocument({ uri: "fake-uri", content: text });
+                const index = fakeFormatIndex();
+                index.setPassages("fake-uri", [
+                    buildPassage({
+                        label: "P",
+                        location: Location.create(
+                            "fake-uri",
+                            Range.create(0, 3, 0, 4),
+                        ),
+                        scope: Range.create(0, 0, 1, 10),
+                        tags: (/\[(.*?)\]/.exec(text)?.[1] ?? "")
+                            .split(" ")
+                            .map((tag) => buildTag(tag)),
+                    }),
+                ]);
+
+                const result = await uut.generateCompletions(
+                    doc,
+                    doc.positionAt(offset),
+                    index,
+                    true,
+                    mockApi({
+                        storyFormat: () =>
+                            CompletionList.create([{ label: "align" }]),
+                    }),
+                );
+
+                expect(result !== null).to.equal(expected);
+            });
+        }
+
         it("should insert each item's textEditText (keeping its label) for clients without item defaults", async () => {
             const doc = buildDocument({ uri: "fake-uri", content: "[ al" });
             const completionList = CompletionList.create([

@@ -1,3 +1,5 @@
+import { privatePassageTag } from "@tt3/shared";
+
 import { CLIENT_VERSION } from "../version";
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { TweeParseError } from "./twee-parser";
@@ -106,7 +108,7 @@ function storyToHtml(story: Story, options: Record<string, boolean>): string {
 
     for (const p of story.passages) {
         // We don't do anything with passages marked `Twine.private`
-        if ((p.tags ?? []).includes("Twine.private")) {
+        if ((p.tags ?? []).includes(privatePassageTag)) {
             continue;
         }
 

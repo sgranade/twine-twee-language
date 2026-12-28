@@ -1,4 +1,10 @@
 /**
+ * Tag on a passage that builders leave out of the story, whatever its other
+ * tags and the story format.
+ */
+export const privatePassageTag = "Twine.private";
+
+/**
  * Regex to find a Twee 3 passage header line. Group 1 is the header text
  * after the leading `::`. N.B. a line that starts with `:::` isn't a header.
  *

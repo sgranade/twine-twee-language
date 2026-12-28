@@ -182,21 +182,27 @@ describe("SugarCube Parser", () => {
             });
         }
 
-        it("should parse a script passage as a script even if it's also an annotation", () => {
-            const callbacks = new MockCallbacks();
-            const doc = buildDocument({
-                content:
-                    ":: Parked [annotation script]\nState.variables.zz = 1;\n",
+        // Each row is [tags, whether the script is indexed]
+        for (const [tags, isIndexed] of [
+            ["annotation script", true],
+            ["script stylesheet", true],
+            ["Twine.private script", false],
+        ] as [string, boolean][]) {
+            it(`should ${isIndexed ? "" : "not "}index the script in a passage tagged "${tags}"`, () => {
+                const callbacks = new MockCallbacks();
+                const doc = buildDocument({
+                    content: `:: Parked [${tags}]\nState.variables.zz = 1;\n`,
+                });
+
+                parse(doc, callbacks, ParseLevel.Full, undefined, () =>
+                    uut.getSugarCubeParser(undefined),
+                );
+
+                expect(
+                    callbacks.references.some((r) => r.contents === "$zz"),
+                ).to.equal(isIndexed);
             });
-
-            parse(doc, callbacks, ParseLevel.Full, undefined, () =>
-                uut.getSugarCubeParser(undefined),
-            );
-
-            expect(callbacks.references.map((r) => r.contents)).to.include(
-                "$zz",
-            );
-        });
+        }
 
         it("should not create an embedded html document on a Twine.audio tagged passage", () => {
             const header = ":: Passage [Twine.audio]\n";

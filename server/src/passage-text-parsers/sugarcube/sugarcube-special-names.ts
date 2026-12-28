@@ -3,6 +3,8 @@
  * was introduced in and any deprecation.
  */
 
+import { privatePassageTag } from "@tt3/shared";
+
 import { isVersionAtLeast, isVersionBefore } from "../../utilities";
 
 /**
@@ -82,7 +84,7 @@ const nonMarkupPassageNames: ReadonlySet<string> = new Set([
 // completions would then offer them.
 const nonMarkupPassageTags: ReadonlySet<string> = new Set([
     "stylesheet",
-    "Twine.private",
+    privatePassageTag,
     "annotation",
 ]);
 
@@ -132,7 +134,7 @@ export function hasNonMarkupTag(tags: readonly string[]): boolean {
  * read it at all?
  *
  * This is the same in every SugarCube version. It doesn't check for `script`,
- * so callers handle script passages first.
+ * so callers handle script passages first, except private ones.
  *
  * @param name Passage name, if known.
  * @param tags Passage tags. The `script` tag is ignored.

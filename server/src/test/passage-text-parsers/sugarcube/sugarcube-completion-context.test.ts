@@ -62,6 +62,8 @@ function summarize(
     switch (site.kind) {
         case "header":
             return "header";
+        case "not-markup":
+            return "not-markup";
         case "markup":
             return `markup ${path(site.path)}`;
         case "template-name":
@@ -231,6 +233,8 @@ describe("SugarCube Completion Context", () => {
         [":: P [tag|", "header"],
         [":: P [script]\n<<set $x|", 'script javascript "$x"@20'],
         [":: P [a script]\nSa|", 'script javascript "Sa"@16'],
+        [":: P [annotation script]\nSa|", 'script javascript "Sa"@25'],
+        [":: P [Twine.private script]\nSa|", "not-markup"],
         [":: P [script\nSa|", 'markup "Sa"@13'],
         ["<<script>>\nSa|", 'script javascript "Sa"@11'],
         ["<<script TwineScript>>\nSa|", 'script twinescript "Sa"@23'],

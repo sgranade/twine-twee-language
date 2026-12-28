@@ -3,6 +3,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import {
     findHeaderTagList,
+    privatePassageTag,
     openMetaCharRegex,
     sc2MacroBodyPieces,
     unescapeHeaderText,
@@ -1202,7 +1203,7 @@ export function classifyCompletionContext(
     if (passage.onHeader) return { site: { kind: "header" }, ...noContainers };
     const path = pathEndingAt(text, offset, passage.start);
     const { name, tags } = readPassageHeader(passage.header ?? "");
-    if (tags.includes("script")) {
+    if (tags.includes("script") && !tags.includes(privatePassageTag)) {
         return {
             site: {
                 kind: "script",

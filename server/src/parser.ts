@@ -9,6 +9,7 @@ import {
     metadataRegex,
     openMetaCharRegex,
     passageHeaderRegex,
+    privatePassageTag,
     StoryFormat,
     unescapeHeaderText,
 } from "@tt3/shared";
@@ -816,7 +817,10 @@ function parsePassageText(
         parseStoryTitlePassage(passageText, textIndex, state);
     } else if (passage.name.contents === "StoryData") {
         // Do nothing -- we parsed it before parsing any other passages
-    } else if (passage.isStylesheet) {
+    } else if (passage.tags?.some((t) => t.contents === privatePassageTag)) {
+        // Do nothing -- builders leave it out of the story
+    } else if (passage.isStylesheet && !passage.isScript) {
+        // Builders treat a passage that's both as a script
         if (state.storyFormatParser?.parseStylesheetPassage !== undefined) {
             state.storyFormatParser.parseStylesheetPassage(
                 passageText,
