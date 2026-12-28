@@ -836,15 +836,26 @@ describe("SugarCube Completions", () => {
     for (const [group, rows] of Object.entries({
         // The completed text has the snippet's tab stops
         "Container names": [
-            // The closing tag's left out if there's already one
-            ["<<i|>>x<</if>>", "if", "Function", "<<if ${1}>>${0}x<</if>>"],
-            ["<<i|>>x<<endif>>", "if", "Function", "<<if ${1}>>${0}x<<endif>>"],
-            ["<<i|\nx<</if>>", "if", "Function", "<<if ${1}>>${0}\nx<</if>>"],
+            // If there's already a closing tag, a macro that can take arguments
+            // gets only its name
+            ["<<i|>>x<</if>>", "if", "Function", "<<if >>x<</if>>"],
+            ["<<i|>>x<<endif>>", "if", "Function", "<<if >>x<<endif>>"],
+            ["<<i|\nx<</if>>", "if", "Function", "<<if \nx<</if>>"],
+            ["<<i| $x>>y<</if>>", "if", "Function", "<<if $x>>y<</if>>"],
+            ["<<d|>>x<</do>>", "do", "Function", "<<do>>x<</do>>"],
+            ["<<d|\nx<</do>>", "do", "Function", "<<do\nx<</do>>"],
+            // One that can't still gets its `>>`
             [
                 "<<nob|>>x<</nobr>>",
                 "nobr",
                 "Function",
                 "<<nobr>>${0}x<</nobr>>",
+            ],
+            [
+                "<<nob|\nx<</nobr>>",
+                "nobr",
+                "Function",
+                "<<nobr>>${0}\nx<</nobr>>",
             ],
             [
                 "<<scrip|>>'[[a';<</script>>",
@@ -863,7 +874,7 @@ describe("SugarCube Completions", () => {
                 "<<if $a>><<i|>><</if>><</if>>",
                 "if",
                 "Function",
-                "<<if $a>><<if ${1}>>${0}<</if>><</if>>",
+                "<<if $a>><<if >><</if>><</if>>",
             ],
             // It's in a comment
             [
@@ -883,7 +894,7 @@ describe("SugarCube Completions", () => {
                 `${boxWidget("container")}<<bo|>>x<</box>>`,
                 "box",
                 "Function",
-                `${boxWidget("container")}<<box\${1}>>\${0}x<</box>>`,
+                `${boxWidget("container")}<<box>>x<</box>>`,
             ],
         ],
         "Variables, templates and audio IDs": [

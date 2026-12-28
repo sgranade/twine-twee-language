@@ -817,8 +817,8 @@ const scripts: Tests = {
 
     "typing >> in a completed container macro doesn't leave an extra one":
         async () => {
-            const complete = async (name: string) => {
-                await editTypingPassage("|");
+            const complete = async (name: string, text = "|") => {
+                await editTypingPassage(text);
                 await typeText(`<<${name}`);
                 await vscode.commands.executeCommand(
                     "editor.action.triggerSuggest",
@@ -852,6 +852,27 @@ const scripts: Tests = {
             await vscode.commands.executeCommand("undo");
             await settle();
             assert.equal(typingPassage(editor), "<<for x>>>><</for>>");
+
+            // With a closing tag further on, VS Code types over the `>>` that
+            // it auto-closed, however much of the name was typed
+            for (const [name, macro, completed, typed] of [
+                ["i", "if", "<<if >>", "$x>>"],
+                ["if", "if", "<<if >>", "$x>>"],
+                ["bo", "box", "<<box>>", " $x>>"],
+                ["box", "box", "<<box>>", " $x>>"],
+            ]) {
+                const rest = `\nbody\n<</${macro}>>`;
+                await complete(name, `|${rest}`);
+                assert.equal(typingPassage(editor), completed + rest);
+                await typeText(typed);
+                await settle();
+                await typeText("|");
+                assert.equal(
+                    typingPassage(editor),
+                    `<<${macro} $x>>|${rest}`,
+                    `after completing <<${name}`,
+                );
+            }
 
             for (const [text, typed, expected] of [
                 // VS Code types over one `>` after a completion, but not here

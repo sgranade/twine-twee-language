@@ -535,9 +535,13 @@ function generateMacroNameCompletions(
         index,
         macros,
     );
-    // A container macro gets a snippet, which closes it if it's unclosed.
-    // Unless its argument use is `"none"`, the snippet's first tab stop is in
-    // the arguments, before the final one in the body.
+    // A container macro gets a snippet that closes it if it's unclosed or if
+    // its argument use is `"none"`. For any other use, the snippet's first tab
+    // stop is in the arguments, before the final one in the body.
+    //
+    // One that can take arguments and is already closed gets only its name plus
+    // a space where `argumentStops` has one. That leaves alone any `>>` that VS
+    // Code auto-closed, so that VS Code still types over it.
     const macroCandidate = (
         name: string,
         argumentUse: ArgumentUse,
@@ -546,13 +550,18 @@ function generateMacroNameCompletions(
             label: name,
             kind: CompletionItemKind.Function,
         };
-        if (snippetRange !== undefined && isContainer(name)) {
-            const closingTag = isUnclosed(name) ? `<</${name}>>` : "";
+        if (snippetRange === undefined || !isContainer(name)) return candidate;
+
+        const needsClosing = isUnclosed(name);
+        if (needsClosing || argumentUse === "none") {
+            const closingTag = needsClosing ? `<</${name}>>` : "";
             candidate.insertTextFormat = InsertTextFormat.Snippet;
             candidate.textEdit = TextEdit.replace(
                 snippetRange,
                 `${name}${argumentStops[argumentUse]}>>\${0}${closingTag}`,
             );
+        } else if (argumentUse === "expected") {
+            candidate.textEditText = `${name} `;
         }
         return candidate;
     };
