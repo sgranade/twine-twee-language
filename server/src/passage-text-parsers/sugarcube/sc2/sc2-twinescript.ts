@@ -8,7 +8,7 @@ import {
     TokenizedJS,
     tokenizeJavaScript,
 } from "../../../js-parser";
-import { createLocationFor } from "../../../utilities";
+import { createLocationFor, rangeOf } from "../../../utilities";
 import {
     browserGlobals,
     collisionProneBrowserGlobals,
@@ -20,6 +20,7 @@ import {
     storyDataObjects,
     sugarCubeBuiltInFunctions,
 } from "../sugarcube-api";
+import { decodeHtmlEntitiesWithPositions } from "../sugarcube-html-entities";
 import { createTwineScriptExtractor } from "../sugarcube-script-symbols";
 import { twineScriptVariable } from "./sc2-patterns";
 
@@ -438,6 +439,52 @@ function resugarShapePaths(
 }
 
 /**
+ * Make an error's message quote the original text instead of what it was
+ * turned into to be parsed.
+ *
+ * @param error Error to update in place, if its message quotes the text.
+ * @param original The original text.
+ * @param offset Offset into the document where the original text occurs.
+ * @param toOriginal Maps a span of the parsed text to the original text.
+ */
+function requoteError(
+    error: NonNullable<TokenizedJS["error"]>,
+    original: string,
+    offset: number,
+    toOriginal: (start: number, end: number) => { start: number; end: number },
+): void {
+    if (!error.quoted) return;
+    const { messageIndex, start, end } = error.quoted;
+    const span = toOriginal(start, end);
+    error.message =
+        error.message.slice(0, messageIndex) +
+        original.slice(span.start, span.end) +
+        error.message.slice(messageIndex + end - start);
+    error.quoted = {
+        messageIndex,
+        start: offset + span.start,
+        end: offset + span.end,
+    };
+}
+
+/**
+ * How to tokenize TwineScript.
+ */
+interface TwineScriptOptions {
+    /**
+     * True if the expression comes from a state-setting context (`<<set>>`,
+     * `<<run>>`, setter links, `data-setter`), so write-shaped syntax counts
+     * as assignment.
+     */
+    isSetterContext?: boolean;
+    /**
+     * True (the default) to parse as a full JS program; false to parse as an
+     * expression.
+     */
+    isProgram?: boolean;
+}
+
+/**
  * Tokenize TwineScript and find referenced variables and properties in it.
  *
  * Returned properties are only those for which the parser could trace their "ownership"
@@ -448,9 +495,6 @@ function resugarShapePaths(
  * @param state Parsing state.
  * @param storyFormatState Passage state object that will collect tokens.
  * @param options Tokenizing options.
- * @param options.isSetterContext True if the expression comes from a state-setting context (`<<set>>`,
- * `<<run>>`, setter links, `data-setter`), so write-shaped syntax counts as assignment.
- * @param options.isProgram True to parse as a full JS program; false to parse as an expression.
  * @returns Tokenized variables and properties, and any parsing error.
  */
 export function tokenizeTwineScript(
@@ -458,10 +502,7 @@ export function tokenizeTwineScript(
     offset: number,
     textDocument: TextDocument,
     storyFormatState: StoryFormatParsingState,
-    {
-        isSetterContext = false,
-        isProgram = true,
-    }: { isSetterContext?: boolean; isProgram?: boolean } = {},
+    { isSetterContext = false, isProgram = true }: TwineScriptOptions = {},
 ): TokenizedJS {
     const { desugared, positionMapping } = desugar(twinescript);
 
@@ -626,17 +667,9 @@ export function tokenizeTwineScript(
     // Adjust diagnostic location and message
     if (jsTokens.error) {
         // Quote what the author wrote instead of what it was desugared to
-        const { message, quoted } = jsTokens.error;
-        if (quoted) {
-            const { messageIndex, start, end } = quoted;
-            const original = getSugaredSpan(start, end, positionMapping);
-            jsTokens.error.message =
-                message.slice(0, messageIndex) +
-                twinescript.slice(original.start, original.end) +
-                message.slice(messageIndex + end - start);
-            // Its positions are in the desugared text
-            delete jsTokens.error.quoted;
-        }
+        requoteError(jsTokens.error, twinescript, offset, (start, end) =>
+            getSugaredSpan(start, end, positionMapping),
+        );
 
         const span = getSugaredSpan(
             jsTokens.error.start,
@@ -665,4 +698,96 @@ export function tokenizeTwineScript(
     }
 
     return jsTokens;
+}
+
+/**
+ * Tokenize TwineScript in an HTML attribute's value whose HTML entities the
+ * browser decodes before SugarCube evaluates it.
+ *
+ * Everything in the result is located in the source with its entities.
+ *
+ * @param source Text of the value, without its quotes.
+ * @param offset Offset into the document where the text occurs.
+ * @param textDocument Document containing the text.
+ * @param storyFormatState Passage state object that will collect tokens.
+ * @param options Tokenizing options.
+ * @returns Tokenized variables and properties, and any parsing error.
+ */
+export function tokenizeTwineScriptAttribute(
+    source: string,
+    offset: number,
+    textDocument: TextDocument,
+    storyFormatState: StoryFormatParsingState,
+    options?: TwineScriptOptions,
+): TokenizedJS {
+    const decoded = decodeHtmlEntitiesWithPositions(source);
+    if (decoded.text === source) {
+        return tokenizeTwineScript(
+            source,
+            offset,
+            textDocument,
+            storyFormatState,
+            options,
+        );
+    }
+
+    // Tokenize the decoded text as its own document, then map every position
+    // to the source. This is separate from undoing the desugaring, which has
+    // happened by then.
+    const decodedDocument = TextDocument.create(
+        "fake-uri",
+        "twinescript",
+        1,
+        decoded.text,
+    );
+    const relocate = (span: { start: number; end: number }): void => {
+        const { start, end } = decoded.sourceSpan(span.start, span.end);
+        span.start = offset + start;
+        span.end = offset + end;
+    };
+
+    const tokens = tokenizeWithScratchState(
+        storyFormatState,
+        (decodedState) =>
+            tokenizeTwineScript(
+                decoded.text,
+                0,
+                decodedDocument,
+                decodedState,
+                options,
+            ),
+        (t) => {
+            const { start, end } = decoded.sourceSpan(
+                t.at,
+                t.at + t.text.length,
+            );
+            return { text: source.slice(start, end), at: offset + start };
+        },
+    );
+
+    for (const label of [...tokens.variables, ...tokens.properties]) {
+        const { range } = label.location;
+        const span = {
+            start: decodedDocument.offsetAt(range.start),
+            end: decodedDocument.offsetAt(range.end),
+        };
+        relocate(span);
+        label.location = {
+            uri: textDocument.uri,
+            range: rangeOf(span.start, span.end, textDocument),
+        };
+        if ("temporaryForm" in label && label.temporaryForm)
+            relocate(label.temporaryForm);
+    }
+    if (tokens.error) {
+        // Quote the source, entities and all
+        requoteError(tokens.error, source, offset, decoded.sourceSpan);
+        relocate(tokens.error);
+    }
+    for (const diagnostic of tokens.diagnostics ?? []) {
+        relocate(diagnostic);
+        if (diagnostic.preferredFix) relocate(diagnostic.preferredFix);
+    }
+
+    return tokens;
 }

@@ -275,8 +275,7 @@ describe("SugarCube Parser", () => {
                 '<p data-passage=" &nbsp;R&amp;D&#32; "></p><p data-passage="&nbsp;"></p>',
                 ["R&D@24=R&amp;D"],
             ],
-            // Whether it's TwineScript depends on the decoded text
-            ["Other", '<a data-passage="&quot;Room &quot; + $n">', []],
+            // It's not evaluated as TwineScript here
             [
                 "StoryInterface",
                 '<p data-passage="&quot;Room &quot; + $n"></p>',
@@ -6058,6 +6057,148 @@ describe("SugarCube Parser", () => {
     });
 
     describe("html and svg attributes", () => {
+        // The browser decodes HTML entities before SugarCube evaluates a value.
+        // Each row is [tag, references as `contents@place`, or
+        // `contents@place=source` if the source text is different, errors as
+        // `message@place=source`, string tokens' source text]. Places count
+        // from the tag's start.
+        for (const [tag, references, errors, strings] of [
+            [
+                '<a data-setter="$n to &quot;a&quot;">',
+                ["$n@16"],
+                [],
+                ["&quot;a&quot;"],
+            ],
+            ['<b @title="$n &gt; 1">', ["$n@11"], [], []],
+            ['<b @title="$n &amp;&amp; $m">', ["$n@11", "$m@25"], [], []],
+            [
+                '<b sc-eval:title="$o[&quot;key&quot;] + $m">',
+                ["$o@18", "$m@40", "$o.key@27"],
+                [],
+                ["&quot;key&quot;"],
+            ],
+            [
+                '<a data-passage="&quot;Room &quot; + $n">',
+                ["$n@37"],
+                [],
+                ["&quot;Room &quot;"],
+            ],
+            // An entity inside a string
+            [`<b @title="'a&amp;b' + $m">`, ["$m@23"], [], ["'a&amp;b'"]],
+            [`<b @title="'&#128512;' + $m">`, ["$m@25"], [], ["'&#128512;'"]],
+            // Along with sugar before and after it
+            [
+                "<b @title='$a gte 1 and &quot;to&quot; neq $b.c'>",
+                ["$a@11", "$b@43", "$b.c@46"],
+                [],
+                ["&quot;to&quot;"],
+            ],
+            // An entity that spells part of a name
+            [
+                '<b @title="&#36;n + $o.k&#101;y">',
+                ["$n@11=&#36;n", "$o@20", "$o.key@23=k&#101;y"],
+                [],
+                [],
+            ],
+            // Decoded once, and entities we don't decode are left alone
+            [
+                `<b @title="'&amp;quot;&eacute;' + $m">`,
+                ["$m@34"],
+                [],
+                ["'&amp;quot;&eacute;'"],
+            ],
+            // Names that aren't in entities are still unbound names
+            ['<b @title="amp &amp; $m">', ["amp@11", "$m@21"], [], []],
+            // Real errors
+            [
+                '<b @title="$n &gt;">',
+                ["$n@11"],
+                ["Incomplete expression after the operator '&gt;'@14=&gt;"],
+                [],
+            ],
+            [
+                '<b @title="&quot;a&quot; + $n gt">',
+                ["$n@27"],
+                ["Incomplete expression after the operator 'gt'@30=gt"],
+                ["&quot;a&quot;"],
+            ],
+            // Without entities
+            ['<b @title="$n > 1 & $m">', ["$n@11", "$m@20"], [], []],
+        ] as [string, string[], string[], string[]][]) {
+            it(`should decode the TwineScript in ${tag}`, () => {
+                const header = ":: Passage\n";
+                // This keeps unbound names
+                const callbacks = new BaseMockCallbacks();
+                const state = buildParsingState({
+                    content: header + tag,
+                    callbacks,
+                });
+                const place = ({ start, end }: Range) =>
+                    [
+                        start.character,
+                        tag.slice(start.character, end.character),
+                    ] as const;
+
+                uut.getSugarCubeParser("2.37.3")?.parsePassageText(
+                    tag,
+                    header.length,
+                    state,
+                );
+
+                expect({
+                    references: callbacks.references.map((r) => {
+                        const [at, source] = place(r.location.range);
+                        const name = r.contents.split(".").at(-1);
+                        return (
+                            `${r.contents}@${at}` +
+                            (source === name ? "" : `=${source}`)
+                        );
+                    }),
+                    errors: callbacks.errors.map((e) => {
+                        const [at, source] = place(e.range);
+                        return `${e.message}@${at}=${source}`;
+                    }),
+                    strings: callbacks.tokens
+                        .filter((t) => t.tokenType === ETokenType.string)
+                        .map((t) => tag.slice(t.char, t.char + t.length)),
+                }).to.eql({ references, errors, strings });
+            });
+        }
+
+        it("should fix deprecated code in an attribute with HTML entities", () => {
+            const tag =
+                '<b @title="&quot;a&quot; + Save.clear(&quot;b&quot;)">';
+            const header = ":: Passage\n";
+            const callbacks = new MockCallbacks();
+            const state = buildParsingState({
+                content: header + tag,
+                callbacks,
+            });
+            state.storyFormat = {
+                format: "SugarCube",
+                formatVersion: "2.37.3",
+            };
+
+            uut.getSugarCubeParser("2.37.3")?.parsePassageText(
+                tag,
+                header.length,
+                state,
+            );
+            const [error] = callbacks.errors;
+            const fix = diagnosticFixes(error).preferredFix;
+            const place = (text: string) => {
+                const at = tag.indexOf(text);
+                return Range.create(1, at, 1, at + text.length);
+            };
+
+            expect(callbacks.errors).to.have.length(1);
+            expect(error.range).to.eql(place("clear"));
+            expect(fix?.edit).to.eql({
+                range: place("Save.clear"),
+                newText: "Save.browser.clear",
+            });
+        });
+
         it("should capture a passage reference in an a tag's data-passage attribute", () => {
             const header = ":: Passage\n";
             const passage =

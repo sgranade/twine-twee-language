@@ -35,27 +35,99 @@ function characterForCode(code: number): string {
 }
 
 /**
+ * Text whose HTML entities have been decoded.
+ */
+export interface DecodedText {
+    /**
+     * The decoded text.
+     */
+    text: string;
+    /**
+     * Map a span of the decoded text to the source.
+     *
+     * A span that covers only part of what an entity decodes to takes in the
+     * whole entity.
+     *
+     * @param start Start of the span in the decoded text.
+     * @param end End of the span in the decoded text.
+     * @returns The span in the source text.
+     */
+    sourceSpan(start: number, end: number): { start: number; end: number };
+}
+
+/**
  * Decode the HTML entities in an attribute's value as the browser does
- * before SugarCube reads it.
+ * before SugarCube reads it while keeping track of where they were.
  *
  * It decodes only numeric entities and the most common named ones, and only
  * if they end in `;`. Others are left as they are.
  *
- * @param text Text of the value, without its quotes.
+ * @param source Text of the value, without its quotes.
  * @returns The decoded value.
  */
-export function decodeHtmlEntities(text: string): string {
-    return text.replace(
+export function decodeHtmlEntitiesWithPositions(source: string): DecodedText {
+    // Where each entity is in the decoded text and the source
+    const entities: {
+        start: number;
+        end: number;
+        sourceStart: number;
+        sourceEnd: number;
+    }[] = [];
+    let shrunkBy = 0; // How much shorter the decoded text is so far
+    const text = source.replace(
         entityRegex,
-        (_entity, decimal?: string, hex?: string, name?: string) =>
-            name !== undefined
-                ? namedEntities[name]
-                : characterForCode(
-                      decimal !== undefined
-                          ? parseInt(decimal, 10)
-                          : parseInt(hex!, 16),
-                  ),
+        (
+            entity: string,
+            decimal: string | undefined,
+            hex: string | undefined,
+            name: string | undefined,
+            sourceStart: number,
+        ) => {
+            const decoded =
+                name !== undefined
+                    ? namedEntities[name]
+                    : characterForCode(
+                          decimal !== undefined
+                              ? parseInt(decimal, 10)
+                              : parseInt(hex!, 16),
+                      );
+            const start = sourceStart - shrunkBy;
+            entities.push({
+                start,
+                end: start + decoded.length,
+                sourceStart,
+                sourceEnd: sourceStart + entity.length,
+            });
+            shrunkBy += entity.length - decoded.length;
+            return decoded;
+        },
     );
+
+    const toSource = (position: number, side: "start" | "end"): number => {
+        const entity = entities.findLast((e) => e.start < position);
+        if (entity === undefined) return position;
+        if (position < entity.end)
+            return side === "start" ? entity.sourceStart : entity.sourceEnd;
+        return entity.sourceEnd + position - entity.end;
+    };
+    return {
+        text,
+        sourceSpan: (start, end) => ({
+            start: toSource(start, "start"),
+            end: toSource(end, "end"),
+        }),
+    };
+}
+
+/**
+ * Decode the HTML entities in an attribute's value.
+ *
+ * @param text Text of the value, without its quotes.
+ * @returns The decoded value.
+ * @see decodeHtmlEntitiesWithPositions
+ */
+export function decodeHtmlEntities(text: string): string {
+    return decodeHtmlEntitiesWithPositions(text).text;
 }
 
 /**

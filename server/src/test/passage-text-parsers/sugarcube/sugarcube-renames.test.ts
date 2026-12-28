@@ -1,14 +1,21 @@
 import { expect } from "chai";
 import "mocha";
-import { Location, Position, Range, TextEdit } from "vscode-languageserver";
+import {
+    Location,
+    Position,
+    Range,
+    TextEdit,
+    WorkspaceEdit,
+} from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import { updateProjectIndex } from "../../../indexer";
 import { ParseLevel } from "../../../parser-types";
 import { Index, TwineSymbolKind } from "../../../project-index";
 import { OSugarCubeSymbolKind } from "../../../passage-text-parsers/sugarcube/types";
-import { buildDocument } from "../../builders";
+import { generateRenames } from "../../../renames";
 
+import { buildDocument } from "../../builders";
 import * as uut from "../../../passage-text-parsers/sugarcube/sugarcube-renames";
 
 describe("SugarCube Renames", () => {
@@ -347,6 +354,59 @@ describe("SugarCube Renames", () => {
                 expect(TextDocument.applyEdits(doc, result[doc.uri])).to.equal(
                     content(newName, renamed),
                 );
+            }
+        });
+    }
+
+    // Each row is [variable or property's name, its new name, a passage's text
+    // with entities in its attributes, that text once it's renamed]
+    for (const [oldName, newName, text, renamed] of [
+        [
+            "$n",
+            "$total",
+            `<<set $n to 1>><a data-setter="$n to &quot;$n&quot; + $n"><b @title='$n &gt; 1 &amp;&amp; &#36;n'><a data-passage="&quot;Room &quot; + $n">`,
+            `<<set $total to 1>><a data-setter="$total to &quot;$n&quot; + $total"><b @title='$total &gt; 1 &amp;&amp; $total'><a data-passage="&quot;Room &quot; + $total">`,
+        ],
+        [
+            "$o.key",
+            "name",
+            '<<set $o.key to 1>><b @title="$o[&quot;key&quot;] &lt; $o.key">',
+            '<<set $o.name to 1>><b @title="$o[&quot;name&quot;] &lt; $o.name">',
+        ],
+    ] as const) {
+        it(`should rename ${oldName} to ${newName} from every reference in ${JSON.stringify(text)}`, () => {
+            const header = ":: Passage\n";
+            const doc = buildDocument({
+                content: `${header}${text}\n\n:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "SugarCube", "format-version": "2.37.3"}\n`,
+            });
+            const index = new Index();
+            updateProjectIndex(doc, ParseLevel.Full, index);
+            const positions = [
+                OSugarCubeSymbolKind.Variable,
+                OSugarCubeSymbolKind.VariableSet,
+                OSugarCubeSymbolKind.Property,
+                OSugarCubeSymbolKind.PropertySet,
+            ]
+                .flatMap((kind) => index.getReferences(doc.uri, kind) ?? [])
+                .filter((ref) => ref.contents === oldName)
+                .flatMap((ref) => ref.locations.map((l) => l.range.start));
+            expect(positions).to.have.length.above(1);
+
+            for (const position of positions) {
+                // The format leaves some renames to the general logic
+                const result = generateRenames(
+                    doc.uri,
+                    position,
+                    newName,
+                    index,
+                ) as WorkspaceEdit;
+
+                expect(
+                    TextDocument.applyEdits(
+                        doc,
+                        result.changes![doc.uri],
+                    ).slice(header.length, header.length + renamed.length),
+                ).to.equal(renamed);
             }
         });
     }

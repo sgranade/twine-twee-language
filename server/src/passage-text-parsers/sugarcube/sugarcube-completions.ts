@@ -1100,14 +1100,15 @@ function operatorsAt(
         !/^[A-Za-z]*$/.test(path.text)
     )
         return [];
-    const [start, isFor] =
+    const [code, isFor] =
         site.kind === "argument"
-            ? [site.argumentsStart, site.macro.name === "for"]
-            : [site.start, false];
+            ? [
+                  document.getText().slice(site.argumentsStart, path.start),
+                  site.macro.name === "for",
+              ]
+            : [site.codeBefore, false];
     // As JavaScript so that e.g. TwineScript's `to` is `=`
-    const before = desugar(
-        document.getText().slice(start, path.start),
-    ).desugared;
+    const before = desugar(code).desugared;
     const { tokens, complete } = tokenize(before);
     // A lexing fault, such as an unterminated string, hides what comes next
     if (!complete) return [];
@@ -1322,6 +1323,7 @@ function generateMarkupTwineScriptCompletions(
     widget: Widget,
     index: ProjectIndex,
 ): GeneratedCompletions | null {
+    if (site.in === "partial-entity") return null;
     return withKeywordsFirst(
         document,
         site.path,

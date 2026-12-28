@@ -38,6 +38,10 @@ import {
     bareUrlPattern,
     templateNamePattern,
 } from "./sugarcube-templates";
+import {
+    DecodedText,
+    decodeHtmlEntitiesWithPositions,
+} from "./sugarcube-html-entities";
 import { eraseHtmlComments, findPassage } from "./sugarcube-utils";
 import { MacroLocationInfo } from "./types";
 
@@ -56,6 +60,11 @@ export interface Path {
      * after it run to here. It's the position if none follow.
      */
     identifierEnd: number;
+    /**
+     * Document offset of the start of the path's last name, if HTML entities
+     * in the path make its text differ from the document's.
+     */
+    lastNameStart?: number;
 }
 
 /**
@@ -231,9 +240,17 @@ export type CompletionSite =
     | {
           kind: "twinescript";
           twineScriptKind: TwineScriptKind;
-          start: number;
-          in: "expression" | "string" | "comment";
+          /**
+           * What the position is in. A `partial-entity` is an HTML entity
+           * that's partly typed or that the position splits.
+           */
+          in: "expression" | "string" | "comment" | "partial-entity";
           path: Path;
+          /**
+           * The TwineScript before the path, with an attribute's HTML
+           * entities decoded.
+           */
+          codeBefore: string;
       };
 
 /**
@@ -1134,6 +1151,63 @@ function squareBracketSiteAt(
     );
 }
 
+// An HTML entity up to the position. A `&&` is an operator.
+const partialEntityRegex = /(?<!&)&[A-Za-z\d#]+$/;
+// The `&` of an HTML entity up to the position, and the rest of it after
+const entityStartRegex = /(?<!&)&$/;
+const entityRestRegex = /#?[A-Za-z\d]+;/y;
+
+/**
+ * Is a position in an HTML entity that's partly typed or whole?
+ *
+ * @param text Document text.
+ * @param start Document offset of the attribute's value.
+ * @param offset Document offset of the position.
+ * @returns True if it is.
+ */
+function isInEntity(text: string, start: number, offset: number): boolean {
+    const before = text.slice(start, offset);
+    if (partialEntityRegex.test(before)) return true;
+    entityRestRegex.lastIndex = offset;
+    return entityStartRegex.test(before) && entityRestRegex.test(text);
+}
+
+/**
+ * Get the path that ends at a position in an attribute's TwineScript.
+ *
+ * @param text Document text.
+ * @param start Document offset of the TwineScript's start.
+ * @param offset Document offset of the position.
+ * @param decoded The TwineScript up to the position, decoded.
+ * @returns The path, whose text is decoded and whose offsets are in the
+ * document, and the decoded TwineScript before it.
+ */
+function decodedPathEndingAt(
+    text: string,
+    start: number,
+    offset: number,
+    decoded: DecodedText,
+): { path: Path; codeBefore: string } {
+    const path = pathEndingAt(decoded.text, decoded.text.length);
+    const toDocument = (at: number) => start + decoded.sourceSpan(at, at).start;
+    const pathStart = toDocument(path.start);
+    const isEncoded = offset - pathStart !== path.text.length;
+    return {
+        path: {
+            text: path.text,
+            start: pathStart,
+            end: offset,
+            identifierEnd: pathEndingAt(text, offset, start).identifierEnd,
+            ...(isEncoded && {
+                lastNameStart: toDocument(
+                    path.start + path.text.lastIndexOf(".") + 1,
+                ),
+            }),
+        },
+        codeBefore: decoded.text.slice(0, path.start),
+    };
+}
+
 /**
  * Get the TwineScript site of a position in markup if it's in a link
  * setter or an attribute value SugarCube evaluates.
@@ -1152,18 +1226,30 @@ function markupTwineScriptSiteAt(
 ): CompletionSite | undefined {
     const at = offset - passageOffset;
     const setterStart = linkSetterStartAt(erased, at);
-    const twineScript =
-        setterStart === undefined
-            ? twineScriptAttributeStartAt(erased, at)
-            : { start: setterStart, twineScriptKind: "setter" as const };
-    if (twineScript === undefined) return undefined;
-    const start = passageOffset + twineScript.start;
+    if (setterStart !== undefined) {
+        const start = passageOffset + setterStart;
+        const path = pathEndingAt(text, offset, start);
+        return {
+            kind: "twinescript",
+            twineScriptKind: "setter",
+            in: lexicalSpotAtEnd(text.slice(start, offset)),
+            path,
+            codeBefore: text.slice(start, path.start),
+        };
+    }
+
+    const attribute = twineScriptAttributeStartAt(erased, at);
+    if (attribute === undefined) return undefined;
+    // The browser decodes the value before SugarCube evaluates it
+    const start = passageOffset + attribute.start;
+    const decoded = decodeHtmlEntitiesWithPositions(text.slice(start, offset));
     return {
         kind: "twinescript",
-        twineScriptKind: twineScript.twineScriptKind,
-        start,
-        in: lexicalSpotAtEnd(text.slice(start, offset)),
-        path: pathEndingAt(text, offset, start),
+        twineScriptKind: attribute.twineScriptKind,
+        in: isInEntity(text, start, offset)
+            ? "partial-entity"
+            : lexicalSpotAtEnd(decoded.text),
+        ...decodedPathEndingAt(text, start, offset, decoded),
     };
 }
 

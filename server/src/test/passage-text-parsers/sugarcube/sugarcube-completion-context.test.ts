@@ -126,6 +126,28 @@ describe("SugarCube Completion Context", () => {
         ["<span sc-eval:title='Sa|'>", 'twinescript expression "Sa"@21'],
         ["<span @title=Sa|>", 'twinescript expression "Sa"@13'],
         ["<span @title=\"'Sa|'\">", 'twinescript string "Sa"@15'],
+        // Entities are decoded there, but not in a link's setter
+        ['<span @title="&quot;Sa|&quot;">', 'twinescript string "Sa"@20'],
+        [
+            "<a data-setter='$x to &quot;a&quot; + Sa|'>",
+            'twinescript expression "Sa"@38',
+        ],
+        ["<span @title='&#47;* Sa|'>", 'twinescript comment "Sa"@21'],
+        [
+            '<span @title="$x &gt; &#36;g|o">',
+            'twinescript expression "$g|o"@22',
+        ],
+        ["[[Next][$x to &quot;Sa|]]", 'twinescript expression "Sa"@20'],
+        // A partly typed entity
+        ['<span @title="$x &n|">', 'twinescript partial-entity "n"@18'],
+        ['<span @title="$x &#x2|">', 'twinescript partial-entity "x2"@19'],
+        ['<span @title="$x &am|p; 1">', 'twinescript partial-entity "am|p"@18'],
+        ['<span @title="$x &|gt; 1">', 'twinescript partial-entity "|gt"@18'],
+        ['<span @title="$x &| 1">', 'twinescript expression ""@18'],
+        ['<span @title="$x &&n|">', 'twinescript expression "n"@19'],
+        ['<span @title="$x & n|">', 'twinescript expression "n"@19'],
+        ['<span @title="$x &amp; n|">', 'twinescript expression "n"@23'],
+        ["[[Next][$x &n|]]", 'twinescript expression "n"@12'],
         ['<span title="Sa|">', 'markup "Sa"@13'],
         // Passage references
         ['<a data-passage="Sa|', 'passage-reference 17-19 "'],

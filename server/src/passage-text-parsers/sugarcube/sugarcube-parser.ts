@@ -86,7 +86,6 @@ import {
     MacroParse,
     parseSquareBracketedMarkup,
     parseSugarCubeImageSource,
-    parseTwineScriptPassage,
     parseSugarCubeTwineLink,
     tokenizeMacroArguments,
 } from "./sc2/sc2-lexer-parser";
@@ -96,6 +95,7 @@ import {
     startIsVarRegexp,
     sugarCubeExcludedGlobals,
     tokenizeTwineScript,
+    tokenizeTwineScriptAttribute,
 } from "./sc2/sc2-twinescript";
 import {
     Arg as T3LTArg,
@@ -1727,12 +1727,15 @@ function parseHtmlAttributesAndDirectives(
                         sugarcubeState,
                         attrValue,
                     );
-                } else if (decoded === attrContents) {
-                    // We don't index TwineScript that has entities, as its
-                    // positions would be off
-                    parseTwineScriptPassage(
-                        attrContents,
-                        textIndex + attrContentsIndex,
+                } else {
+                    createVariableAndPropertyReferences(
+                        tokenizeTwineScriptAttribute(
+                            attrContents,
+                            textIndex + attrContentsIndex,
+                            state.textDocument,
+                            sugarcubeState,
+                            { isProgram: false }, // SC2 checks it as an expression
+                        ),
                         state,
                         sugarcubeState,
                     );
@@ -1750,7 +1753,7 @@ function parseHtmlAttributesAndDirectives(
                 const isDataSetter = lowerAttrName.endsWith("data-setter");
 
                 createVariableAndPropertyReferences(
-                    tokenizeTwineScript(
+                    tokenizeTwineScriptAttribute(
                         attrContents,
                         textIndex + attrContentsIndex,
                         state.textDocument,

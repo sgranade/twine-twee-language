@@ -29,7 +29,7 @@ import {
  * @param state Parsing state.
  * @param sugarcubeState SugarCube-specific parsing state.
  */
-export function parseTwineScriptPassage(
+function parseTwineScriptPassage(
     text: string,
     textIndex: number,
     state: ParsingState,

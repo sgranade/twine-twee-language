@@ -238,6 +238,11 @@ export interface IndexedPath {
      * Document offset where the identifier the position is in ends.
      */
     identifierEnd: number;
+    /**
+     * Document offset where the path's last name starts, if the name's
+     * length in the document isn't its length in the path's text.
+     */
+    lastNameStart?: number;
 }
 
 /**
@@ -352,7 +357,7 @@ export function generateIndexedPathCompletions(
     return {
         candidates: [...labels].map((label) => ({ label, kind })),
         editRange: rangeOf(
-            cursor - labelOf(path.text).length,
+            path.lastNameStart ?? cursor - labelOf(path.text).length,
             path.identifierEnd,
             document,
         ),

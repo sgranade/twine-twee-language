@@ -647,6 +647,13 @@ describe("SugarCube Completions", () => {
             ],
             ['<svg><a data-passage="P" @title="$go|"></a></svg>', ["$gold"]],
             ['<svg><rect @title="$go|"/></svg>', []],
+            // HTML entities in TwineScript attributes
+            ['<b @title="$gold &gt; $go|">', ["$gold"]],
+            ['<b @title="&quot;a&quot; ne|">', ["neq"]],
+            // One that's partly typed
+            ['<b @title="$gold &n|">', []],
+            ['<b @title="$gold &amp;&n|">', []],
+            ['<b @title="$gold &&n|">', ["not", "ndef"]],
             ['<svg><rect data-passage="|"/></svg>', []],
             // A malformed attribute before `data-passage` breaks the tag
             ['<a "x" data-passage="Sa|', []],
@@ -919,6 +926,34 @@ describe("SugarCube Completions", () => {
         });
     }
 
+    // The browser decodes HTML entities in an attribute before SugarCube
+    // evaluates it. Each row is [TwineScript with entities up to the position,
+    // the same decoded, whether it has completions].
+    for (const [encoded, decoded, hasCompletions] of [
+        ["&quot;Sa", "'Sa", false],
+        ["&quot;a&quot; ", "'a' ", true],
+        ["&quot;a&quot; n", "'a' n", true],
+        ["&quot;a&quot; + Sa", "'a' + Sa", true],
+        ["$gold &gt; $go", "$gold gt $go", true],
+        ["$gold &amp;&amp; n", "$gold and n", true],
+        ["$n to &quot;a&quot; ", "$n to 'a' ", true],
+    ] as const) {
+        for (const attribute of ["@title", "data-setter"]) {
+            it(`should suggest the same at ${encoded} as at ${decoded} in ${attribute}`, () => {
+                const labelsAt = (code: string) =>
+                    completionLabelsAt(
+                        `<a ${attribute}="${code}|">`,
+                        "2.37.3",
+                    ) ?? [];
+
+                const result = labelsAt(encoded);
+
+                expect(result).to.have.members(labelsAt(decoded));
+                expect(result.length > 0).to.equal(hasCompletions);
+            });
+        }
+    }
+
     // Each row is [text, label, kind, completed text], at SugarCube 2.37.3,
     // or with a version after them
     for (const [group, rows] of Object.entries({
@@ -1048,6 +1083,25 @@ describe("SugarCube Completions", () => {
                 "<<= Save.browser>>",
             ],
             ["$go|ld", "$gold", "Variable", "$gold"],
+            // The edit is to the source, not the decoded text
+            [
+                '<b @title="1 &lt; $go|ld &gt; 2">',
+                "$gold",
+                "Variable",
+                '<b @title="1 &lt; $gold &gt; 2">',
+            ],
+            [
+                '<b @title="1 &lt; &#36;go|">',
+                "$gold",
+                "Variable",
+                '<b @title="1 &lt; $gold">',
+            ],
+            [
+                '<b @title="&#36;player.n&#97;|">',
+                "name",
+                "Property",
+                '<b @title="&#36;player.name">',
+            ],
             ["<<= $go|ld>>", "$gold", "Variable", "<<= $gold>>"],
             ["$player.na|me.", "name", "Property", "$player.name."],
             [
