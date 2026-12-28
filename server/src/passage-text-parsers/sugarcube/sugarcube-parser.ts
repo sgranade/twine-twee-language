@@ -49,7 +49,9 @@ import { createSugarCubeScriptExtractor } from "./sugarcube-script-symbols";
 import {
     findSpecialPassage,
     findSpecialTag,
+    hasNonMarkupTag,
     isDeprecated,
+    isNonMarkupPassage,
     isSupported,
 } from "./sugarcube-special-names";
 import {
@@ -1760,12 +1762,11 @@ function parseHtmlAttributesAndDirectives(
 }
 
 /**
- * Check for special passages and whether the special passage doesn't require additional processing.
+ * Check for special passages that are deprecated or unsupported.
  *
  * @param state Parsing state.
- * @returns True if the passage shouldn't be further processed.
  */
-function checkForSpecialPassages(state: ParsingState): boolean {
+function checkForSpecialPassages(state: ParsingState): void {
     const passageName = state.currentPassage?.name;
     const formatVersion = state.storyFormat?.formatVersion;
     const specialPassage = findSpecialPassage(passageName?.contents);
@@ -1795,9 +1796,6 @@ function checkForSpecialPassages(state: ParsingState): boolean {
             );
         }
     }
-
-    // We do no additional parsing for StoryInterface passages, as it's treated as raw HTML
-    return state.currentPassage?.name.contents === "StoryInterface";
 }
 
 /**
@@ -1815,10 +1813,10 @@ function checkPassageTags(
     state: ParsingState,
     sugarcubeState: SugarCubeParsingState,
 ): void {
-    let isHtmlPassage = true;
-
     const tags = state.currentPassage?.tags ?? [];
     const tagNames = tags.map((t) => t.contents);
+    // `StoryInterface` isn't markup, but it's still HTML
+    let isHtmlPassage = !hasNonMarkupTag(tagNames);
     const mediaTags = tags.filter((x) => findSpecialTag(x.contents)?.isMedia);
     if (tagNames.includes("script")) {
         // We'll tokenize the contents as a program, but not capture variable and
@@ -1832,7 +1830,6 @@ function checkPassageTags(
         );
         isHtmlPassage = false;
     } else if (mediaTags.length === 1) {
-        isHtmlPassage = false;
         const mediaTag = findSpecialTag(mediaTags[0].contents);
         if (
             mediaTag !== undefined &&
@@ -1849,7 +1846,6 @@ function checkPassageTags(
             );
         }
     } else if (mediaTags.length > 1) {
-        isHtmlPassage = false;
         // We only allow one media tag
         for (const tag of mediaTags) {
             logRawDiagnostic(
@@ -1965,8 +1961,17 @@ export function parsePassageText(
         // Check for special tags and create any needed embedded documents
         checkPassageTags(passageText, textIndex, state, sugarcubeState);
 
-        // Check for special passages, and stop processing if the special passage processing is done
-        if (checkForSpecialPassages(state)) return;
+        checkForSpecialPassages(state);
+
+        // Nothing in the text of a passage that isn't markup is indexed
+        if (
+            isNonMarkupPassage(
+                state.currentPassage?.name.contents,
+                (state.currentPassage?.tags ?? []).map((t) => t.contents),
+            )
+        ) {
+            return;
+        }
 
         // This parsing order mostly matches that of the SC2 Wikifier Parser (`parserlib.js`)
 

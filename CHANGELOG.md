@@ -20,6 +20,7 @@ Changes to the extension.
 
 - SugarCube: Pressing Enter after an opening container tag or a tag like `<<else>>` now indents every time. Before, it depended on how quickly the extension started.
 - SugarCube: Completions no longer offer macros, closing tags, variables or templates in passages that aren't read as markup: `StoryData`, `StoryInterface`, `StoryTitle`, and passages tagged `stylesheet`, `annotation`, `Twine.private` or a media tag like `Twine.image`.
+- SugarCube: Passages tagged `annotation` or `Twine.private`, or with a media tag like `Twine.image`, no longer have their text checked or indexed, as SugarCube doesn't read it as markup.
 
 ## [2.0.0] - 2026 12 26
 

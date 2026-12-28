@@ -27,7 +27,7 @@ import {
     resolveMacroName,
     scriptMacroLanguage,
 } from "./sugarcube-macro-walk";
-import { findSpecialTag } from "./sugarcube-special-names";
+import { isNonMarkupPassage } from "./sugarcube-special-names";
 import {
     areTemplatesAvailable,
     bareUrlPattern,
@@ -1156,41 +1156,6 @@ function readPassageHeader(header: string): { name: string; tags: string[] } {
                 ? []
                 : tagList.tags.map((t) => unescapeHeaderText(t.text)),
     };
-}
-
-// Passages SugarCube never reads as markup, whatever their tags (though ones
-// tagged `script` are scripts). It inserts `StoryInterface` as HTML.
-const nonMarkupPassageNames: ReadonlySet<string> = new Set([
-    "StoryData",
-    "StoryInterface",
-    "StoryTitle",
-]);
-
-// Tags on passages SugarCube never reads as markup, besides `script` and the
-// media tags. It skips `Twine.private` and `annotation` passages when it loads
-// the story (`story.js`).
-const nonMarkupPassageTags: ReadonlySet<string> = new Set([
-    "stylesheet",
-    "Twine.private",
-    "annotation",
-]);
-
-/**
- * Does SugarCube read a passage's text as something other than markup, or not
- * read it at all?
- *
- * @param name Passage name.
- * @param tags Passage tags, without `script`.
- * @returns True if the passage's text isn't markup.
- */
-function isNonMarkupPassage(name: string, tags: readonly string[]): boolean {
-    return (
-        nonMarkupPassageNames.has(name) ||
-        tags.some(
-            (tag) =>
-                nonMarkupPassageTags.has(tag) || findSpecialTag(tag)?.isMedia,
-        )
-    );
 }
 
 /**

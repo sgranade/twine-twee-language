@@ -68,6 +68,24 @@ export const widgetSpecialVariables: readonly SugarCubeSpecialName[] = [
     { name: "_contents", since: "2.36.0", isContainerOnly: true },
 ];
 
+// Passages SugarCube never reads as markup, whatever their tags (though ones
+// tagged `script` are scripts). It inserts `StoryInterface` as HTML.
+const nonMarkupPassageNames: ReadonlySet<string> = new Set([
+    "StoryData",
+    "StoryInterface",
+    "StoryTitle",
+]);
+
+// Tags on passages SugarCube never reads as markup, besides `script` and the
+// media tags. It skips `Twine.private` and `annotation` passages when it loads
+// the story (`story.js`). They aren't in `specialPassageTags` because
+// completions would then offer them.
+const nonMarkupPassageTags: ReadonlySet<string> = new Set([
+    "stylesheet",
+    "Twine.private",
+    "annotation",
+]);
+
 const passageNamesByName = new Map(specialPassageNames.map((s) => [s.name, s]));
 const passageTagsByName = new Map(specialPassageTags.map((s) => [s.name, s]));
 const widgetSpecialVariablesByName = new Map(
@@ -94,6 +112,40 @@ export function findSpecialPassage(
  */
 export function findSpecialTag(name: string): SugarCubeSpecialName | undefined {
     return passageTagsByName.get(name);
+}
+
+/**
+ * Does a passage have a tag that keeps SugarCube from reading its text as
+ * markup?
+ *
+ * @param tags Passage tags. The `script` tag is ignored.
+ * @returns True if one of the tags means that the passage's text isn't markup.
+ */
+export function hasNonMarkupTag(tags: readonly string[]): boolean {
+    return tags.some(
+        (tag) => nonMarkupPassageTags.has(tag) || findSpecialTag(tag)?.isMedia,
+    );
+}
+
+/**
+ * Does SugarCube read a passage's text as something other than markup, or not
+ * read it at all?
+ *
+ * This is the same in every SugarCube version. It doesn't check for `script`,
+ * so callers handle script passages first.
+ *
+ * @param name Passage name, if known.
+ * @param tags Passage tags. The `script` tag is ignored.
+ * @returns True if the passage's text isn't markup.
+ */
+export function isNonMarkupPassage(
+    name: string | undefined,
+    tags: readonly string[],
+): boolean {
+    return (
+        (name !== undefined && nonMarkupPassageNames.has(name)) ||
+        hasNonMarkupTag(tags)
+    );
 }
 
 /**

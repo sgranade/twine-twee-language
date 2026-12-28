@@ -116,6 +116,88 @@ describe("SugarCube Parser", () => {
             });
         }
 
+        // Each row is [header, passage name, tags, whether the text is read as
+        // markup, embedded documents' languages]
+        for (const [header, name, tags, isMarkup, documents] of [
+            ["Parked [annotation]", "Parked", ["annotation"], false, []],
+            ["Parked [Twine.private]", "Parked", ["Twine.private"], false, []],
+            ["Parked [Twine.audio]", "Parked", ["Twine.audio"], false, []],
+            ["Parked [Twine.image]", "Parked", ["Twine.image"], false, []],
+            ["Parked [Twine.video]", "Parked", ["Twine.video"], false, []],
+            ["Parked [Twine.vtt]", "Parked", ["Twine.vtt"], false, []],
+            [
+                "Parked [nobr annotation]",
+                "Parked",
+                ["nobr", "annotation"],
+                false,
+                [],
+            ],
+            ["StoryInterface", "StoryInterface", [], false, ["html"]],
+            [
+                "StoryInterface [annotation]",
+                "StoryInterface",
+                ["annotation"],
+                false,
+                [],
+            ],
+            ["Parked [nobr]", "Parked", ["nobr"], true, ["html"]],
+            ["Parked [Annotation]", "Parked", ["Annotation"], true, ["html"]],
+        ] as [string, string, string[], boolean, string[]][]) {
+            it(`should ${isMarkup ? "" : "not "}parse the text of ":: ${header}" as markup`, () => {
+                const callbacks = new MockCallbacks();
+                const doc = buildDocument({
+                    content: `:: ${header}\n<<set $zz to 1>>[[Nope]] ?tmpl <<if>>\n`,
+                });
+
+                parse(
+                    doc,
+                    callbacks,
+                    ParseLevel.Full,
+                    { format: "SugarCube", formatVersion: "2.37.3" },
+                    (format) => uut.getSugarCubeParser(format?.formatVersion),
+                );
+                const isTag = (r: ProjSymbol) => r.kind === TwineSymbolKind.Tag;
+                const contents = callbacks.references
+                    .filter((r) => !isTag(r))
+                    .map((r) => r.contents);
+
+                expect({
+                    names: callbacks.passages.map((p) => p.name.contents),
+                    tags: callbacks.references
+                        .filter(isTag)
+                        .map((r) => r.contents),
+                    documents: callbacks.embeddedDocuments.map(
+                        (d) => d.document.languageId,
+                    ),
+                }).to.eql({ names: [name], tags, documents });
+                if (isMarkup) {
+                    expect(contents).to.include.members(["$zz", "set", "Nope"]);
+                    expect(callbacks.errors).to.not.be.empty;
+                } else {
+                    expect(contents).to.eql([]);
+                    expect(callbacks.definitions).to.eql([]);
+                    expect(callbacks.errors).to.eql([]);
+                    expect(callbacks.tokens).to.eql([]);
+                }
+            });
+        }
+
+        it("should parse a script passage as a script even if it's also an annotation", () => {
+            const callbacks = new MockCallbacks();
+            const doc = buildDocument({
+                content:
+                    ":: Parked [annotation script]\nState.variables.zz = 1;\n",
+            });
+
+            parse(doc, callbacks, ParseLevel.Full, undefined, () =>
+                uut.getSugarCubeParser(undefined),
+            );
+
+            expect(callbacks.references.map((r) => r.contents)).to.include(
+                "$zz",
+            );
+        });
+
         it("should not create an embedded html document on a Twine.audio tagged passage", () => {
             const header = ":: Passage [Twine.audio]\n";
             const passage = "Stuff\n";
