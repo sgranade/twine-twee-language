@@ -494,6 +494,40 @@ describe("SugarCube Completions", () => {
             ["<<script>>x<</s|", ["script"]],
             // A script passage has no macros to close
             [":: P [script]\n<</setu|", ["setup"]],
+            // Nothing in passages SugarCube doesn't read as markup
+            [":: S [stylesheet]\n<<if $x>>|", []],
+            [":: S [a stylesheet]\n<<pr|", []],
+            [":: S [stylesheet]\n<<if $x>>x<</|", []],
+            [":: S [stylesheet]\n$go|", []],
+            [":: S [stylesheet]\n<<= $go|", []],
+            [":: S [stylesheet]\n?yo|", []],
+            [":: S [stylesheet]\n<<script>>Sa|", []],
+            [":: StoryData\n<<if $x>>|", []],
+            [":: StoryInterface\n<<pr|", []],
+            [':: StoryInterface {"position":"1,2"}\n$go|', []],
+            [":: StoryTitle\n?yo|", []],
+            [":: S [Twine.image]\n<<pr|", []],
+            [":: S [Twine.audio]\n$go|", []],
+            [":: S [Twine.private]\n<<pr|", []],
+            [":: S [annotation]\n<<pr|", []],
+            // SugarCube does read this attribute in `StoryInterface`
+            [
+                ':: StoryInterface\n<div data-passage="|"></div>',
+                [
+                    "Audio",
+                    "Other",
+                    "StoryData",
+                    "StoryInit",
+                    "StoryInterface",
+                    "Templates",
+                ],
+            ],
+            [':: StoryInterface\n<!-- <div data-passage="|"></div> -->', []],
+            // Other special passages are markup
+            [":: StoryCaption\n<<if $x>>|", ["<</if>>"]],
+            [":: StoryCaption\n$go|", ["$gold"]],
+            [":: StoryInit [nobr]\n<<pr|", ["print", "prepend"]],
+            [":: stylesheet\n<<pr|", ["print", "prepend"]],
             // SugarCube wikifies a link's text, so a string still gets
             // variables, but a `<<` in it doesn't open a macro
             ['<<link "$x|', ["$x"]],
@@ -1630,6 +1664,8 @@ describe("SugarCube Completions", () => {
             [":: StoryInterface\n<<if $x>>|"],
             [":: StoryData\n<<if $x>>|"],
             [":: StoryTitle\n<<if $x>>|"],
+            [":: S [Twine.image]\n<<if $x>>|"],
+            [":: S [annotation]\n<<if $x>>|"],
             [":: StoryCaption\n<<if $x>>|", "<</if>>"],
             // An unclosed comment is plain text
             ["/* <<if $x>>|", "<</if>>"],

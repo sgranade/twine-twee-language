@@ -3,11 +3,13 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import {
     findHeaderTagList,
+    openMetaCharRegex,
     sc2MacroBodyPieces,
     unescapeHeaderText,
 } from "@tt3/shared";
 import { MacroInfo, TwineScriptKind } from "./macros";
 import { splitWidgetArguments } from "./macros/miscellaneous";
+import { eraseMatches } from "../../utilities";
 import {
     ArgumentToken,
     MacroParse,
@@ -25,6 +27,7 @@ import {
     resolveMacroName,
     scriptMacroLanguage,
 } from "./sugarcube-macro-walk";
+import { findSpecialTag } from "./sugarcube-special-names";
 import {
     areTemplatesAvailable,
     bareUrlPattern,
@@ -102,6 +105,11 @@ export interface MacroClose {
 export type CompletionSite =
     /** On a `::` passage header line */
     | { kind: "header" }
+    /**
+     * In a passage SugarCube doesn't read as markup, like a stylesheet or
+     * `StoryData`, where no SugarCube completions apply
+     */
+    | { kind: "not-markup" }
     /** Passage prose */
     | { kind: "markup"; path: Path }
     /**
@@ -1132,16 +1140,56 @@ function markupTwineScriptSiteAt(
 }
 
 /**
- * Is a passage header's passage a script passage?
+ * Get the passage name and tags in a passage header.
  *
  * @param header Header text after the `::`.
- * @returns True if the header's tags include `script`.
+ * @returns The name and tags, unescaped. There are no tags if the tag list
+ * isn't closed.
  */
-function isScriptPassageHeader(header: string): boolean {
+function readPassageHeader(header: string): { name: string; tags: string[] } {
+    const nameEnd = openMetaCharRegex.exec(header)?.index;
     const tagList = findHeaderTagList(header);
+    return {
+        name: unescapeHeaderText(header.slice(0, nameEnd).trim()).trim(),
+        tags:
+            tagList?.close === undefined
+                ? []
+                : tagList.tags.map((t) => unescapeHeaderText(t.text)),
+    };
+}
+
+// Passages SugarCube never reads as markup, whatever their tags (though ones
+// tagged `script` are scripts). It inserts `StoryInterface` as HTML.
+const nonMarkupPassageNames: ReadonlySet<string> = new Set([
+    "StoryData",
+    "StoryInterface",
+    "StoryTitle",
+]);
+
+// Tags on passages SugarCube never reads as markup, besides `script` and the
+// media tags. It skips `Twine.private` and `annotation` passages when it loads
+// the story (`story.js`).
+const nonMarkupPassageTags: ReadonlySet<string> = new Set([
+    "stylesheet",
+    "Twine.private",
+    "annotation",
+]);
+
+/**
+ * Does SugarCube read a passage's text as something other than markup, or not
+ * read it at all?
+ *
+ * @param name Passage name.
+ * @param tags Passage tags, without `script`.
+ * @returns True if the passage's text isn't markup.
+ */
+function isNonMarkupPassage(name: string, tags: readonly string[]): boolean {
     return (
-        tagList?.close !== undefined &&
-        tagList.tags.some((t) => unescapeHeaderText(t.text) === "script")
+        nonMarkupPassageNames.has(name) ||
+        tags.some(
+            (tag) =>
+                nonMarkupPassageTags.has(tag) || findSpecialTag(tag)?.isMedia,
+        )
     );
 }
 
@@ -1188,7 +1236,8 @@ export function classifyCompletionContext(
 
     if (passage.onHeader) return { site: { kind: "header" }, ...noContainers };
     const path = pathEndingAt(text, offset, passage.start);
-    if (passage.header !== undefined && isScriptPassageHeader(passage.header)) {
+    const { name, tags } = readPassageHeader(passage.header ?? "");
+    if (tags.includes("script")) {
         return {
             site: {
                 kind: "script",
@@ -1202,6 +1251,20 @@ export function classifyCompletionContext(
 
     const passageText = text.slice(passage.start, passage.end);
     const at = offset - passage.start; // Position in the passage text
+    if (isNonMarkupPassage(name, tags)) {
+        // SugarCube does show the passages that `data-passage` attributes
+        // name in `StoryInterface`
+        const site =
+            name === "StoryInterface"
+                ? dataPassageSiteAt(
+                      eraseMatches(passageText, /<!--[^]*?(?:-->|$)/g),
+                      passage.start,
+                      at,
+                  )
+                : undefined;
+        return { site: site ?? { kind: "not-markup" }, ...noContainers };
+    }
+
     // A closing tag being typed ends the open containers' bodies
     const typedClose = /<<\/[\w-]*$/.exec(passageText.slice(0, at))?.index;
     const walk = new MacroWalk(macros);

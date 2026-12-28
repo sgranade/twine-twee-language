@@ -329,13 +329,6 @@ function generateMacroContainerCloseCompletions(
     return { candidates: [{ label, kind: CompletionItemKind.Function }] };
 }
 
-// Passages whose text SugarCube never reads as markup, whatever their tags
-const nonMarkupPassageNames: ReadonlySet<string> = new Set([
-    "StoryData",
-    "StoryInterface",
-    "StoryTitle",
-]);
-
 /**
  * Get the edit that puts a container macro's closing tag right after its
  * opening tag, which the author has just finished typing.
@@ -365,12 +358,6 @@ export function closingTagEdit(
     const after = document.getText().slice(offset);
     const extra = /^>>?(?=<<)/.exec(after)?.[0];
     if (extra === undefined && !/^(?:\s|<<|$)/.test(after)) return undefined;
-    const passage = index.getPassageAt(document.uri, position);
-    if (
-        passage?.isStylesheet ||
-        nonMarkupPassageNames.has(passage?.name.contents ?? "")
-    )
-        return undefined;
 
     const macros = api.allMacros();
     const { site } = classifyCompletionContext(
@@ -1507,6 +1494,7 @@ export function generateCompletions(
             );
             break;
         case "header":
+        case "not-markup":
         case "svg-block":
             break;
     }
