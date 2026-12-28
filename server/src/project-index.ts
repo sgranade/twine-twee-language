@@ -96,6 +96,28 @@ export function shorthandValueFlag(isValue: boolean): Shorthand {
 }
 
 /**
+ * Tracks how a reference is written, if that affects how its name is escaped.
+ */
+export interface WrittenIn {
+    /**
+     * The kind of HTML attribute value the reference is in, if it's in one.
+     * HTML entities in the value are decoded in the reference's contents, but
+     * its location covers them as they're written, without the quotes.
+     */
+    writtenIn?:
+        | "double-quoted-attribute"
+        | "single-quoted-attribute"
+        | "unquoted-attribute";
+}
+
+/**
+ * Spread-ready `writtenIn` flag that's absent unless set.
+ */
+export function writtenInFlag(source: WrittenIn): WrittenIn {
+    return source.writtenIn ? { writtenIn: source.writtenIn } : {};
+}
+
+/**
  * Tracks whether a reference is the macro an alias copies, such as `a` in
  * SugarCube's `Macro.add("b", "a")`.
  */
@@ -148,7 +170,7 @@ export function shapeFlags(source: ValueShape): ValueShape {
 }
 
 /**
- * A label with additional symbol information (kind, callable, sigiled, shorthand, alias target, opaque).
+ * A label with additional symbol information (kind, callable, sigiled, shorthand, written, alias target, opaque).
  */
 export interface ProjSymbol
     extends
@@ -157,6 +179,7 @@ export interface ProjSymbol
         Callable,
         Sigiled,
         Shorthand,
+        WrittenIn,
         AliasTarget,
         ValueShape {}
 
@@ -173,7 +196,14 @@ export enum TwineSymbolKind {
  * References, which have contents, locations, and information about its contents.
  */
 export interface References
-    extends Kind, Callable, Sigiled, Shorthand, AliasTarget, ValueShape {
+    extends
+        Kind,
+        Callable,
+        Sigiled,
+        Shorthand,
+        WrittenIn,
+        AliasTarget,
+        ValueShape {
     contents: string;
     locations: Location[];
 }

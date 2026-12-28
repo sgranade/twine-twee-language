@@ -46,6 +46,11 @@ import {
     MacroWalk,
     scriptMacroLanguage,
 } from "./sugarcube-macro-walk";
+import {
+    decodeHtmlEntities,
+    splitAttributeValue,
+    trimAttributeText,
+} from "./sugarcube-html-entities";
 import { createSugarCubeScriptExtractor } from "./sugarcube-script-symbols";
 import {
     findSpecialPassage,
@@ -81,12 +86,13 @@ import {
     MacroParse,
     parseSquareBracketedMarkup,
     parseSugarCubeImageSource,
-    parseSugarCubePassageRefOrTwinescriptExpr,
+    parseTwineScriptPassage,
     parseSugarCubeTwineLink,
     tokenizeMacroArguments,
 } from "./sc2/sc2-lexer-parser";
 import * as SC2Patterns from "./sc2/sc2-patterns";
 import {
+    isTwineScriptExpression,
     startIsVarRegexp,
     sugarCubeExcludedGlobals,
     tokenizeTwineScript,
@@ -1703,23 +1709,34 @@ function parseHtmlAttributesAndDirectives(
             const attrName = m1[1];
             const lowerAttrName = attrName.toLowerCase();
             const evalDirective = m1[2];
-            let attrContents = m1[3];
-            let attrContentsIndex =
-                attrIndex + m1[0].length - attrContents.length;
-            if (attrContents[0] === '"' || attrContents[0] === "'") {
-                attrContents = attrContents.slice(1, -1);
-                attrContentsIndex++;
-            }
+            const attrValue = splitAttributeValue(m1[3]);
+            const attrContents = attrValue.text;
+            // The value ends the match
+            const attrContentsIndex =
+                attrIndex + m1[0].length - m1[3].length + attrValue.at;
 
             // data-passage can be a passage or TwineScript.
             // Everything else gets treated as TwineScript.
             if (lowerAttrName === "data-passage") {
-                parseSugarCubePassageRefOrTwinescriptExpr(
-                    attrContents,
-                    textIndex + attrContentsIndex,
-                    state,
-                    sugarcubeState,
-                );
+                const decoded = decodeHtmlEntities(attrContents);
+                if (!isTwineScriptExpression(decoded)) {
+                    parsePassageReference(
+                        decoded,
+                        textIndex + attrContentsIndex,
+                        state,
+                        sugarcubeState,
+                        attrValue,
+                    );
+                } else if (decoded === attrContents) {
+                    // We don't index TwineScript that has entities, as its
+                    // positions would be off
+                    parseTwineScriptPassage(
+                        attrContents,
+                        textIndex + attrContentsIndex,
+                        state,
+                        sugarcubeState,
+                    );
+                }
                 // Make sure we don't have an href attribute, too
                 if (hrefAttr.test(tag)) {
                     logDiagnosticFor(
@@ -1788,18 +1805,23 @@ function parseStoryInterface(
             if (!storyInterfaceAttributes.some((a) => a.name === attrName))
                 continue;
             const value = m[2] ?? "";
-            const contents = /^["']/.test(value) ? value.slice(1, -1) : value;
+            const { text, at, writtenIn } = splitAttributeValue(value);
             // SugarCube trims the name and, unlike in markup, never evaluates
             // it as TwineScript
-            const name = contents.trim();
-            if (name === "") continue;
+            const trimmed = trimAttributeText(text);
+            if (trimmed.text === "") continue;
+            // Rename may put quotes around an unquoted value, so it's
+            // covered whole
+            const source =
+                writtenIn === "unquoted-attribute" ? { text, at: 0 } : trimmed;
             // The value ends the match
             const valueIndex = tag.index + m.index + m[0].length - value.length;
             parsePassageReference(
-                name,
-                textIndex + valueIndex + value.indexOf(name),
+                decodeHtmlEntities(trimmed.text),
+                textIndex + valueIndex + at + source.at,
                 state,
                 sugarcubeState,
+                { text: source.text, writtenIn },
             );
         }
     }

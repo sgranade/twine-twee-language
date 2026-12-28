@@ -21,6 +21,34 @@ import {
  */
 
 /**
+ * Parse a TwineScript expression that SugarCube evaluates to get a passage's
+ * name.
+ *
+ * @param text Text to parse.
+ * @param textIndex Index of the text in the document (zero-based).
+ * @param state Parsing state.
+ * @param sugarcubeState SugarCube-specific parsing state.
+ */
+export function parseTwineScriptPassage(
+    text: string,
+    textIndex: number,
+    state: ParsingState,
+    sugarcubeState: SugarCubeParsingState,
+): void {
+    createVariableAndPropertyReferences(
+        tokenizeTwineScript(
+            text,
+            textIndex,
+            state.textDocument,
+            sugarcubeState,
+            { isProgram: false }, // SC2 checks it as an expression
+        ),
+        state,
+        sugarcubeState,
+    );
+}
+
+/**
  * Parse text that may be either a passage reference or a TwineScript expression.
  *
  * @param text Text to parse.
@@ -42,17 +70,7 @@ export function parseSugarCubePassageRefOrTwinescriptExpr(
     // If someone ever literally names a passage `"Go to" + $destinationVar`, boy won't
     // we look foolish.
     if (isTwineScriptExpression(text)) {
-        createVariableAndPropertyReferences(
-            tokenizeTwineScript(
-                text,
-                textIndex,
-                state.textDocument,
-                sugarcubeState,
-                { isProgram: false }, // SC2 checks it as an expression
-            ),
-            state,
-            sugarcubeState,
-        );
+        parseTwineScriptPassage(text, textIndex, state, sugarcubeState);
     } else {
         parsePassageReference(text, textIndex, state, sugarcubeState);
     }

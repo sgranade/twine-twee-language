@@ -182,8 +182,9 @@ describe("SugarCube Parser", () => {
             });
         }
 
-        // Each row is [header, passage text, references as `contents@offset`,
-        // SugarCube version (2.37.3 by default)]
+        // Each row is [header, passage text, references as `contents@offset`
+        // (then `=text` if the text they cover differs), SugarCube version
+        // (2.37.3 by default)]
         for (const [header, passage, references, version] of [
             ["StoryInterface", '<div data-passage="Menu"></div>', ["Menu@19"]],
             ["StoryInterface", "<p DATA-PASSAGE = 'A b'></p>", ["A b@19"]],
@@ -234,6 +235,53 @@ describe("SugarCube Parser", () => {
             ["StoryInterface [annotation]", '<p data-passage="A"></p>', []],
             // An ordinary attribute in other passages
             ["Other", '<p data-init-passage="A"></p>', []],
+            // The browser decodes HTML entities
+            [
+                "StoryInterface",
+                '<p data-passage="R&amp;D"></p><p data-init-passage="R&amp;D"></p>',
+                ["R&D@17=R&amp;D", "R&D@52=R&amp;D"],
+            ],
+            ["Other", '<a data-passage="R&amp;D">', ["R&D@17=R&amp;D"]],
+            ["Other", "<a data-passage=R&amp;D>", ["R&D@16=R&amp;D"]],
+            [
+                "Other",
+                '<a data-passage="a&#39;&#x27;&#X27;&amp;&lt;&gt;&quot;&apos;&nbsp;b">',
+                [
+                    "a'''&<>\"'\u00a0b@17=a&#39;&#x27;&#X27;&amp;&lt;&gt;&quot;&apos;&nbsp;b",
+                ],
+            ],
+            // Decoded once, and numbers as the browser does
+            [
+                "Other",
+                '<a data-passage="A&amp;amp;B">',
+                ["A&amp;B@17=A&amp;amp;B"],
+            ],
+            [
+                "Other",
+                '<a data-passage="a&#146;&#0;&#x110000;&#128512;b">',
+                [
+                    "a\u2019\ufffd\ufffd\u{1f600}b@17=a&#146;&#0;&#x110000;&#128512;b",
+                ],
+            ],
+            // Other entities, and ones with no `;`, are left as they are
+            [
+                "Other",
+                '<a data-passage="R&D &eacute; &AMP; &amp &#39 &#;">',
+                ["R&D &eacute; &AMP; &amp &#39 &#;@17"],
+            ],
+            // Trimmed after decoding
+            [
+                "StoryInterface",
+                '<p data-passage=" &nbsp;R&amp;D&#32; "></p><p data-passage="&nbsp;"></p>',
+                ["R&D@24=R&amp;D"],
+            ],
+            // Whether it's TwineScript depends on the decoded text
+            ["Other", '<a data-passage="&quot;Room &quot; + $n">', []],
+            [
+                "StoryInterface",
+                '<p data-passage="&quot;Room &quot; + $n"></p>',
+                ['"Room " + $n@17=&quot;Room &quot; + $n'],
+            ],
         ] as [string, string, string[], string?][]) {
             it(`should index ${references.join(", ") || "nothing"} in ":: ${header}" with the text ${JSON.stringify(passage)}`, () => {
                 const callbacks = new MockCallbacks();
@@ -257,16 +305,24 @@ describe("SugarCube Parser", () => {
                 );
 
                 expect(
-                    found.map(
-                        (r) =>
-                            `${r.contents}@${doc.offsetAt(r.location.range.start) - start}`,
-                    ),
+                    found.map((r) => {
+                        const { range } = r.location;
+                        const text = doc.getText(range);
+                        return (
+                            `${r.contents}@${doc.offsetAt(range.start) - start}` +
+                            (text === r.contents ? "" : `=${text}`)
+                        );
+                    }),
                 ).to.eql(references);
                 expect(
                     found.every((r) => r.kind === TwineSymbolKind.Passage),
                 ).to.equal(true);
                 expect(callbacks.errors).to.eql([]);
-                expect(callbacks.tokens.length).to.equal(references.length);
+                expect(
+                    callbacks.tokens.map(({ line, char, length }) =>
+                        Range.create(line, char, line, char + length),
+                    ),
+                ).to.eql(found.map((r) => r.location.range));
             });
         }
 
@@ -6025,6 +6081,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 39, 2, 51),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "double-quoted-attribute",
                 },
             ]);
         });
@@ -6086,6 +6143,9 @@ describe("SugarCube Parser", () => {
                             Range.create(1, at, 1, at + contents.length),
                         ),
                         kind: kind,
+                        ...(kind === TwineSymbolKind.Passage
+                            ? { writtenIn: "double-quoted-attribute" }
+                            : {}),
                     },
                 ]);
             });
@@ -6114,6 +6174,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 43, 2, 55),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "double-quoted-attribute",
                 },
             ]);
         });
@@ -6141,6 +6202,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 46, 2, 58),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "double-quoted-attribute",
                 },
             ]);
         });
@@ -6168,6 +6230,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 43, 2, 55),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "double-quoted-attribute",
                 },
             ]);
         });
@@ -6195,6 +6258,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 42, 2, 54),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "double-quoted-attribute",
                 },
             ]);
         });
@@ -6222,6 +6286,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 43, 2, 55),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "double-quoted-attribute",
                 },
             ]);
         });
@@ -6249,6 +6314,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 44, 2, 56),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "double-quoted-attribute",
                 },
             ]);
         });
@@ -6276,6 +6342,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 43, 2, 55),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "double-quoted-attribute",
                 },
             ]);
         });

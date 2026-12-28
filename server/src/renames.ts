@@ -25,14 +25,14 @@ import { positionInRange } from "./utilities";
  * @param position Cursor position.
  * @param index Project index.
  * @param getParser Function tog et a story-format-specific parser.
- * @returns Range of the symbol being renamed, or undefined if no rename is possible at the position.
+ * @returns Range of the symbol being renamed with its name if the text there may have HTML entities in it, or undefined if no rename is possible at the position.
  */
 export function prepareRename(
     uri: string,
     position: Position,
     index: ProjectIndex,
     getParser: typeof getStoryFormatParser = getStoryFormatParser,
-): Range | undefined {
+): Range | { range: Range; placeholder: string } | undefined {
     // Make sure the parser will let us rename the symbol (if any) at this location.
     const parser = getParser(index.getStoryData()?.storyFormat);
     if (parser?.isRenamableAt?.(uri, position, index) === false) {
@@ -51,7 +51,11 @@ export function prepareRename(
             positionInRange(position, loc.range),
         );
         if (match !== undefined) {
-            return match.range;
+            // Editors offer the text at the range as the name to edit, unless
+            // they're given another
+            return refs.writtenIn !== undefined
+                ? { range: match.range, placeholder: refs.contents }
+                : match.range;
         }
     }
 

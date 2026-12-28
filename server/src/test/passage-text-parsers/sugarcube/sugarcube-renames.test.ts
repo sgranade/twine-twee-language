@@ -1,10 +1,13 @@
 import { expect } from "chai";
 import "mocha";
 import { Location, Position, Range, TextEdit } from "vscode-languageserver";
+import { TextDocument } from "vscode-languageserver-textdocument";
 
+import { updateProjectIndex } from "../../../indexer";
+import { ParseLevel } from "../../../parser-types";
 import { Index, TwineSymbolKind } from "../../../project-index";
 import { OSugarCubeSymbolKind } from "../../../passage-text-parsers/sugarcube/types";
-import { buildPassage } from "../../builders";
+import { buildDocument } from "../../builders";
 
 import * as uut from "../../../passage-text-parsers/sugarcube/sugarcube-renames";
 
@@ -237,4 +240,114 @@ describe("SugarCube Renames", () => {
             ],
         });
     });
+
+    // Each row is [passage's name, its new name, text of the passages that
+    // refer to it, that text once it's renamed]
+    for (const [oldName, newName, text, renamed] of [
+        // Quotes that match the attribute's are encoded
+        [
+            "Menu",
+            'The "X"',
+            `<a data-passage="Menu"><a data-passage='Menu'>[[Menu]]`,
+            `<a data-passage="The &quot;X&quot;"><a data-passage='The "X"'>[[The "X"]]`,
+        ],
+        [
+            "Menu",
+            "It's",
+            `<a data-passage="Menu"><a data-passage='Menu'>[[Menu]]`,
+            `<a data-passage="It's"><a data-passage='It&#39;s'>[[It's]]`,
+        ],
+        [
+            "Menu",
+            'The "X"',
+            `\n:: StoryInterface\n<p data-passage="Menu"></p><p data-init-passage='Menu'></p>`,
+            `\n:: StoryInterface\n<p data-passage="The &quot;X&quot;"></p><p data-init-passage='The "X"'></p>`,
+        ],
+        // An `&` is encoded only if it'd be decoded
+        [
+            "Menu",
+            "R&D",
+            '<a data-passage="Menu"><a data-passage=Menu>[[Menu]]',
+            '<a data-passage="R&D"><a data-passage=R&D>[[R&D]]',
+        ],
+        [
+            "Menu",
+            "A&amp;B",
+            '<a data-passage="Menu"><a data-passage=Menu>[[Menu]]',
+            '<a data-passage="A&amp;amp;B"><a data-passage=A&amp;amp;B>[[A&amp;B]]',
+        ],
+        [
+            "Menu",
+            "&#39;&eacute;& &x",
+            '<a data-passage="Menu">',
+            '<a data-passage="&amp;#39;&amp;eacute;& &x">',
+        ],
+        // An unquoted value gets quotes only if it needs them
+        [
+            "Menu",
+            "Main menu",
+            "<a data-passage=Menu>",
+            '<a data-passage="Main menu">',
+        ],
+        [
+            "Menu",
+            'The "X"',
+            "<a data-passage=Menu>",
+            '<a data-passage="The &quot;X&quot;">',
+        ],
+        [
+            "Menu",
+            "Main menu",
+            "\n:: StoryInterface\n<p data-passage=&#32;Menu></p>",
+            '\n:: StoryInterface\n<p data-passage="Main menu"></p>',
+        ],
+        ["Menu", "Nav", "<a data-passage=Menu>", "<a data-passage=Nav>"],
+        // References with entities are renamed, too
+        [
+            "R&D",
+            "Labs",
+            '<a data-passage="R&amp;D"><a data-passage="R&D"><a data-passage=R&#38;D>[[R&D]]\n' +
+                '\n:: StoryInterface\n<p data-passage=" R&amp;D "></p>',
+            '<a data-passage="Labs"><a data-passage="Labs"><a data-passage=Labs>[[Labs]]\n' +
+                '\n:: StoryInterface\n<p data-passage=" Labs "></p>',
+        ],
+        // Links aren't decoded
+        [
+            "R&D",
+            "Labs",
+            '<a data-passage="R&amp;D">[[R&amp;D]]',
+            '<a data-passage="Labs">[[R&amp;D]]',
+        ],
+    ] as const) {
+        it(`should rename ${JSON.stringify(oldName)} to ${JSON.stringify(newName)} from its header and every reference in ${JSON.stringify(text)}`, () => {
+            const storyData =
+                ':: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "SugarCube", "format-version": "2.37.3"}\n\n';
+            const content = (name: string, text: string) =>
+                `${storyData}:: ${name}\nHi\n\n:: Other\n${text}\n`;
+            const doc = buildDocument({ content: content(oldName, text) });
+            const index = new Index();
+            updateProjectIndex(doc, ParseLevel.Full, index);
+            const positions = [
+                doc.positionAt(storyData.length + 4),
+                ...index
+                    .getReferences(doc.uri, TwineSymbolKind.Passage)!
+                    .filter((ref) => ref.contents === oldName)
+                    .flatMap((ref) => ref.locations.map((l) => l.range.start)),
+            ];
+            expect(positions).to.have.length.above(1);
+
+            for (const position of positions) {
+                const result = uut.generateRenames(
+                    doc.uri,
+                    position,
+                    newName,
+                    index,
+                ) as { [uri: string]: TextEdit[] };
+
+                expect(TextDocument.applyEdits(doc, result[doc.uri])).to.equal(
+                    content(newName, renamed),
+                );
+            }
+        });
+    }
 });

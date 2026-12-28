@@ -19,6 +19,7 @@ import {
     shapeFlags,
     shorthandFlag,
     sigilFlag,
+    writtenInFlag,
     Passage,
     ProjectIndex,
     ProjSymbol,
@@ -63,6 +64,7 @@ function collateReferences(symbols: ProjSymbol[]): References[] {
             ...calleeFlag(symbol),
             ...sigilFlag(symbol),
             ...shorthandFlag(symbol),
+            ...writtenInFlag(symbol),
             ...aliasTargetFlag(symbol),
             ...shapeFlags(symbol),
         };

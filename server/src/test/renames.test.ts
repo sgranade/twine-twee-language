@@ -64,6 +64,27 @@ describe("Renames", () => {
 
             expect(result).to.eql(Range.create(3, 4, 3, 7));
         });
+
+        it("should offer the decoded name of a reference in an HTML attribute", () => {
+            const index = new Index();
+            const range = Range.create(3, 4, 3, 11);
+            index.setReferences("source-uri", [
+                {
+                    contents: "R&D",
+                    kind: TwineSymbolKind.Passage,
+                    locations: [Location.create("source-uri", range)],
+                    writtenIn: "double-quoted-attribute",
+                },
+            ]);
+
+            const result = uut.prepareRename(
+                "source-uri",
+                Position.create(3, 5),
+                index,
+            );
+
+            expect(result).to.eql({ range, placeholder: "R&D" });
+        });
     });
 
     describe("Generate Renames", () => {

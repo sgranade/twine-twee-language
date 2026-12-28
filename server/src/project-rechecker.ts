@@ -57,6 +57,7 @@ const ownDetails: ReadonlySet<string> = new Set([
     "isCallee",
     "shorthand",
     "sigilOutsideRange",
+    "writtenIn",
     // What hovers and completions show
     "completions",
     "description",

@@ -1870,6 +1870,20 @@ describe("SugarCube Completions", () => {
                 "<a data-passage='It&#39;s",
                 undefined,
             ],
+            // It also escapes an `&` that would be decoded, and no others
+            [
+                '<a data-passage="A|',
+                "A&amp;B",
+                '<a data-passage="A&amp;amp;B',
+                undefined,
+            ],
+            ['<a data-passage="R|', "R&D", '<a data-passage="R&D', undefined],
+            [
+                ":: StoryInterface\n<p data-passage='A|'></p>",
+                "A&#39;'B",
+                ":: StoryInterface\n<p data-passage='A&amp;#39;&#39;B'></p>",
+                undefined,
+            ],
             // A `<` operator in an earlier value doesn't start a tag
             [
                 '<a title="1 < 2" data-passage="Sa|',

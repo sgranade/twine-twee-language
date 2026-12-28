@@ -49,6 +49,7 @@ import {
     Path,
     scriptFileSiteAt,
 } from "./sugarcube-completion-context";
+import { encodeForAttribute } from "./sugarcube-html-entities";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
 import {
     accessedObjectBefore,
@@ -994,13 +995,10 @@ function generatePassageArgumentCompletions(
     );
 }
 
-// HTML entity for each quote an attribute value can be in
-const quoteEntities = { '"': "&quot;", "'": "&#39;" } as const;
-
 /**
- * Generate passage name completions for a passage reference in markup. In
- * an attribute value, a name's quotes that match the value's are written as
- * HTML entities.
+ * Generate passage name completions for a passage reference in markup or
+ * `StoryInterface`. In an attribute value, a name's characters that the
+ * browser would misread are written as HTML entities.
  *
  * @param document Document in which to generate the completions.
  * @param site The position's passage-reference site.
@@ -1017,9 +1015,7 @@ function generatePassageReferenceCompletions(
         rangeOf(site.start, site.end, document),
         index,
         (name) =>
-            quote === undefined
-                ? name
-                : name.replaceAll(quote, quoteEntities[quote]),
+            quote === undefined ? name : encodeForAttribute(name, quote),
     );
 }
 

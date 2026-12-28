@@ -38,6 +38,8 @@ import {
     ProjSymbol,
     StoryData,
     TwineSymbolKind,
+    WrittenIn,
+    writtenInFlag,
 } from "./project-index";
 import { ETokenType, TokenModifier, TokenType } from "./semantic-tokens";
 import { DiagnosticFixes, Label, Token, TwineDiagnostic } from "./types";
@@ -189,15 +191,17 @@ export function logSemanticTokenFor(
  * @param at Index in the document where the passage reference occurs.
  * @param state Parsing state.
  * @param storyFormatParsingState Story-format-specific parsing state.
+ * @param source How the reference is written, if its document text can differ from the passage's name.
  */
 export function parsePassageReference(
     passage: string,
     at: number,
     state: ParsingState,
     storyFormatParsingState: StoryFormatParsingState,
+    source: { text: string } & WrittenIn = { text: passage },
 ): void {
     capturePreSemanticTokenFor(
-        passage,
+        source.text,
         at,
         ETokenType.class,
         [],
@@ -206,8 +210,9 @@ export function parsePassageReference(
 
     state.callbacks.onSymbolReference({
         contents: passage,
-        location: createLocationFor(passage, at, state.textDocument),
+        location: createLocationFor(source.text, at, state.textDocument),
         kind: TwineSymbolKind.Passage,
+        ...writtenInFlag(source),
     });
 }
 

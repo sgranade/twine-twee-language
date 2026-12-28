@@ -35,7 +35,7 @@ export function findReferenceAt(
 }
 
 /**
- * Rename every occurrence of a variable or property.
+ * Rename every occurrence of a symbol.
  *
  * @param contents Indexed name of the symbol being renamed.
  * @param locations Every location of the symbol.

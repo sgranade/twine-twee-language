@@ -17,7 +17,6 @@ import {
     InitializeResult,
     Location,
     ProposedFeatures,
-    Range,
     ReferenceParams,
     RenameParams,
     ResponseError,
@@ -505,7 +504,7 @@ connection.onPrepareRename(
     withFreshScripts(
         (
             params: PrepareRenameParams,
-        ): Range | ResponseError<void> | undefined => {
+        ): ReturnType<typeof prepareRename> | ResponseError<void> => {
             return (
                 firstIndexGate.getRenameRefusal() ??
                 prepareRename(
