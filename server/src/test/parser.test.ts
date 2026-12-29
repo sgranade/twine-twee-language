@@ -93,24 +93,48 @@ describe("Server Twine Parser", () => {
                 );
             });
 
-            it("should properly decode escaped characters", () => {
-                const callbacks = new MockCallbacks();
-                const doc = buildDocument({
-                    content: ":: \\[Passage\\] \\1 \nP1 contents",
-                });
-
-                uut.parse(
-                    doc,
-                    callbacks,
-                    ParseLevel.Full,
+            // Each row is [header, the passage's name, its tags, any problems]
+            for (const [header, name, tags, codes] of [
+                [String.raw`:: \[Passage\] \1 `, "[Passage] 1", undefined, []],
+                // A backslash that's escaped itself doesn't escape a bracket
+                [String.raw`::a\\[t]`, "a\\", ["t"], []],
+                [String.raw`::a\\\[t\]`, String.raw`a\[t]`, undefined, []],
+                [String.raw`::a\\{"size":"1,1"}`, "a\\", undefined, []],
+                [String.raw`:: P [z a\\]`, "P", ["z", "a\\"], []],
+                [String.raw`:: P [z a\\\]]`, "P", ["z", String.raw`a\]`], []],
+                [
+                    String.raw`:: a\\]`,
+                    String.raw`a\]`,
                     undefined,
-                    noStoryFormatParser,
-                );
+                    [DiagnosticCodes.PassageNameWithClosingCharacter],
+                ],
+                [
+                    String.raw`:: a {"size":"1,1"} \\[t\\]`,
+                    "a",
+                    undefined,
+                    [DiagnosticCodes.PassageTagsAfterMetadata],
+                ],
+            ] as const) {
+                it(`should properly decode escaped characters in ${header}`, () => {
+                    const callbacks = new MockCallbacks();
+                    const doc = buildDocument({
+                        content: `${header}\nP1 contents`,
+                    });
 
-                expect(callbacks.passages[0].name.contents).to.equal(
-                    "[Passage] 1",
-                );
-            });
+                    uut.parse(
+                        doc,
+                        callbacks,
+                        ParseLevel.Full,
+                        undefined,
+                        noStoryFormatParser,
+                    );
+                    const [passage] = callbacks.passages;
+
+                    expect(passage.name.contents).to.equal(name);
+                    expect(passage.tags?.map((t) => t.contents)).to.eql(tags);
+                    expect(callbacks.errors.map((e) => e.code)).to.eql(codes);
+                });
+            }
 
             it("should call back with the passage name's location", () => {
                 const callbacks = new MockCallbacks();

@@ -20,7 +20,13 @@ Changes to the extension.
 ### Fixed
 
 - Passages tagged `Twine.private` no longer have their text checked, indexed or completed in any story format, even if they're also tagged `script` or `stylesheet`, as they're left out of the built story. Renaming no longer changes their text.
-- A passage tagged both `script` and `stylesheet` is now checked as a script, which is how it's built.
+- A passage tagged both `script` and `stylesheet` is now checked as a script, since that's how it's built.
+- Several fixes to renaming passages and tags.
+    - Renaming them now escapes brackets, braces and backslashes where it's written in a passage header.
+    - It also drops spaces around the new name and refuses to rename a passage to a name that's empty or a tag to one with a space.
+    - Renaming one whose name is escaped in its header (like `:: A \[b\]`) now offers its real name to edit (like `A [b]`).
+- A bracket or brace after an escaped backslash in a passage header, like the last one in `:: P [z a\\]`, is no longer taken as escaped.
+- The same goes for headers when building a story, which gave the wrong passage name or a "Tags aren't formatted correctly" error.
 - Chapbook: Renaming a passage no longer breaks inserts like `{embed passage: 'Menu'}` if the new name has quotes or backslashes in it.
 - Chapbook: Escapes in inserts that name a passage are now decoded to match how Chapbook does it.
 - Chapbook: Renaming a passage no longer makes two edits to the same text in `{link to: "Menu"}`.

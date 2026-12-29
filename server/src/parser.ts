@@ -11,6 +11,7 @@ import {
     passageHeaderRegex,
     privatePassageTag,
     StoryFormat,
+    tagListRegex,
     unescapeHeaderText,
 } from "@tt3/shared";
 import {
@@ -627,7 +628,7 @@ function parsePassageHeader(
     // If there's any text remaining, it's after a tag or metadata section and isn't allowed
     if (unparsedHeader.trim().length > 0) {
         // Is there a tag section after the metadata?
-        const misplacedTagMatch = /(?<!\\)\[.*?(?<!\\)\]/.exec(unparsedHeader);
+        const misplacedTagMatch = tagListRegex.exec(unparsedHeader);
         if (misplacedTagMatch !== null) {
             logDiagnosticFor(
                 DiagnosticCodes.PassageTagsAfterMetadata,

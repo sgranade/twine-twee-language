@@ -386,10 +386,10 @@ describe("SugarCube Renames", () => {
             const storyData =
                 ':: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "SugarCube", "format-version": "2.37.3"}\n\n';
             const content = (name: string, text: string) =>
-                `${storyData}:: ${name}\nHi\n\n:: Other\n${text}\n`;
-            // A header escapes backslashes, too
+                // A header escapes backslashes, too
+                `${storyData}:: ${name.replaceAll("\\", "\\\\")}\nHi\n\n:: Other\n${text}\n`;
             const doc = buildDocument({
-                content: content(oldName.replaceAll("\\", "\\\\"), text),
+                content: content(oldName, text),
             });
             const index = new Index();
             updateProjectIndex(doc, ParseLevel.Full, index);

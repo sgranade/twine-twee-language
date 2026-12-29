@@ -1,6 +1,13 @@
 import { DocumentUri, Location, TextEdit } from "vscode-languageserver";
 
-import { ProjectIndex, References, Shorthand } from "../project-index";
+import { escapeHeaderName } from "@tt3/shared";
+import {
+    ProjectIndex,
+    References,
+    Shorthand,
+    TwineSymbolKind,
+    WrittenIn,
+} from "../project-index";
 
 /**
  * Find the reference to a symbol at one of its locations.
@@ -63,6 +70,39 @@ export function renameOccurrences(
         );
     }
     return changes;
+}
+
+/**
+ * Rename every occurrence of a passage, escaping its name in its header.
+ *
+ * @param contents Passage's indexed name.
+ * @param locations Every location of the passage, including its header.
+ * @param index Project index.
+ * @param newName New name for the passage.
+ * @param renamedReferenceText Gets a reference's new text, given how it's written (defaults to the new name as is).
+ * @returns Generated renames.
+ */
+export function renamePassage(
+    contents: string,
+    locations: readonly Location[],
+    index: ProjectIndex,
+    newName: string,
+    renamedReferenceText: (
+        name: string,
+        writtenIn: WrittenIn["writtenIn"],
+    ) => string = (name) => name,
+): { [uri: DocumentUri]: TextEdit[] } {
+    return renameOccurrences(
+        contents,
+        locations,
+        index,
+        [TwineSymbolKind.Passage],
+        // A passage's own header isn't a reference to it
+        (ref) =>
+            ref === undefined
+                ? escapeHeaderName(newName)
+                : renamedReferenceText(newName, ref.writtenIn),
+    );
 }
 
 /**

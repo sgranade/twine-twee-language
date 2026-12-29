@@ -22,7 +22,7 @@ import * as uut from "../renames";
 
 describe("Renames", () => {
     describe("Prepare Renames", () => {
-        it("should return the range of a definition at the location", () => {
+        it("should return the range and name of a passage at the location", () => {
             const index = new Index();
             index.setDefinitions("source-uri", [
                 {
@@ -41,7 +41,10 @@ describe("Renames", () => {
                 index,
             );
 
-            expect(result).to.eql(Range.create(3, 4, 3, 7));
+            expect(result).to.eql({
+                range: Range.create(3, 4, 3, 7),
+                placeholder: "defined",
+            });
         });
 
         it("should return the range of a reference at the location", () => {
@@ -65,8 +68,8 @@ describe("Renames", () => {
             expect(result).to.eql(Range.create(3, 4, 3, 7));
         });
 
-        // Each row is [story format, passage's name, text that refers to it,
-        // that reference's source text]
+        // Each row is [story format, name of a passage or tag, text with a
+        // reference to it or its header, the name's source text there]
         for (const [format, name, text, source] of [
             ["SugarCube", "R&D", '<a data-passage="R&amp;D">', "R&amp;D"],
             [
@@ -82,8 +85,13 @@ describe("Renames", () => {
                 String.raw`{embed passage: 'It\'s'}`,
                 String.raw`It\'s`,
             ],
+            // Names and tags in headers
+            ...["SugarCube", "Chapbook", "Unknown"].flatMap((format) => [
+                [format, "A [b]", String.raw`:: A \[b\]`, String.raw`A \[b\]`],
+                [format, "a[b", String.raw`:: P [a\[b]`, String.raw`a\[b`],
+            ]),
         ]) {
-            it(`should offer ${name} as the name to edit for the reference in ${text}`, () => {
+            it(`should offer ${name} as the name to edit for ${text} in ${format}`, () => {
                 const doc = TextDocument.create(
                     "file:///story.tw",
                     "twee3",
@@ -391,7 +399,7 @@ describe("Renames", () => {
                     const storyData =
                         ':: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "Chapbook", "format-version": "2.3.0"}\n\n';
                     const content = (name: string, text: string) =>
-                        `${storyData}:: ${name}\nHi\n\n:: Other\n${text}\n`;
+                        `${storyData}:: ${name.replaceAll("\\", "\\\\")}\nHi\n\n:: Other\n${text}\n`;
                     const doc = TextDocument.create(
                         "file:///story.tw",
                         "twee3",
@@ -427,6 +435,135 @@ describe("Renames", () => {
                         ).to.equal(content(newName, renamed));
                     }
                 });
+            }
+        });
+
+        describe("Headers", () => {
+            const storyData = (format: string) =>
+                `:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "${format}", "format-version": "2.3.0"}\n\n`;
+
+            /**
+             * Rename the symbol that starts at `|` in a story's text.
+             */
+            function rename(format: string, marked: string, newName: string) {
+                const at = storyData(format).length + marked.indexOf("|");
+                const doc = TextDocument.create(
+                    "file:///story.tw",
+                    "twee3",
+                    1,
+                    storyData(format) + marked.replace("|", ""),
+                );
+                const index = new Index();
+                updateProjectIndex(doc, ParseLevel.Full, index);
+                const result = uut.generateRenames(
+                    doc.uri,
+                    doc.positionAt(at),
+                    newName,
+                    index,
+                );
+                const renamed = () =>
+                    TextDocument.applyEdits(
+                        doc,
+                        (result as WorkspaceEdit).changes![doc.uri],
+                    ).slice(storyData(format).length);
+                return { result, renamed };
+            }
+
+            const formats = ["SugarCube", "Chapbook", "Unknown"];
+
+            // Each row is [formats, text with a `|` where the rename starts,
+            // the new name, the renamed text]
+            for (const [rowFormats, marked, newName, expected] of [
+                [formats, ":: |Menu\nHi", "Nav", ":: Nav\nHi"],
+                [
+                    formats,
+                    ":: |Menu [t]\nHi",
+                    "A [b]",
+                    String.raw`:: A \[b\] [t]` + "\nHi",
+                ],
+                [formats, "::|Menu\nHi", ":x", String.raw`::\:x` + "\nHi"],
+                [formats, "::|Menu\nHi", " a ", "::a\nHi"],
+                [
+                    formats,
+                    ":: P [|foo x]\nHi\n\n:: Q [foo]\n",
+                    "a]b",
+                    String.raw`:: P [a\]b x]` +
+                        "\nHi\n\n" +
+                        String.raw`:: Q [a\]b]` +
+                        "\n",
+                ],
+                [formats, ":: P [|foo x]\nHi", " y ", ":: P [y x]\nHi"],
+                // Other references aren't escaped like headers, but are trimmed
+                [
+                    ["SugarCube"],
+                    ':: |Menu\n[[Menu]] <<goto "Menu">>\n',
+                    " A [b] ",
+                    String.raw`:: A \[b\]` + '\n[[A [b]]] <<goto "A [b]">>\n',
+                ],
+                [
+                    ["Chapbook"],
+                    ":: Menu\n[[|Menu]] {embed passage: 'Menu'}\n",
+                    " a{b ",
+                    String.raw`:: a\{b` + "\n[[a{b]] {embed passage: 'a{b'}\n",
+                ],
+            ] as [string[], string, string, string][]) {
+                for (const format of rowFormats) {
+                    it(`should rename ${JSON.stringify(marked)} to ${JSON.stringify(newName)} in ${format}`, () => {
+                        const { renamed } = rename(format, marked, newName);
+
+                        expect(renamed()).to.equal(expected);
+                    });
+                }
+            }
+
+            for (const format of formats) {
+                for (const c of ["[", "]", "{", "}", "\\", ":"]) {
+                    const name = `${c}x${c}y${c}`;
+
+                    it(`should write a passage name and a tag of ${name} so they're read back in ${format}`, () => {
+                        for (const marked of ["::|a[b]\n", "::a[|b]\n"]) {
+                            const { renamed } = rename(format, marked, name);
+
+                            const index = new Index();
+                            updateProjectIndex(
+                                TextDocument.create(
+                                    "file:///renamed.tw",
+                                    "twee3",
+                                    1,
+                                    renamed(),
+                                ),
+                                ParseLevel.Full,
+                                index,
+                            );
+                            const [passage] =
+                                index.getPassages("file:///renamed.tw") ?? [];
+                            expect([
+                                passage.name.contents,
+                                passage.tags?.map((t) => t.contents),
+                            ]).to.eql(
+                                marked.startsWith("::|")
+                                    ? [name, ["b"]]
+                                    : ["a", [name]],
+                            );
+                        }
+                    });
+                }
+
+                for (const [marked, newName, reason] of [
+                    [":: |Menu\nHi", "", "a passage needs a name"],
+                    [":: |Menu\nHi", "  ", "a passage needs a name"],
+                    [":: P [|foo]\nHi", " ", "a tag can't be empty"],
+                    [":: P [|foo]\nHi", "x y", "a tag can't have spaces in it"],
+                ]) {
+                    it(`should refuse to rename ${JSON.stringify(marked)} to ${JSON.stringify(newName)} in ${format}`, () => {
+                        const { result } = rename(format, marked, newName);
+
+                        expect(result).to.be.instanceOf(ResponseError);
+                        expect((result as ResponseError).message).to.contain(
+                            reason,
+                        );
+                    });
+                }
             }
         });
     });

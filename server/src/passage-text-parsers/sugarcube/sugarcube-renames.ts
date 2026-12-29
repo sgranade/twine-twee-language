@@ -16,6 +16,7 @@ import {
 import {
     renamedText,
     renameOccurrences,
+    renamePassage,
     renameProperty,
 } from "../rename-edits";
 import {
@@ -302,12 +303,12 @@ export function generateRenames(
             true,
         );
         if (locations === undefined) return undefined;
-        return renameOccurrences(
+        return renamePassage(
             symbol.contents,
             locations,
             index,
-            [TwineSymbolKind.Passage],
-            (ref) => renamedReferenceText(newName, ref?.writtenIn),
+            newName,
+            renamedReferenceText,
         );
     }
     if (symbol.kind === OSugarCubeSymbolKind.Template) {

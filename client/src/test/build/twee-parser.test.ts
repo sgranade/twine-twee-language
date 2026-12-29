@@ -64,6 +64,22 @@ describe("Client Twine Parser", () => {
                 expect(result).to.eql(["tag-1", "[tag_2]"]);
             });
 
+            it("should not take a bracket after an escaped backslash as escaped", () => {
+                const story: Story = { passages: [] };
+
+                uut.parseTwee3(
+                    story,
+                    String.raw`:: P [z a\\]` + "\n" + String.raw`::a\\[t]`,
+                );
+
+                expect(
+                    story.passages.map(({ name, tags }) => [name, tags]),
+                ).to.eql([
+                    ["P", ["z", "a\\"]],
+                    ["a\\", ["t"]],
+                ]);
+            });
+
             for (const [text, tags] of [
                 // Whitespace at the list's ends makes no empty tag
                 [":: Passage 1 [ tag-1 ]\nP1 contents", ["tag-1"]],
