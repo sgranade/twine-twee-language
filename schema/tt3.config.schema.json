@@ -65,10 +65,6 @@
                         "pattern": "^(?!\\/)(?![A-Za-z]:[\\\\/])(?!https?:\\/\\/).+"
                     },
                     "markdownDescription": "Path to story formats. Story formats are contained in subdirectories whose name matches the pattern `<format>-<major>-<minor>-<patch>`. Path is relative to the project's root."
-                },
-                "startPassage": {
-                    "description": "Name of the starting passage. Will override the one set in the game's StoryData passage.",
-                    "type": "string"
                 }
             },
             "required": [

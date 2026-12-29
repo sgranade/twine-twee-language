@@ -66,12 +66,6 @@ export const Tt3ConfigSchema = z
                 ]).describe(
                     "Path to story formats directory. Story formats are contained in subdirectories whose name matches the pattern <format>-<major>-<minor>-<patch>. Path is relative to the project's root.",
                 ),
-                startPassage: z
-                    .string()
-                    .optional()
-                    .describe(
-                        "Name of the starting passage. Will override the one set in the game's StoryData passage.",
-                    ),
             })
             .prefault({}),
         tt3: z

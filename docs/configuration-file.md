@@ -43,8 +43,7 @@ You can configure the extension's behavior by adding a `tt3.config.json` file to
         "includeSourcePaths": ["include"],
         "ignores": ["src/**/skip.tw"],
         "outputPath": "build",
-        "outputFilename": "game.html",
-        "startPassage": "Start"
+        "outputFilename": "game.html"
     },
     "tt3": {
         "disabledDiagnostics": []
@@ -62,7 +61,6 @@ Settings for building the story.
 - `outputPath` (Optional): Path (relative to the project's root) to write the story file to. If omitted, defaults to `build`.
 - `outputFilename` (Optional): Name for the story file. If omitted, defaults to the game's filename from the StoryTitle passage, with spaces replaced by hyphens.
 - `storyFormatPaths`: Path to story formats. Story formats are contained in subdirectories whose name matches the pattern `<format>-<major>-<minor>-<patch>`. Path is relative to the project's root.
-- `startPassage` (Optional): Name of the starting passage. Will override the one set in the game's `StoryData` passage.
 
 ### `tt3` Section
 

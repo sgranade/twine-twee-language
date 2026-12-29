@@ -136,17 +136,18 @@ describe("TT3 Config From JSON", () => {
         expect(result.build.storyFormatPaths).to.eql(["meep"]);
     });
 
-    it("should update build.startPassage", () => {
+    it("should ignore the removed build.startPassage and keep the other settings", () => {
         // No arrange
 
         const ret = uut.updateConfigFromJson(
-            '{"build": {"startPassage": "meep"}}',
+            '{"build": {"startPassage": "meep", "outputFilename": "moop"}}',
         );
         const result = uut.currentConfig;
         uut.updateConfigFromJson("");
 
         expect(ret).to.be.undefined;
-        expect(result.build.startPassage).to.eql("meep");
+        expect(result.build).to.not.have.property("startPassage");
+        expect(result.build.outputFilename).to.eql("moop");
     });
 
     it("should update tt3.disabledDiagnostics", () => {

@@ -18,6 +18,10 @@ Changes to the extension.
 - SugarCube: Completions now add a closing tag like `<</if>>` only if the container macro doesn't already have one. If the closing tag's already there, completing a macro that can take arguments fills in only its name so typing `>>` after the arguments doesn't leave an extra `>` or `>>`. The closing tag is now also offered after container widgets and container macros that your scripts add.
 - SugarCube: Typing `<<` inside a container macro that has no closing tag now lists its closing tag (like `/if`) ahead of the other macros.
 
+### Removed
+
+- Got rid of the `build.startPassage` setting in `tt3.config.json`. To set the starting passage, use `start` in `StoryData`.
+
 ### Fixed
 
 - Passages tagged `Twine.private` no longer have their text checked, indexed or completed in any story format, even if they're also tagged `script` or `stylesheet`, as they're left out of the built story. Renaming no longer changes their text.
