@@ -1,6 +1,6 @@
 {
     "extension": ["ts"],
-    "require": "tsx",
+    "node-option": ["no-experimental-require-module", "import=tsx"],
     "reporter": "dot",
     "spec": ["client/src/test/**/*.test.ts", "server/src/test/**/*.test.ts"]
 }

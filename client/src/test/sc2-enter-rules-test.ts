@@ -18,7 +18,7 @@ const indentAction = {
 describe("SugarCube 2 Enter Rules", () => {
     it("should match the language configuration's when no macros are known", () => {
         const file = path.resolve(
-            __dirname,
+            import.meta.dirname,
             "../../../syntaxes/twee3.sugarcube-2.language-configuration.json",
         );
         // The file has comments and trailing commas, which this allows

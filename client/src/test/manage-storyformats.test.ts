@@ -1,7 +1,6 @@
 import "mocha";
 import { expect } from "chai";
 import * as sinon from "sinon";
-import { ImportMock } from "ts-mock-imports";
 import JSZip from "jszip";
 import { URI } from "vscode-uri";
 
@@ -497,10 +496,9 @@ describe("Manage Story Formats", () => {
         // See https://github.com/sinonjs/sinon/issues/2590
 
         it("should return an error for a non-Chapbook or SugarCube story format", async () => {
-            const mockFunction = ImportMock.mockFunction(
-                globalThis,
-                "fetch",
-            ).returns(Promise.resolve(new Response("okay!")));
+            const mockFunction = sinon
+                .stub(globalThis, "fetch")
+                .returns(Promise.resolve(new Response("okay!")));
 
             const result = await uut.downloadStoryFormat({
                 format: "nope!",
@@ -516,10 +514,9 @@ describe("Manage Story Formats", () => {
         });
 
         it("should return an error for a story format with no version", async () => {
-            const mockFunction = ImportMock.mockFunction(
-                globalThis,
-                "fetch",
-            ).returns(Promise.resolve(new Response("okay!")));
+            const mockFunction = sinon
+                .stub(globalThis, "fetch")
+                .returns(Promise.resolve(new Response("okay!")));
 
             const result = await uut.downloadStoryFormat({
                 format: "Chapbook",
@@ -534,7 +531,7 @@ describe("Manage Story Formats", () => {
         });
 
         it("should return the Chapbook story format for a version that's in the archive", async () => {
-            const mockFunction = ImportMock.mockFunction(globalThis, "fetch");
+            const mockFunction = sinon.stub(globalThis, "fetch");
             mockFunction
                 .withArgs(
                     sinon.match(new RegExp(uut.ChapbookArchiveUri.toString())),
@@ -556,7 +553,7 @@ describe("Manage Story Formats", () => {
         });
 
         it("should return the Chapbook story for a version that's the latest", async () => {
-            const mockFunction = ImportMock.mockFunction(globalThis, "fetch");
+            const mockFunction = sinon.stub(globalThis, "fetch");
             mockFunction
                 .withArgs(
                     sinon.match(new RegExp(uut.ChapbookArchiveUri.toString())),
@@ -589,7 +586,7 @@ describe("Manage Story Formats", () => {
         });
 
         it("should return an error if the Chapbook main page doesn't have the link to the latest format", async () => {
-            const mockFunction = ImportMock.mockFunction(globalThis, "fetch");
+            const mockFunction = sinon.stub(globalThis, "fetch");
             mockFunction
                 .withArgs(
                     sinon.match(new RegExp(uut.ChapbookArchiveUri.toString())),
@@ -621,7 +618,7 @@ describe("Manage Story Formats", () => {
         });
 
         it("should return an error for a Chapbook story format whose version isn't in the archive or is the latest version", async () => {
-            const mockFunction = ImportMock.mockFunction(globalThis, "fetch");
+            const mockFunction = sinon.stub(globalThis, "fetch");
             mockFunction
                 .withArgs(
                     sinon.match(new RegExp(uut.ChapbookArchiveUri.toString())),
@@ -653,7 +650,7 @@ describe("Manage Story Formats", () => {
         });
 
         it("should return an error for a SugarCube story format version whose URL isn't found", async () => {
-            const mockFunction = ImportMock.mockFunction(globalThis, "fetch");
+            const mockFunction = sinon.stub(globalThis, "fetch");
             mockFunction
                 .withArgs(sinon.match(/github.com\/tmedwards\/sugarcube-2/))
                 .returns(
@@ -679,7 +676,7 @@ describe("Manage Story Formats", () => {
             const zipBuffer = await zipFile.generateAsync({
                 type: "nodebuffer",
             });
-            const mockFunction = ImportMock.mockFunction(globalThis, "fetch");
+            const mockFunction = sinon.stub(globalThis, "fetch");
             mockFunction
                 .withArgs(sinon.match(/github.com\/tmedwards\/sugarcube-2/))
                 .returns(
@@ -701,7 +698,7 @@ describe("Manage Story Formats", () => {
             const zipBuffer = await zipFile.generateAsync({
                 type: "nodebuffer",
             });
-            const mockFunction = ImportMock.mockFunction(globalThis, "fetch");
+            const mockFunction = sinon.stub(globalThis, "fetch");
             mockFunction
                 .withArgs(sinon.match(/github.com\/tmedwards\/sugarcube-2/))
                 .returns(

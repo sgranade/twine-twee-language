@@ -1,0 +1,5 @@
+{
+    "include": ["client/src/**", "server/src/**", "shared/src/**"],
+    "exclude": ["**/src/test/**"],
+    "reporter": ["text"]
+}

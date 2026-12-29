@@ -14,5 +14,10 @@
     },
     "[jsonc]": {
         "editor.defaultFormatter": "esbenp.prettier-vscode"
-    }
+    },
+    // Mocha Test Explorer ignores `node-option` in .mocharc.json, so this repeats it
+    "mochaExplorer.nodeArgv": [
+        "--no-experimental-require-module",
+        "--import=tsx"
+    ]
 }
