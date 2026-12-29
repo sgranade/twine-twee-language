@@ -1,5 +1,6 @@
 {
     "extension": ["ts"],
     "require": "tsx",
+    "reporter": "dot",
     "spec": ["client/src/test/**/*.test.ts", "server/src/test/**/*.test.ts"]
 }
