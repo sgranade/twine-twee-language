@@ -18,15 +18,27 @@ import type { StoryFormatParser } from "../passage-text-parsers/types";
 import { OSugarCubeSymbolKind } from "../passage-text-parsers/sugarcube/types";
 import { Index, Passage } from "../project-index";
 import { buildDocument, buildPassage, buildTag } from "./builders";
-import type { CompletionsWorkerData } from "./completions-worker";
+import type { CompletionsRequest } from "./completions-worker";
 import * as embeddedLanguagesModule from "../embedded-languages";
 
 import * as uut from "../completions";
 
 const workerTimeoutMs = 10000;
 
+// Starting a worker is slow, so calls share one until it hangs or fails
+let completionsWorker: Worker | undefined;
+
+async function stopCompletionsWorker(): Promise<void> {
+    const worker = completionsWorker;
+    completionsWorker = undefined;
+    await worker?.terminate();
+}
+
 /**
  * Call generateCompletions in a worker thread and fail if it doesn't return.
+ *
+ * Wait for one call to finish before making another. Call
+ * `stopCompletionsWorker` after the last one.
  *
  * @param text Document text, at URI "fake-uri".
  * @param position Position to complete at.
@@ -38,35 +50,39 @@ function generateCompletionsInWorker(
     position: Position,
     passages: Passage[],
 ): Promise<CompletionList | null> {
-    const workerData: CompletionsWorkerData = {
+    const request: CompletionsRequest = {
         uri: "fake-uri",
         text,
         position,
         passages,
     };
-    const worker = new Worker(
+    const worker = (completionsWorker ??= new Worker(
         new URL("./completions-worker.ts", import.meta.url),
-        { workerData, execArgv: ["--require", "tsx"] },
-    );
+        { execArgv: ["--require", "tsx"] },
+    ));
     return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
+        const fail = (err: unknown) => {
+            clearTimeout(timer);
+            // Leave the listeners on so an error that arrives after a timeout
+            // isn't uncaught
+            if (completionsWorker === worker) completionsWorker = undefined;
             void worker.terminate();
-            reject(
+            reject(err);
+        };
+        const timer = setTimeout(() => {
+            fail(
                 new Error(
                     `generateCompletions didn't return within ${workerTimeoutMs} ms`,
                 ),
             );
         }, workerTimeoutMs);
+        worker.once("error", fail);
         worker.once("message", (result: CompletionList | null) => {
             clearTimeout(timer);
-            void worker.terminate();
+            worker.off("error", fail);
             resolve(result);
         });
-        worker.once("error", (err: any) => {
-            clearTimeout(timer);
-            void worker.terminate();
-            reject(err);
-        });
+        worker.postMessage(request);
     });
 }
 
@@ -915,8 +931,11 @@ describe("Completions", () => {
 
         describe("At the end of the document", function () {
             // A hang here blocks the event loop, so mocha's timeout can't
-            // fire. The calls run in a worker that the helper terminates.
+            // fire. The calls share a worker that the helper terminates if one
+            // hangs.
             this.timeout(workerTimeoutMs + 1000);
+
+            after(stopCompletionsWorker);
 
             /**
              * Complete in a one-line document holding passage P's header
