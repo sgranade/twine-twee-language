@@ -37,10 +37,13 @@ function generateCodeActions(
     const actions: CodeAction[] = [];
 
     // We generate diagnostic-disabling actions
-    let tagAction: "create" | "add-both" | "add-one" | "update";
+    let tagAction: "create" | "fill-empty" | "add-both" | "add-one" | "update";
     let insertPos: Position;
 
-    if (passage.tags === undefined) {
+    if (passage.emptyTagListPosition !== undefined) {
+        tagAction = "fill-empty";
+        insertPos = passage.emptyTagListPosition;
+    } else if (passage.tags === undefined) {
         tagAction = "create";
         insertPos = positionAfterLabel(passage.name);
     } else {
@@ -65,6 +68,8 @@ function generateCodeActions(
         let editText: string;
         if (tagAction === "create") {
             editText = ` [${DisableDiagnosticTag} ${d.code}]`;
+        } else if (tagAction === "fill-empty") {
+            editText = `${DisableDiagnosticTag} ${d.code}`;
         } else if (tagAction === "add-both") {
             editText = ` ${DisableDiagnosticTag} ${d.code}`;
         } else if (tagAction === "add-one") {

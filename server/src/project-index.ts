@@ -270,6 +270,8 @@ export interface Passage {
     isScript: boolean;
     isStylesheet: boolean;
     tags?: Label[];
+    // Where to add a tag if the header has a tag list with no tags, like `[]`
+    emptyTagListPosition?: Position;
     metadata?: PassageMetadata;
 }
 

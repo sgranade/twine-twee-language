@@ -91,6 +91,21 @@ describe("Code Actions", () => {
             ]);
         });
 
+        for (const tagList of ["[]", "[  ]"]) {
+            it(`should add passage tags inside an empty tag list ${tagList}`, () => {
+                const result = actionsInTwee(
+                    `:: passage ${tagList} {"position":"1,2"}\nSome text\n`,
+                );
+
+                expect(result[0]?.edit?.changes?.["file:///story.tw"]).to.eql([
+                    TextEdit.insert(
+                        Position.create(0, 12),
+                        "tt3-disable missing-passage",
+                    ),
+                ]);
+            });
+        }
+
         it("should add a diagnostic code tag if none exists", () => {
             const result = actionsInTwee(
                 ":: passage [tt3-disable]\nSome text\n",

@@ -1,4 +1,4 @@
-import { Location, Range } from "vscode-languageserver";
+import { Location, Position, Range } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import {
@@ -570,6 +570,7 @@ function parsePassageHeader(
     let unparsedHeader = header;
     let name: string;
     let tags: Label[] | undefined;
+    let emptyTagListPosition: Position | undefined;
     let metadata: PassageMetadata | undefined;
     const headerStartIndex = index + 2; // Index where the header string starts. The + 2 is for the leading "::"
     let parsingIndex = headerStartIndex; // Index where we're currently parsing.
@@ -622,6 +623,11 @@ function parsePassageHeader(
                     });
                 }
                 tags = [...tagsByContents.values()];
+                if (tags.length === 0) {
+                    emptyTagListPosition = state.textDocument.positionAt(
+                        parsingIndex + tagList.open + 1,
+                    );
+                }
                 // Skip the list and any whitespace after it
                 unparsedHeader = unparsedHeader.substring(tagList.end);
                 parsingIndex += tagList.end;
@@ -702,6 +708,7 @@ function parsePassageHeader(
         isScript: tagNames?.includes("script") ?? false,
         isStylesheet: tagNames?.includes("stylesheet") ?? false,
         tags: tags,
+        ...(emptyTagListPosition && { emptyTagListPosition }),
         metadata: metadata,
     };
 }
