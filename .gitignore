@@ -3,7 +3,7 @@ out
 dist
 node_modules
 client/server
-tsconfig.tsbuildinfo
+*.tsbuildinfo
 
 # Test, Profiling, Coverage
 .vscode-test

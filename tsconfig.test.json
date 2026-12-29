@@ -1,16 +1,15 @@
 {
     "extends": "./tsconfig.base.json",
     "compilerOptions": {
-        "lib": [
-            "es2024",
-            "DOM"
-        ], // DOM added to get `Performance` type for Sinon
+        "noEmit": true,
+        "lib": ["es2024", "DOM"], // DOM added to get `Performance` type for Sinon
         "strict": false,
         "noImplicitAny": false
     },
     "include": [
         "**/*.test.ts",
         "**/*.spec.ts",
-        "client/vscode-tests/**/*.ts"
+        "client/vscode-tests/**/*.ts",
+        "scripts/**/*.ts"
     ]
 }
