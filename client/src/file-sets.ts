@@ -1,6 +1,7 @@
 import { URI, Utils as UriUtils } from "vscode-uri";
 
 import { isScriptFile, isTweeFile, ProjectFiles } from "@tt3/shared";
+import { getDefaultConfig } from "./config";
 import { FileType, WorkspaceProvider } from "./workspace-provider";
 
 /**
@@ -332,6 +333,17 @@ export async function resolveFileSets(
     );
     const storyScriptKeys = new Set(storyScriptFiles.map((f) => f.toString()));
 
+    // If includeFiles matches the default and the directory is missing,
+    // we won't warn about it
+    const includeSourcePaths = (
+        config.build.includeSourcePaths ?? []
+    ).toSorted();
+    const defaultIncludeSourcePaths =
+        getDefaultConfig().build.includeSourcePaths.toSorted();
+    const includeSourcePathsMatchDefault = defaultIncludeSourcePaths.every(
+        (p, ndx) => p === includeSourcePaths[ndx],
+    );
+
     const includeEntries: (IncludeEntry | UnresolvedIncludeEntry)[] = [];
     const includedScripts = new Map<string, URI>();
     for (const entry of config.build.includeSourcePaths ?? []) {
@@ -349,11 +361,13 @@ export async function resolveFileSets(
                 }
             }
         } catch (error) {
-            includeEntries.push({
-                entry: removeEndingSlash(entry),
-                error,
-                missing: isFileNotFound(error),
-            });
+            if (!includeSourcePathsMatchDefault) {
+                includeEntries.push({
+                    entry: removeEndingSlash(entry),
+                    error,
+                    missing: isFileNotFound(error),
+                });
+            }
         }
     }
 

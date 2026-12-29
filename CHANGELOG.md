@@ -44,6 +44,7 @@ Changes to the extension.
 - An empty tag list in a passage header (`:: Menu []`) no longer causes a "Cannot read properties of undefined" error.
 - The build now fails if the starting passage can't be one (it's tagged `script`, `stylesheet` or `Twine.private`, or `StoryTitle` or `StoryData`).
 - Image, audio, video and `.vtt` files are now built as passages so SugarCube can find them with markup like `[img[pic]]`.
+- The build no longer warns if a project uses the default `includeSourcePaths` and that directory doesn't exist. (issue [#17](https://github.com/sgranade/twine-twee-language/issues/17))
 - Chapbook: Renaming a passage no longer breaks inserts like `{embed passage: 'Menu'}` if the new name has quotes or backslashes in it.
 - Chapbook: Escapes in inserts that name a passage are now decoded to match how Chapbook does it.
 - Chapbook: Renaming a passage no longer makes two edits to the same text in `{link to: "Menu"}`.

@@ -30,7 +30,7 @@ export const SupportedStoryFileTypes = [
 const RelativePath = z.string().regex(RelativePathRegex);
 const RelativePathArray = z.array(RelativePath);
 
-export const Tt3ConfigSchema = z
+const Tt3ConfigSchema = z
     .object({
         build: z
             .object({
@@ -79,15 +79,24 @@ export const Tt3ConfigSchema = z
 type Tt3Config = z.infer<typeof Tt3ConfigSchema>;
 
 /**
+ * Get default TT3 config.
+ *
+ * @returns Default config
+ */
+export function getDefaultConfig(): Tt3Config {
+    return Tt3ConfigSchema.parse({});
+}
+
+/**
  * Current TT3 project configuration.
  */
-export let currentConfig: Readonly<Tt3Config> = Tt3ConfigSchema.parse({});
+export let currentConfig: Readonly<Tt3Config> = getDefaultConfig();
 
 /**
  * Reset the project's config to the defaults.
  */
 export function resetConfig() {
-    currentConfig = Tt3ConfigSchema.parse({});
+    currentConfig = getDefaultConfig();
 }
 
 /**
