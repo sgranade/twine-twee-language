@@ -3,8 +3,8 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import {
     findHeaderTagList,
+    parseHeaderName,
     privatePassageTag,
-    openMetaCharRegex,
     sc2MacroBodyPieces,
     unescapeHeaderText,
 } from "@tt3/shared";
@@ -1261,10 +1261,9 @@ function markupTwineScriptSiteAt(
  * isn't closed.
  */
 function readPassageHeader(header: string): { name: string; tags: string[] } {
-    const nameEnd = openMetaCharRegex.exec(header)?.index;
     const tagList = findHeaderTagList(header);
     return {
-        name: unescapeHeaderText(header.slice(0, nameEnd).trim()).trim(),
+        name: parseHeaderName(header),
         tags:
             tagList?.close === undefined
                 ? []

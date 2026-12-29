@@ -8,6 +8,7 @@ import {
     findHeaderTagList,
     metadataRegex,
     openMetaCharRegex,
+    parseHeaderName,
     passageHeaderRegex,
     privatePassageTag,
     StoryFormat,
@@ -701,7 +702,7 @@ function parsePassageHeader(
     );
     return {
         name: {
-            contents: unescapeHeaderText(name).trim(),
+            contents: parseHeaderName(header),
             location: location,
         },
         scope: Range.create(location.range.start, location.range.end),
@@ -1080,33 +1081,26 @@ export function parse(
     // Before anything else, see if we've got a story data passage, as,
     // if that changes the story format, it changes how we parse passages
     const docText = textDocument.getText();
-    for (const storyDataMatch of docText.matchAll(
-        /^::\s*StoryData\b.*?\r?\n/gm,
-    )) {
-        if (storyDataMatch !== null) {
-            const contentStartIndex =
-                storyDataMatch.index + storyDataMatch[0].length;
+    const headerMatches = [...docText.matchAll(passageHeaderRegex)];
+    for (const [ndx, headerMatch] of headerMatches.entries()) {
+        // n.b. parseTwee3() parses the full header and reports its problems
+        if (parseHeaderName(headerMatch[1]) !== "StoryData") continue;
 
-            // Get the StoryData passage contents, which run to the next passage or at the end
-            const nextPassageRegex = /^::/gm;
-            nextPassageRegex.lastIndex = contentStartIndex;
-            const nextPassageMatch = nextPassageRegex.exec(docText);
-            let nextPassageIndex = nextPassageMatch?.index;
-            if (nextPassageIndex !== undefined) {
-                nextPassageIndex--;
-            }
-            const storyDataText = docText.slice(
+        // The contents run from the next line to the next passage or the end
+        const contentStartIndex = textDocument.offsetAt({
+            line: textDocument.positionAt(headerMatch.index).line + 1,
+            character: 0,
+        });
+        const nextPassageIndex = headerMatches[ndx + 1]?.index;
+        const storyData = parseStoryDataPassage(
+            docText.slice(
                 contentStartIndex,
-                nextPassageIndex,
-            );
-
-            const storyData = parseStoryDataPassage(
-                storyDataText,
-                contentStartIndex,
-                state,
-            );
-            storyFormat = storyData.storyFormat;
-        }
+                nextPassageIndex && nextPassageIndex - 1,
+            ),
+            contentStartIndex,
+            state,
+        );
+        storyFormat = storyData.storyFormat;
     }
     // In fact, if we're only to parse story data, we can return
     if (parseLevel === ParseLevel.StoryData) return;

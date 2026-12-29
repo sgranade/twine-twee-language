@@ -1250,6 +1250,102 @@ describe("Server Twine Parser", () => {
                     Position.create(3, 1),
                 );
             });
+
+            const storyDataJson = '{"ifid": "real", "format": "RealFormat"}';
+
+            // Each row is [header as written, whether it's StoryData's]
+            for (const [header, isStoryData] of [
+                [":: StoryData", true],
+                ["::StoryData", true],
+                [":: StoryData [tag]", true],
+                [':: StoryData {"position":"1,1"}', true],
+                [":: Story\\Data", true],
+                [":: StoryData old", false],
+                [":: StoryData-old", false],
+                [":: StoryData.old", false],
+                [":: StoryData \\[x\\]", false],
+                [":: StoryData]", false],
+                ["::\nStoryData", false],
+            ] as [string, boolean][]) {
+                it(`should ${isStoryData ? "" : "not "}read ${JSON.stringify(header)} as StoryData`, () => {
+                    for (const eol of ["\n", "\r\n"]) {
+                        for (const level of [
+                            ParseLevel.StoryData,
+                            ParseLevel.Full,
+                        ]) {
+                            const callbacks = new MockCallbacks();
+                            let format: string | undefined = "Initial";
+                            const content = `${header}\n${storyDataJson}\n\n:: Other\nText`;
+
+                            uut.parse(
+                                buildDocument({
+                                    content: content.replace(/\n/g, eol),
+                                }),
+                                callbacks,
+                                level,
+                                { format },
+                                (f) => {
+                                    format = f?.format;
+                                    return undefined;
+                                },
+                            );
+
+                            expect(callbacks.storyData?.ifid).to.equal(
+                                isStoryData ? "real" : undefined,
+                            );
+                            expect(callbacks.storyDataRange).to.eql(
+                                isStoryData
+                                    ? Range.create(1, 0, 1, 40)
+                                    : undefined,
+                            );
+                            expect(format).to.equal(
+                                isStoryData && level === ParseLevel.Full
+                                    ? "RealFormat"
+                                    : "Initial",
+                            );
+                        }
+                    }
+                });
+            }
+
+            it("should read StoryData with no contents at the end of the file", () => {
+                const callbacks = new MockCallbacks();
+
+                uut.parse(
+                    buildDocument({ content: ":: Other\n:: StoryData" }),
+                    callbacks,
+                    ParseLevel.StoryData,
+                    undefined,
+                    noStoryFormatParser,
+                );
+
+                expect(callbacks.storyData).to.eql({ ifid: "" });
+                expect(callbacks.storyDataRange).to.eql(
+                    Range.create(1, 12, 1, 12),
+                );
+            });
+
+            it("should report a StoryData header's tags and diagnostics once", () => {
+                const callbacks = new MockCallbacks();
+
+                uut.parse(
+                    buildDocument({
+                        content: `:: StoryData [tag] junk\n${storyDataJson}`,
+                    }),
+                    callbacks,
+                    ParseLevel.Full,
+                    undefined,
+                    noStoryFormatParser,
+                );
+
+                expect(callbacks.storyData?.ifid).to.equal("real");
+                expect(callbacks.references.map((r) => r.contents)).to.eql([
+                    "tag",
+                ]);
+                expect(callbacks.errors.map((e) => e.code)).to.eql([
+                    DiagnosticCodes.PassageHeaderTextAfterTags,
+                ]);
+            });
         });
 
         describe("Passage Text Parsing", () => {

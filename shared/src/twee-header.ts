@@ -10,7 +10,7 @@ export const privatePassageTag = "Twine.private";
  *
  * The regex is global and multi-line.
  */
-export const passageHeaderRegex = /^::([^:].*?|)$/gm;
+export const passageHeaderRegex = /^::(?!:)(.*)$/gm;
 
 // Matches where the next character isn't escaped: after an even number of
 // backslashes (or none), since each pair is an escaped backslash
@@ -90,6 +90,18 @@ export interface HeaderTagList {
  */
 export function unescapeHeaderText(text: string): string {
     return text.replace(/\\(.)/g, "$1");
+}
+
+/**
+ * Parse the passage name from a Twee 3 header.
+ *
+ * @param text Header text after the `::`.
+ * @returns The passage's name, without escapes.
+ */
+export function parseHeaderName(text: string): string {
+    // The name stops before an unescaped [ (for tags) or { (for metadata)
+    const end = openMetaCharRegex.exec(text)?.index;
+    return unescapeHeaderText(text.slice(0, end).trim()).trim();
 }
 
 /**

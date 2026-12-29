@@ -34,6 +34,9 @@ Changes to the extension.
 - An empty `start` in `StoryData` now starts the story at the `Start` passage.
 - Passage headers with an escaped backslash right before a bracket, like `:: P [script a\\]`, are now highlighted correctly.
 - Passages are now highlighted as scripts or stylesheets only if they're tagged exactly `script` or `stylesheet`.
+- A passage whose name only starts with `StoryData`, like `:: StoryData old`, is no longer read as the story's `StoryData`.
+- `StoryData` is now read even if its header has an escape in it, like `:: Story\Data`, or is the last line of the file.
+- A line with only `::` on it no longer takes the next line as its passage name. This applies to story builds, too.
 - An empty tag list in a passage header (`:: Menu []`) no longer causes a "Cannot read properties of undefined" error.
 - Chapbook: Renaming a passage no longer breaks inserts like `{embed passage: 'Menu'}` if the new name has quotes or backslashes in it.
 - Chapbook: Escapes in inserts that name a passage are now decoded to match how Chapbook does it.
