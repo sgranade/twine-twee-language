@@ -163,423 +163,59 @@ describe("Twee Story File Loader", () => {
             ]);
         });
 
-        it("should load a gif file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really an image");
-            const filename = "sample.gif";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:image/gif;base64,Tm90IHJlYWxseSBhbiBpbWFnZQ==",
-                    tags: ["Twine.image"],
-                },
-            ]);
-        });
-
-        it("should load a jpeg file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really an image");
-            const filename = "sample.jpeg";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:image/jpeg;base64,Tm90IHJlYWxseSBhbiBpbWFnZQ==",
-                    tags: ["Twine.image"],
-                },
-            ]);
-        });
-
-        it("should load a jpg file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really an image");
-            const filename = "sample.jpg";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:image/jpeg;base64,Tm90IHJlYWxseSBhbiBpbWFnZQ==",
-                    tags: ["Twine.image"],
-                },
-            ]);
-        });
-
-        it("should load a png file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really an image");
-            const filename = "sample.png";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:image/png;base64,Tm90IHJlYWxseSBhbiBpbWFnZQ==",
-                    tags: ["Twine.image"],
-                },
-            ]);
-        });
-
-        it("should load a svg file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really an image");
-            const filename = "sample.svg";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:image/svg+xml;base64,Tm90IHJlYWxseSBhbiBpbWFnZQ==",
-                    tags: ["Twine.image"],
-                },
-            ]);
-        });
-
-        it("should load a tif file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really an image");
-            const filename = "sample.tif";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:image/tiff;base64,Tm90IHJlYWxseSBhbiBpbWFnZQ==",
-                    tags: ["Twine.image"],
-                },
-            ]);
-        });
-
-        it("should load a tiff file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really an image");
-            const filename = "sample.tiff";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:image/tiff;base64,Tm90IHJlYWxseSBhbiBpbWFnZQ==",
-                    tags: ["Twine.image"],
-                },
-            ]);
-        });
-
-        it("should load a webp file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really an image");
-            const filename = "sample.webp";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:image/webp;base64,Tm90IHJlYWxseSBhbiBpbWFnZQ==",
-                    tags: ["Twine.image"],
-                },
-            ]);
-        });
-
-        it("should load an aac file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.aac";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/aac;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load a flac file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.flac";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/flac;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load an m4a file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.m4a";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/mp4;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load an mp3 file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.mp3";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/mpeg;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load an oga file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.oga";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/ogg;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load an ogg file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.ogg";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/ogg;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load an opus file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.opus";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/ogg;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load a wav file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.wav";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/wav;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load a wave file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.wave";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/wav;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load a weba file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really audio");
-            const filename = "sample.weba";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:audio/webm;base64,Tm90IHJlYWxseSBhdWRpbw==",
-                    tags: ["Twine.audio"],
-                },
-            ]);
-        });
-
-        it("should load an mp4 file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really video");
-            const filename = "sample.mp4";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:video/mp4;base64,Tm90IHJlYWxseSB2aWRlbw==",
-                    tags: ["Twine.video"],
-                },
-            ]);
-        });
-
-        it("should load an ogv file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really video");
-            const filename = "sample.ogv";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:video/ogg;base64,Tm90IHJlYWxseSB2aWRlbw==",
-                    tags: ["Twine.video"],
-                },
-            ]);
-        });
-
-        it("should load a webm file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really video");
-            const filename = "sample.webm";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:video/webm;base64,Tm90IHJlYWxseSB2aWRlbw==",
-                    tags: ["Twine.video"],
-                },
-            ]);
-        });
-
-        it("should load a vtt file", () => {
-            const story: Story = { passages: [] };
-            const contents = Buffer.from("Not really a video text track");
-            const filename = "sample.vtt";
-
-            uut.addFileToStory(story, filename, contents);
-            const result = story.passages;
-
-            expect(result).to.eql([
-                {
-                    name: "sample",
-                    isScript: false,
-                    isStylesheet: true,
-                    text: "data:text/vtt;base64,Tm90IHJlYWxseSBhIHZpZGVvIHRleHQgdHJhY2s=",
-                    tags: ["Twine.vtt"],
-                },
-            ]);
-        });
+        // Base64 for "Not really an image", "Not really audio" and so on
+        const image = "Tm90IHJlYWxseSBhbiBpbWFnZQ==";
+        const audio = "Tm90IHJlYWxseSBhdWRpbw==";
+        const video = "Tm90IHJlYWxseSB2aWRlbw==";
+        const track = "Tm90IHJlYWxseSBhIHZpZGVvIHRleHQgdHJhY2s=";
+        const mediaFiles: [
+            ext: string,
+            base64: string,
+            mediaType: string,
+            tag: string,
+        ][] = [
+            ["gif", image, "image/gif", "Twine.image"],
+            ["jpeg", image, "image/jpeg", "Twine.image"],
+            ["jpg", image, "image/jpeg", "Twine.image"],
+            ["png", image, "image/png", "Twine.image"],
+            ["svg", image, "image/svg+xml", "Twine.image"],
+            ["tif", image, "image/tiff", "Twine.image"],
+            ["tiff", image, "image/tiff", "Twine.image"],
+            ["webp", image, "image/webp", "Twine.image"],
+            ["aac", audio, "audio/aac", "Twine.audio"],
+            ["flac", audio, "audio/flac", "Twine.audio"],
+            ["m4a", audio, "audio/mp4", "Twine.audio"],
+            ["mp3", audio, "audio/mpeg", "Twine.audio"],
+            ["oga", audio, "audio/ogg", "Twine.audio"],
+            ["ogg", audio, "audio/ogg", "Twine.audio"],
+            ["opus", audio, "audio/ogg", "Twine.audio"],
+            ["wav", audio, "audio/wav", "Twine.audio"],
+            ["wave", audio, "audio/wav", "Twine.audio"],
+            ["weba", audio, "audio/webm", "Twine.audio"],
+            ["mp4", video, "video/mp4", "Twine.video"],
+            ["ogv", video, "video/ogg", "Twine.video"],
+            ["webm", video, "video/webm", "Twine.video"],
+            ["vtt", track, "text/vtt", "Twine.vtt"],
+        ];
+        for (const [ext, base64, mediaType, tag] of mediaFiles) {
+            it(`should load .${ext} files as ${tag} passages`, () => {
+                const story: Story = { passages: [] };
+                const contents = Buffer.from(base64, "base64");
+
+                uut.addFileToStory(story, `sample.${ext}`, contents);
+                const result = story.passages;
+
+                expect(result).to.eql([
+                    {
+                        name: "sample",
+                        isScript: false,
+                        isStylesheet: false,
+                        text: `data:${mediaType};base64,${base64}`,
+                        tags: [tag],
+                    },
+                ]);
+            });
+        }
     });
 
     describe("Post-load story validating", () => {

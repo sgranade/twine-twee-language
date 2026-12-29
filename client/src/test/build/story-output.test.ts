@@ -4,6 +4,7 @@ import { expect } from "chai";
 import { CLIENT_VERSION } from "../../version";
 import { Passage, Story, StoryData } from "../../build/types";
 
+import { addFileToStory } from "../../build/story-loader";
 import * as uut from "../../build/story-output";
 
 function buildPassage({
@@ -353,6 +354,27 @@ describe("Story Output", () => {
             'pid="1" name="Start" tags="" position="100,100" size="100,100"',
         );
         expect(result_p0[2]).to.equal("Gonna start here.");
+    });
+
+    it("should make tw-passagedata for media files, and put only CSS and font files in the stylesheet", () => {
+        const story = buildStory({ passages: [] });
+        for (const filename of ["pic.png", "font.woff", "style.css"]) {
+            addFileToStory(story, filename, Buffer.from("abc"));
+        }
+        const storyFormatData = '{"source": "{{STORY_DATA}}"}';
+
+        const html = uut.compileStory(story, storyFormatData, {});
+        const passages = html.match(/<tw-passagedata .*?<\/tw-passagedata>/g);
+        const stylesheet = /<style.*?>(.*?)<\/style>/s.exec(html)?.[1];
+
+        expect(passages).to.eql([
+            '<tw-passagedata pid="1" name="pic" tags="Twine.image" position="100,100" size="100,100">data:image/png;base64,YWJj</tw-passagedata>',
+        ]);
+        expect(stylesheet).to.equal(
+            '/* twine-user-stylesheet #1: "font.woff" */\n' +
+                '@font-face {\n\tfont-family: "font";\n\tsrc: url("data:font/woff;base64,YWJj") format("woff");\n}\n' +
+                '/* twine-user-stylesheet #2: "style.css" */\nabc',
+        );
     });
 
     it("should not make tw-passagedata for stylesheet passages", () => {

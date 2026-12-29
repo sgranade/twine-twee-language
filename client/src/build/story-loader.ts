@@ -110,7 +110,7 @@ function createSugarCube2MediaPassage(
     return {
         name: fileStem,
         isScript: false,
-        isStylesheet: true,
+        isStylesheet: false,
         text: dataString,
         tags: [passageTag],
     };
