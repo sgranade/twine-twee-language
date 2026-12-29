@@ -340,9 +340,11 @@ export async function resolveFileSets(
     ).toSorted();
     const defaultIncludeSourcePaths =
         getDefaultConfig().build.includeSourcePaths.toSorted();
-    const includeSourcePathsMatchDefault = defaultIncludeSourcePaths.every(
-        (p, ndx) => p === includeSourcePaths[ndx],
-    );
+    const includeSourcePathsMatchDefault =
+        defaultIncludeSourcePaths.length === includeSourcePaths.length &&
+        defaultIncludeSourcePaths.every(
+            (p, ndx) => p === includeSourcePaths[ndx],
+        );
 
     const includeEntries: (IncludeEntry | UnresolvedIncludeEntry)[] = [];
     const includedScripts = new Map<string, URI>();

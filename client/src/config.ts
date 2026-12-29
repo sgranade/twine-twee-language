@@ -30,7 +30,7 @@ export const SupportedStoryFileTypes = [
 const RelativePath = z.string().regex(RelativePathRegex);
 const RelativePathArray = z.array(RelativePath);
 
-const Tt3ConfigSchema = z
+export const Tt3ConfigSchema = z
     .object({
         build: z
             .object({
