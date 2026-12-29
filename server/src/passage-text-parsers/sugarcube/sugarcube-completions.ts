@@ -51,6 +51,7 @@ import {
 } from "./sugarcube-completion-context";
 import { encodeForAttribute } from "./sugarcube-html-entities";
 import { getSugarCubeDefinitions } from "./sugarcube-parser";
+import { passageNameArgument } from "./sugarcube-passage-names";
 import {
     accessedObjectBefore,
     isSigil,
@@ -887,30 +888,6 @@ function argumentParameterType(
         range: Range.create(position, position),
     });
     return parameters.validate(args).info.argFormatTypes[args.length - 1];
-}
-
-// Words SugarCube reads as something other than a passage name
-const nonPassageBarewords = new Set([
-    "null",
-    "undefined",
-    "true",
-    "false",
-    "NaN",
-    "Infinity",
-]);
-
-/**
- * Convert a passage name to a macro argument that SugarCube reads as that
- * name.
- *
- * @param name Passage name.
- * @returns The argument text.
- */
-function passageNameArgument(name: string): string {
-    // Return the name as a bareword if it's a plain word, or else a string.
-    return /^[A-Za-z][\w-]*$/.test(name) && !nonPassageBarewords.has(name)
-        ? name
-        : `"${escapeStringText(name, '"')}"`;
 }
 
 /**

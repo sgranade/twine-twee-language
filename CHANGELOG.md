@@ -26,6 +26,8 @@ Changes to the extension.
 - SugarCube: Passages tagged `annotation` or `Twine.private` no longer have their text checked or indexed because SugarCube doesn't read it as markup.
 - SugarCube: HTML entities in a `data-passage` attribute, in `data-init-passage` in `StoryInterface`, and in TwineScript `data-setter`, `data-passage`, and attribute directives like `@title` are now decoded. This covers numeric entities like `&#39;`, plus `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and `&nbsp;`.
 - SugarCube: Renaming a passage no longer breaks these attributes if the new name has quotes, spaces or an entity in it.
+- SugarCube: While we're at it, renaming a passage no longer breaks macro arguments like `<<goto "Menu">>` if the new name has quotes, backslashes or spaces in it.
+- SugarCube: Escapes in macro arguments that name a passage are now decoded to match how SugarCube does.
 
 ## [2.0.0] - 2026 12 26
 

@@ -177,8 +177,6 @@ export function splitAttributeValue(value: string): {
 const quoteEntities = { '"': "&quot;", "'": "&#39;" } as const;
 // An `&` that starts an entity, whether or not it's one we decode
 const entityStartRegex = /&(?=#|[A-Za-z][A-Za-z\d]*;)/g;
-// A value that needs no quotes
-const unquotedValueRegex = /^[^\s"'=<>`]+$/;
 
 /**
  * Encode a name to go in a quoted attribute value.
@@ -194,29 +192,4 @@ export function encodeForAttribute(name: string, quote: '"' | "'"): string {
     return name
         .replace(entityStartRegex, "&amp;")
         .replaceAll(quote, quoteEntities[quote]);
-}
-
-/**
- * Get the text that replaces a reference to give it a new name.
- *
- * @param name The new name.
- * @param writtenIn The kind of attribute value the reference is in, if any.
- * @returns The text, which adds quotes to an unquoted value if the name needs them.
- */
-export function renamedReferenceText(
-    name: string,
-    writtenIn: WrittenIn["writtenIn"],
-): string {
-    switch (writtenIn) {
-        case "double-quoted-attribute":
-            return encodeForAttribute(name, '"');
-        case "single-quoted-attribute":
-            return encodeForAttribute(name, "'");
-        case "unquoted-attribute": {
-            const encoded = encodeForAttribute(name, '"');
-            return unquotedValueRegex.test(name) ? encoded : `"${encoded}"`;
-        }
-        case undefined:
-            return name;
-    }
 }

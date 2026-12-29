@@ -65,26 +65,41 @@ describe("Renames", () => {
             expect(result).to.eql(Range.create(3, 4, 3, 7));
         });
 
-        it("should offer the decoded name of a reference in an HTML attribute", () => {
-            const index = new Index();
-            const range = Range.create(3, 4, 3, 11);
-            index.setReferences("source-uri", [
-                {
-                    contents: "R&D",
-                    kind: TwineSymbolKind.Passage,
-                    locations: [Location.create("source-uri", range)],
-                    writtenIn: "double-quoted-attribute",
-                },
-            ]);
+        // Each row is [passage's name, text that refers to it, that
+        // reference's source text]
+        for (const [name, text, source] of [
+            ["R&D", '<a data-passage="R&amp;D">', "R&amp;D"],
+            [
+                'Say "hi"',
+                String.raw`<<goto "Say \"hi\"">>`,
+                String.raw`Say \"hi\"`,
+            ],
+            ["7", "<<goto 007>>", "007"],
+        ]) {
+            it(`should offer ${name} as the name to edit for the reference in ${text}`, () => {
+                const doc = TextDocument.create(
+                    "file:///story.tw",
+                    "twee3",
+                    1,
+                    `:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "SugarCube", "format-version": "2.37.3"}\n\n:: Start\n${text}\n`,
+                );
+                const index = new Index();
+                updateProjectIndex(doc, ParseLevel.Full, index);
+                const start = doc.getText().indexOf(source);
+                const range = Range.create(
+                    doc.positionAt(start),
+                    doc.positionAt(start + source.length),
+                );
 
-            const result = uut.prepareRename(
-                "source-uri",
-                Position.create(3, 5),
-                index,
-            );
+                const result = uut.prepareRename(
+                    doc.uri,
+                    doc.positionAt(start + 1),
+                    index,
+                );
 
-            expect(result).to.eql({ range, placeholder: "R&D" });
-        });
+                expect(result).to.eql({ range, placeholder: name });
+            });
+        }
     });
 
     describe("Generate Renames", () => {

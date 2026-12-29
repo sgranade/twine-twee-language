@@ -100,14 +100,20 @@ export function shorthandValueFlag(isValue: boolean): Shorthand {
  */
 export interface WrittenIn {
     /**
-     * The kind of HTML attribute value the reference is in, if it's in one.
-     * HTML entities in the value are decoded in the reference's contents, but
-     * its location covers them as they're written, without the quotes.
+     * The kind of HTML attribute value, JavaScript string, or SugarCube
+     * bareword argument the reference is in, if it's in one. The reference's
+     * contents are the name that the source text stands for, with any HTML
+     * entities or JavaScript escapes decoded. Its location covers the text as
+     * it's written, without the quotes. Numbers count as barewords, so `007`
+     * is a bareword whose contents are `7`.
      */
     writtenIn?:
         | "double-quoted-attribute"
         | "single-quoted-attribute"
-        | "unquoted-attribute";
+        | "unquoted-attribute"
+        | "double-quoted-string"
+        | "single-quoted-string"
+        | "sugarcube-bareword";
 }
 
 /**

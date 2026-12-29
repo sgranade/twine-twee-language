@@ -4170,6 +4170,7 @@ describe("SugarCube Parser", () => {
                             Range.create(1, 20, 1, 32),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "single-quoted-string",
                     },
                 ]);
             });
@@ -4206,6 +4207,7 @@ describe("SugarCube Parser", () => {
                             Range.create(1, 19, 1, 26),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "sugarcube-bareword",
                     },
                 ]);
             });
@@ -4615,35 +4617,90 @@ describe("SugarCube Parser", () => {
                 expect(errors[0].range).to.eql(Range.create(1, 16, 1, 24));
             });
 
-            it("should capture a passage reference for a string passage name", () => {
-                const references = referencesFor('<<goto "Next">>');
+            // Each row is [argument, the passage's name, the source text its
+            // range covers, how it's written], or only the argument if it
+            // isn't a reference
+            for (const [arg, contents, source, writtenIn] of [
+                ['"Next"', "Next", "Next", "double-quoted-string"],
+                ["'Next'", "Next", "Next", "single-quoted-string"],
+                ["Next", "Next", "Next", "sugarcube-bareword"],
+                // Strings are decoded as JavaScript
+                [
+                    String.raw`"Say \"hi\""`,
+                    'Say "hi"',
+                    String.raw`Say \"hi\"`,
+                    "double-quoted-string",
+                ],
+                [
+                    String.raw`'It\'s'`,
+                    "It's",
+                    String.raw`It\'s`,
+                    "single-quoted-string",
+                ],
+                [
+                    String.raw`"a\\b"`,
+                    String.raw`a\b`,
+                    String.raw`a\\b`,
+                    "double-quoted-string",
+                ],
+                [
+                    String.raw`"caf\u00e9 \x41\u{42}\q"`,
+                    "café ABq",
+                    String.raw`caf\u00e9 \x41\u{42}\q`,
+                    "double-quoted-string",
+                ],
+                // ...unless they aren't valid in strict mode, which SugarCube uses
+                [String.raw`"a\u12"`],
+                [String.raw`"a\07"`],
+                // Barewords are literal, but SugarCube converts numbers
+                [
+                    String.raw`a\b`,
+                    String.raw`a\b`,
+                    String.raw`a\b`,
+                    "sugarcube-bareword",
+                ],
+                ["007", "7", "007", "sugarcube-bareword"],
+                ["NaN", "NaN", "NaN", "sugarcube-bareword"],
+            ] as [string, string?, string?, string?][]) {
+                it(`should capture ${contents === undefined ? "no passage reference" : `a passage reference to ${contents}`} for the argument ${arg}`, () => {
+                    const header = ":: Passage\n";
+                    const passage = `<<goto ${arg}>>`;
+                    const callbacks = new MockCallbacks();
+                    const doc = buildDocument({ content: header + passage });
 
-                expect(references).to.eql([
-                    {
-                        contents: "Next",
-                        location: Location.create(
-                            "fake-uri",
-                            Range.create(1, 8, 1, 12),
+                    parse(
+                        doc,
+                        callbacks,
+                        ParseLevel.Full,
+                        { format: "SugarCube", formatVersion: "2.37.3" },
+                        (format) =>
+                            uut.getSugarCubeParser(format?.formatVersion),
+                    );
+
+                    const references = callbacks.references.filter(
+                        (r) => r.kind === TwineSymbolKind.Passage,
+                    );
+                    if (contents === undefined || source === undefined) {
+                        expect(references).to.eql([]);
+                        return;
+                    }
+                    const at = passage.indexOf(source);
+                    const range = Range.create(1, at, 1, at + source.length);
+                    expect(references).to.eql([
+                        {
+                            contents,
+                            location: Location.create(doc.uri, range),
+                            kind: TwineSymbolKind.Passage,
+                            writtenIn,
+                        },
+                    ]);
+                    expect(
+                        callbacks.tokens.map(({ line, char, length }) =>
+                            Range.create(line, char, line, char + length),
                         ),
-                        kind: TwineSymbolKind.Passage,
-                    },
-                ]);
-            });
-
-            it("should capture a passage reference for a bareword passage name", () => {
-                const references = referencesFor("<<goto Next>>");
-
-                expect(references).to.eql([
-                    {
-                        contents: "Next",
-                        location: Location.create(
-                            "fake-uri",
-                            Range.create(1, 7, 1, 11),
-                        ),
-                        kind: TwineSymbolKind.Passage,
-                    },
-                ]);
-            });
+                    ).to.deep.include(range);
+                });
+            }
 
             it("should capture a variable reference for every variable argument to <<actions>>", () => {
                 const references = referencesFor("<<actions $q $r>>");
@@ -4668,7 +4725,10 @@ describe("SugarCube Parser", () => {
                 ]);
             });
 
-            for (const passage of ['<<actions "a" "b">>', "<<actions a b>>"]) {
+            for (const [passage, writtenIn] of [
+                ['<<actions "a" "b">>', "double-quoted-string"],
+                ["<<actions a b>>", "sugarcube-bareword"],
+            ]) {
                 it(`should capture a passage reference for every passage argument in ${passage}`, () => {
                     const aStart = passage.lastIndexOf("a");
                     const bStart = passage.lastIndexOf("b");
@@ -4683,6 +4743,7 @@ describe("SugarCube Parser", () => {
                                 Range.create(1, aStart, 1, aStart + 1),
                             ),
                             kind: TwineSymbolKind.Passage,
+                            writtenIn,
                         },
                         {
                             contents: "b",
@@ -4691,6 +4752,7 @@ describe("SugarCube Parser", () => {
                                 Range.create(1, bStart, 1, bStart + 1),
                             ),
                             kind: TwineSymbolKind.Passage,
+                            writtenIn,
                         },
                     ]);
                 });
@@ -4726,6 +4788,7 @@ describe("SugarCube Parser", () => {
                                 Range.create(1, 10, 1, 14),
                             ),
                             kind: TwineSymbolKind.Passage,
+                            writtenIn: "double-quoted-string",
                         },
                     ]);
                 });

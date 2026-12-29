@@ -6,6 +6,7 @@ import {
     TokenizedJS,
     tokenizeJavaScript,
 } from "../../js-parser";
+import { parseStringLiteral } from "../../js-strings";
 import { tokenize } from "../../js-tokenize";
 import {
     createSymbolFor,
@@ -780,17 +781,27 @@ function parseMacroArgs(
             ) {
                 // A bareword, string (the passage name is in the string), NaN, or number (sure),
                 // or a variable, setup property or setting that names the passage at runtime
-                let passageName: string | undefined;
-                let passageAt = sc2Token.at;
+                // Name of the passage if the argument is a bareword
+                let barewordName: string | undefined;
                 if (t3ltArg.type === T3LTArgType.Bareword) {
-                    passageName = t3ltArg.value;
+                    barewordName = t3ltArg.value;
                 } else if (t3ltArg.type === T3LTArgType.String) {
-                    passageName = t3ltArg.text;
-                    passageAt++; // To skip the leading quote
+                    // SugarCube can't read an invalid string, so it isn't a
+                    // passage reference
+                    const literal = parseStringLiteral(sc2Token.text);
+                    if (literal !== undefined) {
+                        parsePassageReference(
+                            literal.contents,
+                            sc2Token.at + 1, // To skip the leading quote
+                            state,
+                            sugarcubeState,
+                            literal,
+                        );
+                    }
                 } else if (t3ltArg.type === T3LTArgType.NaN) {
-                    passageName = String(NaN);
+                    barewordName = String(NaN);
                 } else if (t3ltArg.type === T3LTArgType.Number) {
-                    passageName = String(t3ltArg.value);
+                    barewordName = String(t3ltArg.value);
                 } else if (
                     t3ltArg.type === T3LTArgType.Variable ||
                     t3ltArg.type === T3LTArgType.SettingsSetupAccess
@@ -808,13 +819,16 @@ function parseMacroArgs(
                         sugarcubeState,
                     );
                 }
-                if (passageName !== undefined) {
-                    passageName = passageName.replace(/\\/g, "");
+                if (barewordName !== undefined) {
                     parsePassageReference(
-                        passageName,
-                        passageAt,
+                        barewordName,
+                        sc2Token.at,
                         state,
                         sugarcubeState,
+                        {
+                            text: sc2Token.text,
+                            writtenIn: "sugarcube-bareword",
+                        },
                     );
                 }
             } else if (t3ltArg.type === T3LTArgType.Expression) {

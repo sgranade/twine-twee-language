@@ -325,13 +325,72 @@ describe("SugarCube Renames", () => {
             '<a data-passage="R&amp;D">[[R&amp;D]]',
             '<a data-passage="Labs">[[R&amp;D]]',
         ],
+        // Backslashes and a string's own quotes are escaped in macro
+        // arguments, and a bareword becomes a string if it needs to
+        [
+            "Menu",
+            'The "X"',
+            `<<goto "Menu">><<goto 'Menu'>><<goto Menu>>`,
+            String.raw`<<goto "The \"X\"">><<goto 'The "X"'>><<goto "The \"X\"">>`,
+        ],
+        [
+            "Menu",
+            "It's",
+            `<<goto "Menu">><<goto 'Menu'>><<goto Menu>>`,
+            String.raw`<<goto "It's">><<goto 'It\'s'>><<goto "It's">>`,
+        ],
+        [
+            "Menu",
+            String.raw`a\b`,
+            `<<goto "Menu">><<goto 'Menu'>><<goto Menu>>`,
+            String.raw`<<goto "a\\b">><<goto 'a\\b'>><<goto "a\\b">>`,
+        ],
+        [
+            "Menu",
+            "Nav",
+            `<<goto "Menu">><<actions Menu 'Menu'>>`,
+            `<<goto "Nav">><<actions Nav 'Nav'>>`,
+        ],
+        // SugarCube would read these barewords as something else
+        ["Menu", "true", "<<goto Menu>>", '<<goto "true">>'],
+        ["Menu", "$x", "<<goto Menu>>", '<<goto "$x">>'],
+        ["Menu", "12", "<<goto Menu>>", '<<goto "12">>'],
+        ["Menu", "Main menu", "<<goto Menu>>", '<<goto "Main menu">>'],
+        // References whose text differs from the name are renamed, too
+        [
+            'Say "hi"',
+            "Menu",
+            String.raw`<<goto "Say \"hi\"">><<goto 'Say "hi"'>>`,
+            `<<goto "Menu">><<goto 'Menu'>>`,
+        ],
+        [
+            String.raw`a\b`,
+            "Menu",
+            String.raw`<<goto "a\\b">><<goto a\b>>`,
+            '<<goto "Menu">><<goto Menu>>',
+        ],
+        [
+            "café",
+            "Menu",
+            String.raw`<<goto "caf\u00e9">><<goto café>>[[café]]`,
+            '<<goto "Menu">><<goto Menu>>[[Menu]]',
+        ],
+        [
+            "7",
+            "Menu",
+            '<<goto 007>><<goto "7">>',
+            '<<goto Menu>><<goto "Menu">>',
+        ],
     ] as const) {
         it(`should rename ${JSON.stringify(oldName)} to ${JSON.stringify(newName)} from its header and every reference in ${JSON.stringify(text)}`, () => {
             const storyData =
                 ':: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "SugarCube", "format-version": "2.37.3"}\n\n';
             const content = (name: string, text: string) =>
                 `${storyData}:: ${name}\nHi\n\n:: Other\n${text}\n`;
-            const doc = buildDocument({ content: content(oldName, text) });
+            // A header escapes backslashes, too
+            const doc = buildDocument({
+                content: content(oldName.replaceAll("\\", "\\\\"), text),
+            });
             const index = new Index();
             updateProjectIndex(doc, ParseLevel.Full, index);
             const positions = [

@@ -29,7 +29,7 @@ import {
     MacroConfigRename,
     renameInMacroConfig,
 } from "./macros";
-import { renamedReferenceText } from "./sugarcube-html-entities";
+import { renamedReferenceText } from "./sugarcube-passage-names";
 import { getReferencesToSymbolAt } from "./sugarcube-references";
 import { isTemplateName } from "./sugarcube-templates";
 import { isStoryMacroEndTag } from "./sugarcube-macro-containment";
