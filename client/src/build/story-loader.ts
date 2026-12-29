@@ -1,3 +1,6 @@
+import { privatePassageTag } from "@tt3/shared";
+
+import { PassageKind, passageKind } from "./passage-kind";
 import { Passage, Story } from "./types";
 import { parseTwee3 } from "./twee-parser";
 
@@ -274,6 +277,16 @@ export function addFileToStory(
 }
 
 /**
+ * Why each kind of passage that isn't content can't be the starting passage.
+ */
+const unusableStartReasons: Record<Exclude<PassageKind, "content">, string> = {
+    private: `it's tagged ${privatePassageTag}`,
+    script: "it's a script",
+    stylesheet: "it's a stylesheet",
+    special: "it's a special passage",
+};
+
+/**
  * Validate a story has everything it needs after loading and clean it up.
  *
  * Returns a validation warning message (if any); throws on validation error.
@@ -344,11 +357,17 @@ export function validateAndCleanStory(story: Story): string | undefined {
         }
     }
 
-    // Final check: see if the start passage exists
-    for (const p of story.passages) {
-        if (p.name === story.storyData.start) {
-            return warning;
-        }
+    // Final check: see if the start passage exists and is in the built story
+    const start = story.storyData.start;
+    const startPassage = story.passages.find((p) => p.name === start);
+    if (startPassage === undefined) {
+        throw new Error(`Starting passage ${start} not found`);
     }
-    throw new Error(`Starting passage ${story.storyData.start} not found`);
+    const kind = passageKind(startPassage);
+    if (kind !== "content") {
+        throw new Error(
+            `Starting passage ${start} can't be used because ${unusableStartReasons[kind]}`,
+        );
+    }
+    return warning;
 }

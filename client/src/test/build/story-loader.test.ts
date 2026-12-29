@@ -873,5 +873,49 @@ describe("Twee Story File Loader", () => {
 
             expect(result?.message).to.eql("Starting passage Start not found");
         });
+
+        // Each row is [header of the starting passage, StoryData's start (if
+        // any), why the passage can't be used (or undefined if it can)]
+        for (const [header, start, reason] of [
+            ["Begin [Twine.private]", "Begin", "it's tagged Twine.private"],
+            ["Begin [script]", "Begin", "it's a script"],
+            ["Begin [stylesheet]", "Begin", "it's a stylesheet"],
+            ["StoryTitle", "StoryTitle", "it's a special passage"],
+            ["StoryData", "StoryData", "it's a special passage"],
+            [
+                "Begin [script Twine.private]",
+                "Begin",
+                "it's tagged Twine.private",
+            ],
+            ["Start [Twine.private]", undefined, "it's tagged Twine.private"],
+            ["Begin [other]", "Begin", undefined],
+        ] as [string, string | undefined, string | undefined][]) {
+            it(`should ${reason ? "refuse" : "accept"} ${header} as the start passage if start is ${start}`, () => {
+                const storyData = JSON.stringify({
+                    ifid: "62891577-8D8E-496F-B46C-9FF0194C0EAC",
+                    start,
+                });
+                const story: Story = { passages: [] };
+                const text = header === "StoryData" ? "" : `:: ${header}\n\n`;
+                uut.addFileToStory(
+                    story,
+                    "story.twee",
+                    Buffer.from(`${text}:: StoryData\n${storyData}`),
+                );
+
+                let result: Error | undefined;
+                try {
+                    uut.validateAndCleanStory(story);
+                } catch (e) {
+                    result = e as Error;
+                }
+
+                const name = header.split(" ")[0];
+                expect(result?.message).to.eql(
+                    reason &&
+                        `Starting passage ${name} can't be used because ${reason}`,
+                );
+            });
+        }
     });
 });

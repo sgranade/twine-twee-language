@@ -42,6 +42,7 @@ Changes to the extension.
 - `StoryData` is now read even if its header has an escape in it, like `:: Story\Data`, or is the last line of the file.
 - A line with only `::` on it no longer takes the next line as its passage name. This applies to story builds, too.
 - An empty tag list in a passage header (`:: Menu []`) no longer causes a "Cannot read properties of undefined" error.
+- The build now fails if the starting passage can't be one (it's tagged `script`, `stylesheet` or `Twine.private`, or `StoryTitle` or `StoryData`).
 - Chapbook: Renaming a passage no longer breaks inserts like `{embed passage: 'Menu'}` if the new name has quotes or backslashes in it.
 - Chapbook: Escapes in inserts that name a passage are now decoded to match how Chapbook does it.
 - Chapbook: Renaming a passage no longer makes two edits to the same text in `{link to: "Menu"}`.
