@@ -32,6 +32,8 @@ Changes to the extension.
 - We now refuse to rename a passage if, in the story format, a link to it can't take the new name, and the message shows a link that would break.
 - Completing a tag in a passage header now escapes any brackets, braces and backslashes in it.
 - An empty `start` in `StoryData` now starts the story at the `Start` passage.
+- Passage headers with an escaped backslash right before a bracket, like `:: P [script a\\]`, are now highlighted correctly.
+- Passages are now highlighted as scripts or stylesheets only if they're tagged exactly `script` or `stylesheet`.
 - Chapbook: Renaming a passage no longer breaks inserts like `{embed passage: 'Menu'}` if the new name has quotes or backslashes in it.
 - Chapbook: Escapes in inserts that name a passage are now decoded to match how Chapbook does it.
 - Chapbook: Renaming a passage no longer makes two edits to the same text in `{link to: "Menu"}`.
