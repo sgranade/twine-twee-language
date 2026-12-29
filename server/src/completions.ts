@@ -12,10 +12,12 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 
 import {
     diagnosticCodeSet,
+    escapeHeaderTag,
     findHeaderTagList,
     privatePassageTag,
 } from "@tt3/shared";
 import {
+    CompletionCandidate,
     GeneratedCompletions,
     buildCompletionList,
     passageNameCompletions,
@@ -447,7 +449,17 @@ function generatePassageTagCompletions(
     }
     return {
         candidates: [...tags].map((t) => {
-            return { label: t, kind: CompletionItemKind.Text };
+            const candidate: CompletionCandidate = {
+                label: t,
+                kind: CompletionItemKind.Text,
+            };
+            const escaped = escapeHeaderTag(t);
+            if (escaped !== t) {
+                candidate.textEditText = escaped;
+                // Editors filter by the text in the edit range
+                candidate.filterText = escaped;
+            }
+            return candidate;
         }),
         editRange: rangeOf(tagBeginOffset, tagEndOffset, document),
         insertTextFormat: InsertTextFormat.PlainText,

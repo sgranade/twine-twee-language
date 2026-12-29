@@ -842,6 +842,28 @@ describe("Completions", () => {
             });
         }
 
+        it("should filter a tag by its escaped text only if it has something to escape", async () => {
+            const results = await completionsAt(":: P [a|]\nContents", {
+                projectTags: ["a]b", "ab"],
+            });
+
+            // Editors match typed text such as `a`, `a]` or `a\]` if its
+            // characters are in the filter text in order
+            expect(results?.items.slice(0, 2)).to.eql([
+                {
+                    label: "a]b",
+                    kind: CompletionItemKind.Text,
+                    textEditText: "a\\]b",
+                    filterText: "a\\]b",
+                },
+                {
+                    label: "ab",
+                    kind: CompletionItemKind.Text,
+                    textEditText: "ab",
+                },
+            ]);
+        });
+
         it("should suggest SugarCube's special tags along with the project's tags", async () => {
             const results = await completeInSugarCubeAt(":: P [|]\nContents", {
                 projectTags: ["project-tag"],
@@ -962,9 +984,9 @@ describe("Completions", () => {
         });
     });
 
-    // A passage name or tag holding $ or \ inserts as written, not as
-    // snippet syntax. Each row is [where, text, project, label, text the
-    // item inserts].
+    // A passage name or tag holding $ or \ inserts as plain text, not as
+    // snippet syntax. A tag is escaped as a header needs. Each row is
+    // [where, text, project, label, text the item inserts].
     const plainTextRows: [string, string, ProjectOptions, string, string][] = [
         [
             "a link",
@@ -978,7 +1000,14 @@ describe("Completions", () => {
             ":: P [|]\nContents",
             { projectTags: ["cost$5\\x"] },
             "cost$5\\x",
-            "cost$5\\x",
+            "cost$5\\\\x",
+        ],
+        [
+            "a tag",
+            ":: P [|]\nContents",
+            { projectTags: ["a]b"] },
+            "a]b",
+            "a\\]b",
         ],
         // Chapbook quotes the name and escapes it as a JavaScript string
         [
