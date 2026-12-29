@@ -4,6 +4,7 @@ import {
     Location,
     Position,
     Range,
+    ResponseError,
     TextEdit,
     WorkspaceEdit,
 } from "vscode-languageserver";
@@ -351,6 +352,13 @@ describe("SugarCube Renames", () => {
             `<<goto "Menu">><<actions Menu 'Menu'>>`,
             `<<goto "Nav">><<actions Nav 'Nav'>>`,
         ],
+        // Only links limit which names a passage can have
+        [
+            "Menu",
+            "a|b",
+            '<<goto "Menu">><a data-passage="Menu">',
+            '<<goto "a|b">><a data-passage="a|b">',
+        ],
         // SugarCube would read these barewords as something else
         ["Menu", "true", "<<goto Menu>>", '<<goto "true">>'],
         ["Menu", "$x", "<<goto Menu>>", '<<goto "$x">>'],
@@ -416,6 +424,125 @@ describe("SugarCube Renames", () => {
             }
         });
     }
+
+    const sugarCubeData = {
+        ifid: "x",
+        storyFormat: { format: "SugarCube", formatVersion: "2.37.3" },
+    };
+
+    // Links by the form that decides which names they can take
+    const linksByForm = {
+        target: ["[[Menu]]", "[[Menu][$x to 1]]", "<<link [[Menu]]>><</link>>"],
+        bar: [
+            "[[Go|Menu]]",
+            "[[Go|Menu][$x to 1]]",
+            "<<link [[Go|Menu]]>><</link>>",
+            "[img[a.png][Menu]]",
+            "[img[Alt|a.png][Menu][$x to 1]]",
+        ],
+        arrow: ["[[Go->Menu]]", "<<link [[Go->Menu]]>><</link>>"],
+        backArrow: ["[[Menu<-Go]]", "[[Menu<-Go][$x to 1]]"],
+    };
+
+    // Each row is [new name for `Menu`, the broken link that the refusal shows
+    // for each form that can't take the name]
+    for (const [newName, broken] of [
+        ["a|b", { target: "[[a|b]]", backArrow: "[[a|b<-text]]" }],
+        ["a->b", { target: "[[a->b]]", backArrow: "[[a->b<-text]]" }],
+        ["a<-b", { target: "[[a<-b]]", backArrow: "[[a<-b<-text]]" }],
+        ...["a]]b", "a]b", "a[b", "a][b", "~a", '5" pipe'].map(
+            (name) =>
+                [
+                    name,
+                    {
+                        target: `[[${name}]]`,
+                        bar: `[[text|${name}]]`,
+                        arrow: `[[text->${name}]]`,
+                        backArrow: `[[${name}<-text]]`,
+                    },
+                ] as const,
+        ),
+        ["a[b]", {}],
+        ["https://x.com", {}],
+        ['The "X"', {}],
+        // SugarCube looks for a passage before it tries TwineScript
+        ["$x", {}],
+        ["12", {}],
+    ] as [string, Partial<Record<keyof typeof linksByForm, string>>][]) {
+        for (const [form, links] of Object.entries(linksByForm)) {
+            const shown = broken[form as keyof typeof linksByForm];
+            for (const link of links) {
+                it(`should ${shown ? "refuse to rename" : "rename"} Menu to ${newName} in ${link}`, () => {
+                    const text = (name: string, link: string) =>
+                        `:: ${name}\n\n:: Other\n${link}\n`;
+                    const doc = buildDocument({ content: text("Menu", link) });
+                    const index = new Index();
+                    index.setStoryData(sugarCubeData, "file:///data.tw");
+                    updateProjectIndex(doc, ParseLevel.Full, index);
+
+                    // From the header and from the link
+                    for (const at of [3, doc.getText().lastIndexOf("Menu")]) {
+                        const result = generateRenames(
+                            doc.uri,
+                            doc.positionAt(at),
+                            newName,
+                            index,
+                        );
+
+                        if (shown !== undefined) {
+                            expect(result).to.be.instanceOf(ResponseError);
+                            expect((result as ResponseError).message).to.equal(
+                                `Can't rename \`Menu\` to \`${newName}\`: \`${shown}\` wouldn't link to \`${newName}\`.`,
+                            );
+                        } else {
+                            expect(
+                                TextDocument.applyEdits(
+                                    doc,
+                                    (result as WorkspaceEdit).changes![doc.uri],
+                                ),
+                            ).to.equal(
+                                text(
+                                    newName.replace(/[[\]]/g, "\\$&"),
+                                    link.replace("Menu", () => newName),
+                                ),
+                            );
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    it("should refuse a rename from anywhere if it'd break a link in another file", () => {
+        const index = new Index();
+        index.setStoryData(sugarCubeData, "file:///data.tw");
+        const docs = [
+            '<<goto "Menu">><a data-passage="Menu">[[Go|Menu]]',
+            "[[Go->Menu]] [[Menu]]",
+        ].map((text, i) =>
+            buildDocument({
+                uri: `file:///${i}.tw`,
+                content: `:: ${i === 0 ? "Menu" : "Other"}\n${text}\n`,
+            }),
+        );
+        for (const doc of docs) updateProjectIndex(doc, ParseLevel.Full, index);
+
+        for (const doc of docs) {
+            for (const { index: at } of doc.getText().matchAll(/Menu/g)) {
+                const result = uut.generateRenames(
+                    doc.uri,
+                    doc.positionAt(at),
+                    "a|b",
+                    index,
+                );
+
+                expect(result).to.be.instanceOf(ResponseError);
+                expect((result as ResponseError).message).to.equal(
+                    "Can't rename `Menu` to `a|b`: `[[a|b]]` wouldn't link to `a|b`.",
+                );
+            }
+        }
+    });
 
     // Each row is [variable or property's name, its new name, a passage's text
     // with entities in its attributes, that text once it's renamed]

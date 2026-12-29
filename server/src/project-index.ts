@@ -96,16 +96,21 @@ export function shorthandValueFlag(isValue: boolean): Shorthand {
 }
 
 /**
- * Tracks how a reference is written, if that affects how its name is escaped.
+ * Tracks how a reference is written, if that affects how its name is escaped or
+ * which names it can have.
  */
 export interface WrittenIn {
     /**
-     * The kind of HTML attribute value, JavaScript string, or SugarCube
-     * bareword argument the reference is in, if it's in one. The reference's
+     * The kind of HTML attribute value, JavaScript string, SugarCube bareword
+     * argument, or link the reference is in, if it's in one. The reference's
      * contents are the name that the source text stands for, with any HTML
      * entities or JavaScript escapes decoded. Its location covers the text as
      * it's written, without the quotes. Numbers count as barewords, so `007`
      * is a bareword whose contents are `7`.
+     *
+     * For a link, it's the link's form, which limits the names it can take.
+     * An image's link takes the same names as `[[text|target]]`, so it counts
+     * as that form.
      */
     writtenIn?:
         | "double-quoted-attribute"
@@ -113,7 +118,11 @@ export interface WrittenIn {
         | "unquoted-attribute"
         | "double-quoted-string"
         | "single-quoted-string"
-        | "sugarcube-bareword";
+        | "sugarcube-bareword"
+        | "link-target-only"
+        | "link-after-bar"
+        | "link-after-arrow"
+        | "link-before-arrow";
 }
 
 /**

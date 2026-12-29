@@ -8,6 +8,8 @@ import {
     TwineSymbolKind,
     WrittenIn,
 } from "../project-index";
+import { buildLink } from "../twine-links";
+import { RenameRefusal, refuseRename } from "./types";
 
 /**
  * Find the reference to a symbol at one of its locations.
@@ -70,6 +72,33 @@ export function renameOccurrences(
         );
     }
     return changes;
+}
+
+/**
+ * Refuse renaming a passage to a name that would break a link to it.
+ *
+ * @param contents Passage's indexed name.
+ * @param index Project index.
+ * @param newName New name for the passage.
+ * @param readLink Reads the name of the passage that a link leads to, as the story format does.
+ * @returns A refusal, or undefined if every link could take the name.
+ */
+export function refuseBrokenLinks(
+    contents: string,
+    index: ProjectIndex,
+    newName: string,
+    readLink: (link: string) => string | undefined,
+): RenameRefusal | undefined {
+    for (const ref of index.getProjectReferences([TwineSymbolKind.Passage])) {
+        if (ref.contents !== contents) continue;
+        const link = buildLink(newName, ref.writtenIn);
+        if (link !== undefined && readLink(link) !== newName) {
+            return refuseRename(
+                `Can't rename \`${contents}\` to \`${newName}\`: \`${link}\` wouldn't link to \`${newName}\`.`,
+            );
+        }
+    }
+    return undefined;
 }
 
 /**

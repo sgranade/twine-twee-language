@@ -27,6 +27,7 @@ Changes to the extension.
     - Renaming one whose name is escaped in its header (like `:: A \[b\]`) now offers its real name to edit (like `A [b]`).
 - A bracket or brace after an escaped backslash in a passage header, like the last one in `:: P [z a\\]`, is no longer taken as escaped.
 - The same goes for headers when building a story, which gave the wrong passage name or a "Tags aren't formatted correctly" error.
+- We now refuse to rename a passage if, in the story format, a link to it can't take the new name, and the message shows a link that would break.
 - Chapbook: Renaming a passage no longer breaks inserts like `{embed passage: 'Menu'}` if the new name has quotes or backslashes in it.
 - Chapbook: Escapes in inserts that name a passage are now decoded to match how Chapbook does it.
 - Chapbook: Renaming a passage no longer makes two edits to the same text in `{link to: "Menu"}`.

@@ -14,6 +14,7 @@ import {
     refuseRename,
 } from "../types";
 import {
+    refuseBrokenLinks,
     renamedText,
     renameOccurrences,
     renamePassage,
@@ -30,7 +31,10 @@ import {
     MacroConfigRename,
     renameInMacroConfig,
 } from "./macros";
-import { renamedReferenceText } from "./sugarcube-passage-names";
+import {
+    readSugarCubeLink,
+    renamedReferenceText,
+} from "./sugarcube-passage-names";
 import { getReferencesToSymbolAt } from "./sugarcube-references";
 import { isTemplateName } from "./sugarcube-templates";
 import { isStoryMacroEndTag } from "./sugarcube-macro-containment";
@@ -303,12 +307,20 @@ export function generateRenames(
             true,
         );
         if (locations === undefined) return undefined;
-        return renamePassage(
-            symbol.contents,
-            locations,
-            index,
-            newName,
-            renamedReferenceText,
+        return (
+            refuseBrokenLinks(
+                symbol.contents,
+                index,
+                newName,
+                readSugarCubeLink,
+            ) ??
+            renamePassage(
+                symbol.contents,
+                locations,
+                index,
+                newName,
+                renamedReferenceText,
+            )
         );
     }
     if (symbol.kind === OSugarCubeSymbolKind.Template) {

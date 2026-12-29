@@ -6,6 +6,7 @@
 import { DiagnosticCodes } from "@tt3/shared";
 import { logDiagnosticFor, parsePassageReference } from "../../../parser";
 import { ETokenType } from "../../../semantic-tokens";
+import { linkFormOf, LinkWrittenIn } from "../../../twine-links";
 import { Token } from "../../../types";
 import { skipSpaces } from "../../../utilities";
 import { ParsingState, capturePreSemanticTokenFor } from "../../types";
@@ -49,20 +50,22 @@ function parseTwineScriptPassage(
 }
 
 /**
- * Parse text that may be either a passage reference or a TwineScript expression.
+ * Parse a link's target, which may be either a passage reference or a TwineScript expression.
  *
  * @param text Text to parse.
  * @param textIndex Index of the text in the document (zero-based).
  * @param state Parsing state.
  * @param sugarcubeState SugarCube-specific parsing state.
+ * @param writtenIn The form of the link that the text is in.
  */
-export function parseSugarCubePassageRefOrTwinescriptExpr(
+function parseLinkTarget(
     text: string,
     textIndex: number,
     state: ParsingState,
     sugarcubeState: SugarCubeParsingState,
-) {
-    // SC2 treats a link expression or data-passage attribute as a passage reference
+    writtenIn: LinkWrittenIn,
+): void {
+    // SC2 treats a link's target as a passage reference
     // unless and until it's not found, at which point it's treated as if it's
     // TwineScript. We'll do a bit of tap-dancing to decide if the link refers to a
     // passage or is TwineScript.
@@ -72,7 +75,10 @@ export function parseSugarCubePassageRefOrTwinescriptExpr(
     if (isTwineScriptExpression(text)) {
         parseTwineScriptPassage(text, textIndex, state, sugarcubeState);
     } else {
-        parsePassageReference(text, textIndex, state, sugarcubeState);
+        parsePassageReference(text, textIndex, state, sugarcubeState, {
+            text,
+            writtenIn,
+        });
     }
 }
 
@@ -178,11 +184,12 @@ export function parseSugarCubeTwineLink(
             sugarcubeState,
         );
 
-        parseSugarCubePassageRefOrTwinescriptExpr(
+        parseLinkTarget(
             markupData.link.text,
             markupData.link.at + textIndex,
             state,
             sugarcubeState,
+            linkFormOf(markupData.delim?.text),
         );
         if (markupData.text !== undefined) {
             capturePreSemanticTokenFor(
@@ -216,11 +223,13 @@ export function parseSugarCubeTwineLink(
         parseSugarCubeImageSource(markupData, textIndex, state, sugarcubeState);
         // An image's link and setter work like a regular link's
         if (markupData.link !== undefined) {
-            parseSugarCubePassageRefOrTwinescriptExpr(
+            // (An image's divider is in its source, not its link)
+            parseLinkTarget(
                 markupData.link.text,
                 markupData.link.at + textIndex,
                 state,
                 sugarcubeState,
+                "link-after-bar",
             );
         }
         parseLinkSetter(markupData, textIndex, state, sugarcubeState);

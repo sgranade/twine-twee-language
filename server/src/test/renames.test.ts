@@ -387,6 +387,13 @@ describe("Renames", () => {
                     String.raw`{embed passage: 'It\'s'} {link to: "It's"} [[It's]]`,
                     `{embed passage: 'Menu'} {link to: "Menu"} [[Menu]]`,
                 ],
+                // Only links limit which names a passage can have
+                [
+                    "Menu",
+                    "a|b",
+                    "{embed passage: 'Menu'}",
+                    "{embed passage: 'a|b'}",
+                ],
                 // Links can't escape a name
                 [
                     "Menu",
@@ -435,6 +442,113 @@ describe("Renames", () => {
                         ).to.equal(content(newName, renamed));
                     }
                 });
+            }
+
+            // Each row is [new name for `Menu`, each link that can't take it with
+            // the broken link that the refusal shows]
+            for (const [newName, broken] of [
+                [
+                    "a|b",
+                    {
+                        "[[Menu]]": "[[a|b]]",
+                        "[[Go->Menu]]": "[[text->a|b]]",
+                        "[[Menu<-Go]]": "[[a|b<-text]]",
+                    },
+                ],
+                [
+                    "a->b",
+                    {
+                        "[[Menu]]": "[[a->b]]",
+                        "[[Menu<-Go]]": "[[a->b<-text]]",
+                    },
+                ],
+                [
+                    "a<-b",
+                    {
+                        "[[Menu]]": "[[a<-b]]",
+                        "[[Menu<-Go]]": "[[a<-b<-text]]",
+                    },
+                ],
+                [
+                    "a[b]",
+                    {
+                        "[[Menu]]": "[[a[b]]]",
+                        "[[Go|Menu]]": "[[text|a[b]]]",
+                        "[[Go->Menu]]": "[[text->a[b]]]",
+                    },
+                ],
+                ...["a]]b", "https://x.com"].map((name) => [
+                    name,
+                    {
+                        "[[Menu]]": `[[${name}]]`,
+                        "[[Go|Menu]]": `[[text|${name}]]`,
+                        "[[Go->Menu]]": `[[text->${name}]]`,
+                        "[[Menu<-Go]]": `[[${name}<-text]]`,
+                    },
+                ]),
+                ...["a]b", "a[b", "a][b", "~a", '5" pipe'].map((name) => [
+                    name,
+                    {},
+                ]),
+            ] as [string, Record<string, string>][]) {
+                for (const link of [
+                    "[[Menu]]",
+                    "[[Go|Menu]]",
+                    "[[Go->Menu]]",
+                    "[[Menu<-Go]]",
+                ]) {
+                    const shown = broken[link];
+                    it(`should ${shown ? "refuse to rename" : "rename"} Menu to ${newName} in ${link} in Chapbook`, () => {
+                        const storyData =
+                            ':: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "Chapbook", "format-version": "2.3.0"}\n\n';
+                        const text = (name: string, link: string) =>
+                            `${storyData}:: ${name}\nHi\n\n:: Other\n${link}\n`;
+                        const doc = TextDocument.create(
+                            "file:///story.tw",
+                            "twee3",
+                            1,
+                            text("Menu", link),
+                        );
+                        const index = new Index();
+                        updateProjectIndex(doc, ParseLevel.Full, index);
+
+                        // From the header and from the link
+                        for (const at of [
+                            storyData.length + 3,
+                            doc.getText().lastIndexOf("Menu"),
+                        ]) {
+                            const result = uut.generateRenames(
+                                doc.uri,
+                                doc.positionAt(at),
+                                newName,
+                                index,
+                            );
+
+                            if (shown !== undefined) {
+                                expect(result).to.be.instanceOf(ResponseError);
+                                expect(
+                                    (result as ResponseError).message,
+                                ).to.equal(
+                                    `Can't rename \`Menu\` to \`${newName}\`: \`${shown}\` wouldn't link to \`${newName}\`.`,
+                                );
+                            } else {
+                                expect(
+                                    TextDocument.applyEdits(
+                                        doc,
+                                        (result as WorkspaceEdit).changes![
+                                            doc.uri
+                                        ],
+                                    ),
+                                ).to.equal(
+                                    text(
+                                        newName.replace(/[[\]]/g, "\\$&"),
+                                        link.replace("Menu", () => newName),
+                                    ),
+                                );
+                            }
+                        }
+                    });
+                }
             }
         });
 

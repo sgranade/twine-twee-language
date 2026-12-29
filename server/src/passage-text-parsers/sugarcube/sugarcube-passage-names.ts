@@ -1,6 +1,7 @@
 import { renamedStringText } from "../../js-strings";
 import { WrittenIn } from "../../project-index";
 import { escapeStringText } from "../../utilities";
+import { parseSquareBracketedMarkup } from "./sc2/sc2-lexer-parser";
 import { encodeForAttribute } from "./sugarcube-html-entities";
 
 // An attribute value that needs no quotes
@@ -31,6 +32,19 @@ export function passageNameArgument(name: string): string {
 }
 
 /**
+ * Read the passage that a link leads to.
+ *
+ * SugarCube looks for a passage with the target's name before trying it as
+ * TwineScript or a URL, so this doesn't check for those.
+ *
+ * @param text The link, with its [[ ]].
+ * @returns The passage's name, or undefined if the link is malformed.
+ */
+export function readSugarCubeLink(text: string): string | undefined {
+    return parseSquareBracketedMarkup(text, 0).link?.text;
+}
+
+/**
  * Get the text that replaces a passage reference to give it a new name.
  *
  * @param name The new name.
@@ -55,6 +69,11 @@ export function renamedReferenceText(
             return renamedStringText(name, writtenIn);
         case "sugarcube-bareword":
             return passageNameArgument(name);
+        // Links can't escape a name (c.f. `refuseBrokenLinks`)
+        case "link-target-only":
+        case "link-after-bar":
+        case "link-after-arrow":
+        case "link-before-arrow":
         case undefined:
             return name;
     }

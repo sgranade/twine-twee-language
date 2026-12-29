@@ -1367,6 +1367,7 @@ describe("Server Twine Parser", () => {
                             Range.create(2, 15, 2, 29),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "link-target-only",
                     },
                 ]);
             });
@@ -1466,6 +1467,7 @@ describe("Server Twine Parser", () => {
                             Range.create(2, 35, 2, 49),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "link-after-bar",
                     },
                 ]);
             });
@@ -1541,6 +1543,7 @@ describe("Server Twine Parser", () => {
                             Range.create(2, 36, 2, 50),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "link-after-arrow",
                     },
                 ]);
             });
@@ -1616,6 +1619,7 @@ describe("Server Twine Parser", () => {
                             Range.create(2, 15, 2, 29),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "link-before-arrow",
                     },
                 ]);
             });

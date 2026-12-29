@@ -1775,6 +1775,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 15, 2, 29),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "link-target-only",
                 },
             ]);
         });
@@ -1909,6 +1910,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 35, 2, 49),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "link-after-bar",
                 },
             ]);
         });
@@ -2015,6 +2017,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 36, 2, 50),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "link-after-arrow",
                 },
             ]);
         });
@@ -2121,6 +2124,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 15, 2, 29),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "link-before-arrow",
                 },
             ]);
         });
@@ -2236,6 +2240,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 15, 2, 29),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "link-target-only",
                 },
                 {
                     contents: "$tempy",
@@ -2382,6 +2387,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 35, 2, 49),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "link-after-bar",
                 },
                 {
                     contents: "$tempy",
@@ -2528,6 +2534,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 36, 2, 50),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "link-after-arrow",
                 },
                 {
                     contents: "$tempy",
@@ -2674,6 +2681,7 @@ describe("SugarCube Parser", () => {
                         Range.create(2, 15, 2, 29),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "link-before-arrow",
                 },
                 {
                     contents: "$tempy",
@@ -3714,6 +3722,7 @@ describe("SugarCube Parser", () => {
                         Range.create(1, 16, 1, 28),
                     ),
                     kind: TwineSymbolKind.Passage,
+                    writtenIn: "link-target-only",
                 });
             });
         });
@@ -4126,6 +4135,7 @@ describe("SugarCube Parser", () => {
                             Range.create(1, 16, 1, 28),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "link-before-arrow",
                     },
                     {
                         contents: "$testy",

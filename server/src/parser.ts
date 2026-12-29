@@ -43,6 +43,7 @@ import {
     writtenInFlag,
 } from "./project-index";
 import { ETokenType, TokenModifier, TokenType } from "./semantic-tokens";
+import { linkFormOf } from "./twine-links";
 import { DiagnosticFixes, Label, Token, TwineDiagnostic } from "./types";
 import {
     createLocationFor,
@@ -192,7 +193,7 @@ export function logSemanticTokenFor(
  * @param at Index in the document where the passage reference occurs.
  * @param state Parsing state.
  * @param storyFormatParsingState Story-format-specific parsing state.
- * @param source How the reference is written, if its document text can differ from the passage's name.
+ * @param source How the reference is written, if its document text can differ from the passage's name or that limits the names it can have.
  */
 export function parsePassageReference(
     passage: string,
@@ -321,6 +322,15 @@ function parseLink(linkText: string, linkIndex: number): TwineLink {
     return ret;
 }
 
+/**
+ * Get the passage that a parsed Twine link leads to.
+ *
+ * @returns The passage's name, or undefined if the link is to a URL.
+ */
+function linkedPassage(link: TwineLink): string | undefined {
+    return /^https?:\/\//.test(link.target.text) ? undefined : link.target.text;
+}
+
 // A Twine link, which ends on its line
 const twineLinkRegex = /\[\[(.*?)\]\]/g;
 // The rest of a Twine link's text after a position in it
@@ -359,6 +369,17 @@ export function twineLinkTargetAt(
 }
 
 /**
+ * Read the passage that a Twine link leads to, as `findAndParseLinks()` does.
+ *
+ * @param text The link, with its [[ ]].
+ * @returns The passage's name, or undefined if it doesn't lead to one.
+ */
+export function readTwineLink(text: string): string | undefined {
+    const [m] = text.matchAll(twineLinkRegex);
+    return m && linkedPassage(parseLink(m[1], m.index + 2));
+}
+
+/**
  * Find and parse Twine links.
  *
  * Story formats are responsible for calling this, but since the Twine link style is shared
@@ -389,14 +410,19 @@ export function findAndParseLinks(
 
         // Parse the link's contents. (The + 2 in the match is for the opening braces)
         const link = parseLink(m[1], subsectionIndex + m.index + 2);
-        // Only capture target as a passage reference if it's not a URL
-        if (!/^https?:\/\//.test(link.target.text))
+        const passage = linkedPassage(link);
+        if (passage !== undefined) {
             parsePassageReference(
-                link.target.text,
+                passage,
                 link.target.at,
                 state,
                 storyFormatParsingState,
+                {
+                    text: passage,
+                    writtenIn: linkFormOf(link.displaySection?.divider.text),
+                },
             );
+        }
 
         if (link.displaySection !== undefined) {
             capturePreSemanticTokenFor(
