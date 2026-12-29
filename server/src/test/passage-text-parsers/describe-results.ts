@@ -7,6 +7,7 @@ import {
 } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
+import { StoryFormatParsingState } from "../../passage-text-parsers/types";
 import { ProjSymbol, TwineSymbolKind } from "../../project-index";
 import {
     ETokenModifier,
@@ -14,13 +15,16 @@ import {
     SemanticToken,
 } from "../../semantic-tokens";
 
-// Describe parsing results as strings so that tests can list them in tables
+// Describe parsing results as strings, so that tests can list them in tables
 
 function nameOf(names: Record<string, unknown>, value: unknown): string {
     return Object.keys(names).find((k) => names[k] === value) ?? `${value}`;
 }
 
-function describeRange({ start, end }: Range): string {
+/**
+ * Describe a range as `line:start-end`, or `line:start-line:end` if it spans lines.
+ */
+export function describeRange({ start, end }: Range): string {
     const endLine = end.line === start.line ? "" : `${end.line}:`;
     return `${start.line}:${start.character}-${endLine}${end.character}`;
 }
@@ -62,6 +66,25 @@ export function describeToken(
         nameOf(ETokenType, tokenType),
         ...tokenModifiers.map((m) => nameOf(ETokenModifier, m)),
     ].join(" ");
+}
+
+/**
+ * Describe a passage's captured tokens in document order as `text@index type`,
+ * then any modifiers.
+ */
+export function describePassageTokens(
+    passageTokens: StoryFormatParsingState["passageTokens"],
+): string[] {
+    return Object.entries(passageTokens).map(
+        ([key, { text, at, type, modifiers }]) => {
+            expect(key).to.equal(`${at}`);
+            return [
+                `${text}@${at}`,
+                nameOf(ETokenType, type),
+                ...modifiers.map((m) => nameOf(ETokenModifier, m)),
+            ].join(" ");
+        },
+    );
 }
 
 /**
