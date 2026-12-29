@@ -347,15 +347,25 @@ describe("Script File Corpus", () => {
 
         for (const [fixture, format, { hasStateRoots }] of cases) {
             const text = readFixture(fixture);
+            // Every mutation compares against the unbroken file, which is
+            // slow to index, so the first `before` hook to run indexes it for
+            // all of them
+            let original: readonly Readonly<Occurrence>[];
+
             for (const mutation of mutations) {
                 describe(`${fixture} with ${mutation.name} under ${format}`, () => {
                     const { broken, intactAt } = mutation.apply(text);
-                    let original: Occurrence[];
                     let found: Occurrence[];
 
                     before(() => {
-                        const o = indexScriptFile(text, format, "story-script");
-                        original = occurrences(o.index, o.doc, format);
+                        if (original === undefined) {
+                            const o = indexScriptFile(
+                                text,
+                                format,
+                                "story-script",
+                            );
+                            original = occurrences(o.index, o.doc, format);
+                        }
                         const b = indexScriptFile(
                             broken,
                             format,
