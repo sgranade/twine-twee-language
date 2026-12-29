@@ -1,24 +1,13 @@
 import "mocha";
 import { expect } from "chai";
-import {
-    Diagnostic,
-    DiagnosticSeverity,
-    DiagnosticTag,
-    Location,
-    Range,
-} from "vscode-languageserver";
-import { TextDocument } from "vscode-languageserver-textdocument";
+import { DiagnosticSeverity, Location, Range } from "vscode-languageserver";
 
 import { diagnosticFixes } from "../../../diagnostics";
 import { doValidation } from "../../../embedded-languages";
 import { parse } from "../../../parser";
 import { ParseLevel } from "../../../parser-types";
 import { ProjSymbol, TwineSymbolKind } from "../../../project-index";
-import {
-    ETokenModifier,
-    ETokenType,
-    SemanticToken,
-} from "../../../semantic-tokens";
+import { ETokenType } from "../../../semantic-tokens";
 import {
     MacroInfo,
     tweeConfigFileToMacrosAndEnums,
@@ -33,6 +22,11 @@ import {
     buildParsingState,
     buildPassage,
 } from "../../builders";
+import {
+    describeError,
+    describeReference,
+    describeToken,
+} from "../describe-results";
 import {
     buildMacroInfo,
     buildMacroInfoWithArgs,
@@ -53,12 +47,9 @@ class MockCallbacks extends BaseMockCallbacks {
  * unless it's a script passage.
  *
  * @param passage Text to parse. It starts on line 1, after a header line.
- * @returns The callbacks and document, and the callbacks' results as strings:
- *   - `references`: `contents@line:start-end Kind`, then any other properties
- *   - `nonMacroReferences`: `references` without the macros'
- *   - `tokens`: `text@line:start type`, then any modifiers
- *   - `errors`: `Severity@line:start-end code: message`, with any tags after
- *     the code
+ * @returns The callbacks and document, and the callbacks' results as the
+ * strings that `describe-results.ts` documents. `nonMacroReferences` is
+ * `references` without the macros'.
  */
 function parsePassage(
     passage: string,
@@ -94,10 +85,10 @@ function parsePassage(
     return {
         callbacks,
         document,
-        references: callbacks.references.map(describeReference),
+        references: callbacks.references.map(describeSugarCubeReference),
         nonMacroReferences: callbacks.references
             .filter((r) => !isMacro(r))
-            .map(describeReference),
+            .map(describeSugarCubeReference),
         tokens: callbacks.tokens.map((t) => describeToken(t, document)),
         errors: callbacks.errors.map(describeError),
     };
@@ -125,54 +116,14 @@ function parseDocument(content: string, formatVersion?: string) {
     return { callbacks, document };
 }
 
+function describeSugarCubeReference(reference: ProjSymbol): string {
+    return describeReference(reference, OSugarCubeSymbolKind);
+}
+
 function isMacro({ kind }: ProjSymbol): boolean {
     return (
         kind === OSugarCubeSymbolKind.KnownMacro ||
         kind === OSugarCubeSymbolKind.StoryMacro
-    );
-}
-
-function nameOf(names: Record<string, unknown>, value: unknown): string {
-    return Object.keys(names).find((k) => names[k] === value) ?? `${value}`;
-}
-
-function describeRange({ start, end }: Range): string {
-    const endLine = end.line === start.line ? "" : `${end.line}:`;
-    return `${start.line}:${start.character}-${endLine}${end.character}`;
-}
-
-function describeReference(reference: ProjSymbol): string {
-    const { contents, location, kind, ...rest } = reference;
-    expect(location.uri).to.equal("fake-uri");
-    return [
-        `${contents}@${describeRange(location.range)}`,
-        nameOf({ ...TwineSymbolKind, ...OSugarCubeSymbolKind }, kind),
-        ...Object.entries(rest).map(([k, v]) => (v === true ? k : `${k}=${v}`)),
-    ].join(" ");
-}
-
-function describeToken(token: SemanticToken, document: TextDocument): string {
-    const { line, char, length, tokenType, tokenModifiers } = token;
-    const text = document.getText(
-        Range.create(line, char, line, char + length),
-    );
-    // A token that runs past the end of its line would lose text here
-    expect(text.length).to.equal(length);
-    return [
-        `${text}@${line}:${char}`,
-        nameOf(ETokenType, tokenType),
-        ...tokenModifiers.map((m) => nameOf(ETokenModifier, m)),
-    ].join(" ");
-}
-
-function describeError(error: Diagnostic): string {
-    const { severity, range, code, message, tags = [] } = error;
-    return (
-        [
-            `${nameOf(DiagnosticSeverity, severity)}@${describeRange(range)}`,
-            code,
-            ...tags.map((t) => `[${nameOf(DiagnosticTag, t)}]`),
-        ].join(" ") + `: ${message}`
     );
 }
 
