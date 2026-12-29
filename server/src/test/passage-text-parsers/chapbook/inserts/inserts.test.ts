@@ -1,9 +1,7 @@
 import "mocha";
 import { expect } from "chai";
-import { DiagnosticSeverity, Location, Range } from "vscode-languageserver";
+import { DiagnosticSeverity, Range } from "vscode-languageserver";
 
-import { TwineSymbolKind } from "../../../../project-index";
-import { ETokenType } from "../../../../semantic-tokens";
 import { Token } from "../../../../types";
 import { all as allInserts } from "../../../../passage-text-parsers/chapbook/inserts";
 import { all as allModifiers } from "../../../../passage-text-parsers/chapbook/modifiers";
@@ -15,7 +13,6 @@ import { MockCallbacks, buildParsingState } from "../../../builders";
 import { buildInsertTokens } from "./insert-builders";
 
 import * as uutEmbedPassage from "../../../../passage-text-parsers/chapbook/inserts/embed-passage";
-import * as uutLink from "../../../../passage-text-parsers/chapbook/inserts/link";
 import * as uutRevealLink from "../../../../passage-text-parsers/chapbook/inserts/reveal-link";
 
 const api: ChapbookParserAPI = { allInserts, allModifiers };
@@ -68,67 +65,6 @@ describe("Chapbook Inserts", () => {
             uutEmbedPassage.embedPassage.parse(args, state, chapbookState);
 
             expect(callbacks.errors).to.be.empty;
-        });
-    });
-
-    describe("Link", () => {
-        it("should set a class token for a first argument that's a passage", () => {
-            const callbacks = new MockCallbacks();
-            const state = buildParsingState({
-                content: '{link to: "Passage Ref"}',
-                callbacks: callbacks,
-            });
-            const chapbookState: ChapbookParsingState = {
-                passageTokens: {},
-                modifierKind: 0,
-                api,
-            };
-            const args = buildInsertTokens({
-                firstArgument: '"Passage Ref"',
-                firstArgumentAt: 17,
-            });
-
-            uutLink.link.parse(args, state, chapbookState);
-
-            expect(chapbookState.passageTokens).to.eql({
-                18: {
-                    text: "Passage Ref",
-                    at: 18,
-                    type: ETokenType.class,
-                    modifiers: [],
-                },
-            });
-        });
-
-        it("should capture the passage reference for a first argument that's a passage", () => {
-            const callbacks = new MockCallbacks();
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: '{link to: "Passage Ref"}',
-                callbacks: callbacks,
-            });
-            const chapbookState: ChapbookParsingState = {
-                passageTokens: {},
-                modifierKind: 0,
-                api,
-            };
-            const args = buildInsertTokens({
-                firstArgument: '"Passage Ref"',
-                firstArgumentAt: 10,
-            });
-
-            uutLink.link.parse(args, state, chapbookState);
-
-            expect(callbacks.references).to.eql([
-                {
-                    contents: "Passage Ref",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(0, 11, 0, 22),
-                    ),
-                    kind: TwineSymbolKind.Passage,
-                },
-            ]);
         });
     });
 

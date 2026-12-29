@@ -31,18 +31,23 @@ export interface StringLiteral {
 }
 
 /**
- * Read a quoted JavaScript string as strict-mode code does.
+ * Read a quoted JavaScript string.
  *
  * @param source Source text of the string, including its quotes.
+ * @param options Options.
+ * @param options.strict Whether strict-mode code reads the string. If not, it can have legacy octal escapes like `\07`.
  * @returns The string, or undefined if the source isn't a single valid string in single or double quotes.
  */
-export function parseStringLiteral(source: string): StringLiteral | undefined {
+export function parseStringLiteral(
+    source: string,
+    { strict = true }: { strict?: boolean } = {},
+): StringLiteral | undefined {
     let node: acorn.Expression;
     try {
         node = acorn.parseExpressionAt(source, 0, {
             ecmaVersion: ParseEcmaVersion,
-            // Modules are always strict
-            sourceType: "module",
+            // Modules are always strict; plain scripts are not
+            sourceType: strict ? "module" : "script",
         });
     } catch {
         return undefined;

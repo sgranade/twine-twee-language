@@ -15,6 +15,7 @@ import {
     TokenizedJS,
     tokenizeJavaScript,
 } from "../../js-parser";
+import { parseStringLiteral } from "../../js-strings";
 import { pairDelimiters, tokenize } from "../../js-tokenize";
 import {
     createSymbolFor,
@@ -1188,27 +1189,32 @@ function parseFunctionArgument(
     chapbookState: ChapbookParsingState,
 ): void {
     if (
-        token !== undefined &&
-        (token.text.startsWith("'") || token.text.startsWith('"'))
-    ) {
-        if (
-            argType === ValueType.passage ||
-            (argType === ValueType.urlOrPassage &&
-                !/^\w+:\/\/\/?\w/i.test(token.text.slice(1, -1))) // Link regex taken from Chapbook, `renderLink()`, links.ts
-        ) {
-            // Capture the passage reference
-            // For the passage's semantic token to show up, we've got to get rid of the
-            // one that would overlap (and override) this one
-            delete chapbookState.passageTokens[token.at];
+        token === undefined ||
+        (argType !== ValueType.passage && argType !== ValueType.urlOrPassage)
+    )
+        return;
 
-            parsePassageReference(
-                token.text.slice(1, -1),
-                token.at + 1,
-                state,
-                chapbookState,
-            );
-        }
-    }
+    // Chapbook evaluates arguments with `new Function`, whose code isn't strict
+    const literal = parseStringLiteral(token.text, { strict: false });
+    if (
+        literal === undefined ||
+        (argType === ValueType.urlOrPassage &&
+            /^\w+:\/\/\/?\w/i.test(literal.contents)) // Link regex taken from Chapbook, `renderLink()`, links.ts
+    )
+        return;
+
+    // Capture the passage reference
+    // For the passage's semantic token to show up, we've got to get rid of the
+    // one that would overlap (and override) this one
+    delete chapbookState.passageTokens[token.at];
+
+    parsePassageReference(
+        literal.contents,
+        token.at + 1, // To skip the leading quote
+        state,
+        chapbookState,
+        literal,
+    );
 }
 
 /**

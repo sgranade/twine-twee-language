@@ -1437,6 +1437,7 @@ describe("Chapbook Parser", () => {
                             Range.create(1, 11, 1, 14),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "single-quoted-string",
                     });
                 });
 
@@ -1503,6 +1504,7 @@ describe("Chapbook Parser", () => {
                             Range.create(1, 11, 1, 14),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "single-quoted-string",
                     });
                 });
 
@@ -2886,6 +2888,7 @@ describe("Chapbook Parser", () => {
                             Range.create(1, 24, 1, 27),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "double-quoted-string",
                     });
                 });
 
@@ -2918,6 +2921,102 @@ describe("Chapbook Parser", () => {
                     });
                 });
 
+                // Each row is [insert, the passage's name, the source text its
+                // range covers, how it's written], or only the insert if it
+                // has no passage reference
+                for (const [insert, contents, source, writtenIn] of [
+                    [
+                        "{embed passage: 'Menu'}",
+                        "Menu",
+                        "Menu",
+                        "single-quoted-string",
+                    ],
+                    [
+                        `{reveal link: 'x', passage: "Menu"}`,
+                        "Menu",
+                        "Menu",
+                        "double-quoted-string",
+                    ],
+                    // Strings are decoded as JavaScript
+                    [
+                        String.raw`{embed passage: 'It\'s'}`,
+                        "It's",
+                        String.raw`It\'s`,
+                        "single-quoted-string",
+                    ],
+                    [
+                        String.raw`{reveal link: 'x', passage: "a\\b \"\u00e9\""}`,
+                        String.raw`a\b "é"`,
+                        String.raw`a\\b \"\u00e9\"`,
+                        "double-quoted-string",
+                    ],
+                    // ...in sloppy mode, which allows octal escapes
+                    [
+                        String.raw`{embed passage: 'a\101'}`,
+                        "aA",
+                        String.raw`a\101`,
+                        "single-quoted-string",
+                    ],
+                    // Only a whole, valid string is a reference
+                    [String.raw`{embed passage: 'a\u12'}`],
+                    ["{embed passage: 'Me' + 'nu'}"],
+                    // A link's target can be a URL
+                    [
+                        '{link to: "Menu"}',
+                        "Menu",
+                        "Menu",
+                        "double-quoted-string",
+                    ],
+                    ['{link to: "https://example.com"}'],
+                    [String.raw`{link to: "https:\/\/example.com"}`],
+                ] as [string, string?, string?, string?][]) {
+                    it(`should create ${contents === undefined ? "no passage reference" : `one passage reference to ${contents}`} for ${insert}`, () => {
+                        const header = ":: Passage\n";
+                        const callbacks = new MockCallbacks();
+                        const state = buildParsingState({
+                            uri: "fake-uri",
+                            content: header + insert,
+                            callbacks: callbacks,
+                        });
+                        const parser = uut.getChapbookParser(undefined);
+
+                        parser?.parsePassageText(insert, header.length, state);
+
+                        const references = callbacks.references.filter(
+                            (r) => r.kind === TwineSymbolKind.Passage,
+                        );
+                        const passageTokens = callbacks.tokens.filter(
+                            (t) => t.tokenType === ETokenType.class,
+                        );
+                        if (contents === undefined || source === undefined) {
+                            expect(references).to.eql([]);
+                            expect(passageTokens).to.eql([]);
+                            return;
+                        }
+                        const at = insert.indexOf(source);
+                        expect(references).to.eql([
+                            {
+                                contents,
+                                location: Location.create(
+                                    "fake-uri",
+                                    Range.create(1, at, 1, at + source.length),
+                                ),
+                                kind: TwineSymbolKind.Passage,
+                                writtenIn,
+                            },
+                        ]);
+                        expect(passageTokens).to.eql([
+                            {
+                                line: 1,
+                                char: at,
+                                length: source.length,
+                                tokenType: ETokenType.class,
+                                tokenModifiers: [],
+                            },
+                        ]);
+                    });
+                }
+
                 it("should create a passage reference for a non-link first arg that's a urlOrPassage", () => {
                     const header = ":: Passage\n";
                     const passage = "Insert: {mock insert:  'arg'}";
@@ -2947,6 +3046,7 @@ describe("Chapbook Parser", () => {
                             Range.create(1, 24, 1, 27),
                         ),
                         kind: TwineSymbolKind.Passage,
+                        writtenIn: "single-quoted-string",
                     });
                 });
 

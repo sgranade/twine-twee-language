@@ -65,23 +65,30 @@ describe("Renames", () => {
             expect(result).to.eql(Range.create(3, 4, 3, 7));
         });
 
-        // Each row is [passage's name, text that refers to it, that
-        // reference's source text]
-        for (const [name, text, source] of [
-            ["R&D", '<a data-passage="R&amp;D">', "R&amp;D"],
+        // Each row is [story format, passage's name, text that refers to it,
+        // that reference's source text]
+        for (const [format, name, text, source] of [
+            ["SugarCube", "R&D", '<a data-passage="R&amp;D">', "R&amp;D"],
             [
+                "SugarCube",
                 'Say "hi"',
                 String.raw`<<goto "Say \"hi\"">>`,
                 String.raw`Say \"hi\"`,
             ],
-            ["7", "<<goto 007>>", "007"],
+            ["SugarCube", "7", "<<goto 007>>", "007"],
+            [
+                "Chapbook",
+                "It's",
+                String.raw`{embed passage: 'It\'s'}`,
+                String.raw`It\'s`,
+            ],
         ]) {
             it(`should offer ${name} as the name to edit for the reference in ${text}`, () => {
                 const doc = TextDocument.create(
                     "file:///story.tw",
                     "twee3",
                     1,
-                    `:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "SugarCube", "format-version": "2.37.3"}\n\n:: Start\n${text}\n`,
+                    `:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "${format}", "format-version": "${format === "Chapbook" ? "2.3.0" : "2.37.3"}"}\n\n:: Start\n${text}\n`,
                 );
                 const index = new Index();
                 updateProjectIndex(doc, ParseLevel.Full, index);
@@ -349,6 +356,78 @@ describe("Renames", () => {
                     },
                 });
             });
+
+            // Each row is [passage's name, its new name, text of a passage
+            // that refers to it, that text once it's renamed]
+            for (const [oldName, newName, text, renamed] of [
+                [
+                    "Menu",
+                    `It's "X"`,
+                    `{embed passage: 'Menu'} {reveal link: 'x', passage: "Menu"}`,
+                    String.raw`{embed passage: 'It\'s "X"'} {reveal link: 'x', passage: "It's \"X\""}`,
+                ],
+                [
+                    "Menu",
+                    String.raw`a\b`,
+                    `{embed passage: 'Menu'} {link to: "Menu"}`,
+                    String.raw`{embed passage: 'a\\b'} {link to: "a\\b"}`,
+                ],
+                // References whose text differs from the name are renamed, too
+                [
+                    "It's",
+                    "Menu",
+                    String.raw`{embed passage: 'It\'s'} {link to: "It's"} [[It's]]`,
+                    `{embed passage: 'Menu'} {link to: "Menu"} [[Menu]]`,
+                ],
+                // Links can't escape a name
+                [
+                    "Menu",
+                    `It's "X"`,
+                    "[[Menu]] [[go->Menu]]",
+                    `[[It's "X"]] [[go->It's "X"]]`,
+                ],
+            ]) {
+                it(`should rename ${oldName} to ${newName} from its header and every reference in ${text}`, () => {
+                    const storyData =
+                        ':: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "Chapbook", "format-version": "2.3.0"}\n\n';
+                    const content = (name: string, text: string) =>
+                        `${storyData}:: ${name}\nHi\n\n:: Other\n${text}\n`;
+                    const doc = TextDocument.create(
+                        "file:///story.tw",
+                        "twee3",
+                        1,
+                        content(oldName, text),
+                    );
+                    const index = new Index();
+                    updateProjectIndex(doc, ParseLevel.Full, index);
+                    const references = index
+                        .getReferences(doc.uri, TwineSymbolKind.Passage)!
+                        .filter((ref) => ref.contents === oldName)
+                        .flatMap((ref) => ref.locations);
+                    expect(references).to.have.lengthOf(
+                        text.match(/\{embed|\{reveal|\{link|\[\[/g)!.length,
+                    );
+
+                    for (const position of [
+                        doc.positionAt(storyData.length + 4),
+                        ...references.map((l) => l.range.start),
+                    ]) {
+                        const result = uut.generateRenames(
+                            doc.uri,
+                            position,
+                            newName,
+                            index,
+                        ) as WorkspaceEdit;
+
+                        expect(
+                            TextDocument.applyEdits(
+                                doc,
+                                result.changes![doc.uri],
+                            ),
+                        ).to.equal(content(newName, renamed));
+                    }
+                });
+            }
         });
     });
 
