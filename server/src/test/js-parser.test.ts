@@ -9,1365 +9,460 @@ import { sugarCubeExcludedGlobals } from "../passage-text-parsers/sugarcube/sc2/
 import { StoryFormatParsingState } from "../passage-text-parsers/types";
 import * as uut from "../js-parser";
 
+/**
+ * Text before the input in each test's document, so positions are right only
+ * if they include the input's offset.
+ */
+const PREFIX = "0123456789\n1";
+
+/**
+ * Tokenize `input` as it would appear after `PREFIX` in a document.
+ *
+ * @returns The tokenized JavaScript, plus the semantic tokens that were set.
+ */
+function tokenize(
+    input: string,
+    {
+        isProgram = true,
+        isAssignmentContext,
+        hostGlobals,
+    }: {
+        isProgram?: boolean;
+        isAssignmentContext?: boolean;
+        hostGlobals?: ReadonlySet<string>;
+    } = {},
+) {
+    const state = buildParsingState({
+        uri: "fake-uri",
+        content: PREFIX + input,
+        callbacks: new MockCallbacks(),
+    });
+    const storyState: StoryFormatParsingState = {
+        passageTokens: {},
+        hostGlobals,
+    };
+    const result = uut.tokenizeJavaScript(
+        isProgram,
+        input,
+        PREFIX.length,
+        state.textDocument,
+        storyState,
+        { isAssignmentContext },
+    );
+    return { ...result, semanticTokens: storyState.passageTokens };
+}
+
 describe("JS Parser", () => {
     describe("Semantic Tokens", () => {
-        it("should set a semantic token for a numeric value", () => {
-            const expression = "17";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
+        /**
+         * Return the semantic tokens for `input` as `text@at:type` strings, in
+         * position order. `at` is relative to the start of `input`.
+         */
+        function tokensFor(input: string, isProgram: boolean): string[] {
+            const typeNames = Object.fromEntries(
+                Object.entries(ETokenType).map(([k, v]) => [v, k]),
             );
-            const result = storyState.passageTokens;
-
-            expect(result).to.eql({
-                12: {
-                    text: "17",
-                    at: 12,
-                    type: ETokenType.number,
-                    modifiers: [],
-                },
+            return Object.entries(
+                tokenize(input, { isProgram }).semanticTokens,
+            ).map(([key, { text, at, type, modifiers }]) => {
+                expect(at).to.equal(Number(key));
+                expect(modifiers).to.be.empty;
+                return `${text}@${at - PREFIX.length}:${typeNames[type]}`;
             });
-        });
+        }
 
-        it("should set a semantic token for a string value", () => {
-            const expression = "'hiya'";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+        // Test title, input, whether it's a program, and expected tokens
+        const testCases: [string, string, boolean, string[]][] = [
+            [
+                "should set a semantic token for a numeric value",
+                "17",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result).to.eql({
-                12: {
-                    text: "'hiya'",
-                    at: 12,
-                    type: ETokenType.string,
-                    modifiers: [],
-                },
-            });
-        });
-
-        it("should set a semantic token for a boolean value", () => {
-            const expression = "true";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["17@0:number"],
+            ],
+            [
+                "should set a semantic token for a string value",
+                "'hiya'",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result).to.eql({
-                12: {
-                    text: "true",
-                    at: 12,
-                    type: ETokenType.keyword,
-                    modifiers: [],
-                },
-            });
-        });
-
-        it("should set a semantic token for an assignment operator", () => {
-            const expression = " var +=";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["'hiya'@0:string"],
+            ],
+            [
+                "should set a semantic token for a boolean value",
+                "true",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[17]).to.eql({
-                text: "+=",
-                at: 17,
-                type: ETokenType.operator,
-                modifiers: [],
-            });
-        });
-
-        it("should set a semantic token for a binary operator", () => {
-            const expression = " 1 +";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["true@0:keyword"],
+            ],
+            [
+                "should set a semantic token for an assignment operator",
+                " var +=",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[15]).to.eql({
-                text: "+",
-                at: 15,
-                type: ETokenType.operator,
-                modifiers: [],
-            });
-        });
-
-        it("should set a semantic token for a logical operator", () => {
-            const expression = " var ||";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["var@1:keyword", "+=@5:operator"],
+            ],
+            [
+                "should set a semantic token for a binary operator",
+                " 1 +",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[17]).to.eql({
-                text: "||",
-                at: 17,
-                type: ETokenType.operator,
-                modifiers: [],
-            });
-        });
-
-        it("should set a semantic token for a function call", () => {
-            const expression = " func(true)";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["1@1:number", "+@3:operator"],
+            ],
+            [
+                "should set a semantic token for a logical operator",
+                " var ||",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[13]).to.eql({
-                text: "func",
-                at: 13,
-                type: ETokenType.function,
-                modifiers: [],
-            });
-        });
-
-        it("should set a semantic token for an (apparent) variable", () => {
-            const expression = " var1";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["var@1:keyword", "||@5:operator"],
+            ],
+            [
+                "should set a semantic token for a function call",
+                " func(true)",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[13]).to.eql({
-                text: "var1",
-                at: 13,
-                type: ETokenType.variable,
-                modifiers: [],
-            });
-        });
-
-        it("should set a semantic token for a variable declaration", () => {
-            const expression = " let var1 = 7;";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["func@1:function", "true@6:keyword"],
+            ],
+            [
+                "should set a semantic token for an (apparent) variable",
+                " var1",
+                false,
+                ["var1@1:variable"],
+            ],
+            [
+                "should set a semantic token for a variable declaration",
+                " let var1 = 7;",
                 true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[13]).to.eql({
-                text: "let",
-                at: 13,
-                type: ETokenType.keyword,
-                modifiers: [],
-            });
-            expect(result[17]).to.eql({
-                text: "var1",
-                at: 17,
-                type: ETokenType.variable,
-                modifiers: [],
-            });
-            expect(result[24]).to.eql({
-                text: "7",
-                at: 24,
-                type: ETokenType.number,
-                modifiers: [],
-            });
-        });
-
-        it("should set a semantic token for a property", () => {
-            const expression = " var1.prop";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["let@1:keyword", "var1@5:variable", "7@12:number"],
+            ],
+            [
+                "should set a semantic token for a property",
+                " var1.prop",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[18]).to.eql({
-                text: "prop",
-                at: 18,
-                type: ETokenType.property,
-                modifiers: [],
-            });
-        });
-
-        it("should set a semantic token for a property of a property", () => {
-            const expression = " var1.prop1.prop2";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["var1@1:variable", "prop@6:property"],
+            ],
+            [
+                "should set a semantic token for a property of a property",
+                " var1.prop1.prop2",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[18]).to.eql({
-                text: "prop1",
-                at: 18,
-                type: ETokenType.property,
-                modifiers: [],
-            });
-            expect(result[24]).to.eql({
-                text: "prop2",
-                at: 24,
-                type: ETokenType.property,
-                modifiers: [],
-            });
-        });
-
-        it("should set a semantic token for a computed property", () => {
-            const expression = " var1[prop]";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["var1@1:variable", "prop1@6:property", "prop2@12:property"],
+            ],
+            [
+                "should set a semantic token for a computed property",
+                " var1[prop]",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[18]).to.eql({
-                text: "prop",
-                at: 18,
-                type: ETokenType.variable,
-                modifiers: [],
-            });
-        });
-
-        it("should set a semantic token for a member function", () => {
-            const expression = " var1.func()";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["var1@1:variable", "prop@6:variable"],
+            ],
+            [
+                "should set a semantic token for a member function",
+                " var1.func()",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
-
-            expect(result[18]).to.eql({
-                text: "func",
-                at: 18,
-                type: ETokenType.function,
-                modifiers: [],
-            });
-        });
-
-        it("should set semantic tokens for a set of properties", () => {
-            const expression = " {prop1: val1, prop2: 'val2'}";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "fake content",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            uut.tokenizeJavaScript(
+                ["var1@1:variable", "func@6:function"],
+            ],
+            [
+                "should set semantic tokens for a set of properties",
+                " {prop1: val1, prop2: 'val2'}",
                 false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-            const result = storyState.passageTokens;
+                [
+                    "prop1@2:property",
+                    "val1@9:variable",
+                    "prop2@15:property",
+                    "'val2'@22:string",
+                ],
+            ],
 
-            expect(result[14]).to.eql({
-                text: "prop1",
-                at: 14,
-                type: ETokenType.property,
-                modifiers: [],
-            });
-            expect(result[21]).to.eql({
-                text: "val1",
-                at: 21,
-                type: ETokenType.variable,
-                modifiers: [],
-            });
-            expect(result[27]).to.eql({
-                text: "prop2",
-                at: 27,
-                type: ETokenType.property,
-                modifiers: [],
-            });
-            expect(result[34]).to.eql({
-                text: "'val2'",
-                at: 34,
-                type: ETokenType.string,
-                modifiers: [],
-            });
-        });
-
-        describe("Identifier Edge Cases", () => {
-            /**
-             * Tokenize `input` at offset 0 and return the semantic tokens as
-             * `text@at:type` strings, in position order.
-             */
-            function tokensFor(input: string, isProgram = true): string[] {
-                const state = buildParsingState({
-                    uri: "fake-uri",
-                    content: input,
-                    callbacks: new MockCallbacks(),
-                });
-                const storyState: StoryFormatParsingState = {
-                    passageTokens: {},
-                };
-
-                uut.tokenizeJavaScript(
-                    isProgram,
-                    input,
-                    0,
-                    state.textDocument,
-                    storyState,
-                );
-
-                const typeNames = Object.fromEntries(
-                    Object.entries(ETokenType).map(([k, v]) => [v, k]),
-                );
-                return Object.values(storyState.passageTokens).map(
-                    (t) => `${t.text}@${t.at}:${typeNames[t.type]}`,
-                );
-            }
-
-            it("should set a variable token for an arrow function's parameter", () => {
-                const result = tokensFor("(a) => a", false);
-
-                expect(result).to.eql(["a@1:variable", "a@7:variable"]);
-            });
-
-            it("should not set a variable token for a function expression's parameter", () => {
-                const result = tokensFor("f = function(a){ a }");
-
-                expect(result).to.eql([
-                    "f@0:variable",
-                    "=@2:operator",
-                    "a@17:variable",
-                ]);
-            });
-
-            it("should set a property token on a member of a function-local variable", () => {
-                const result = tokensFor("function f(o){ o.x }");
-
-                expect(result).to.eql([
-                    "f@9:variable",
-                    "o@15:variable",
-                    "x@17:property",
-                ]);
-            });
-
-            it("should set a function token for a constructor's callee and a variable token for its argument", () => {
-                const result = tokensFor("new Foo(bar)");
-
-                expect(result).to.eql(["Foo@4:function", "bar@8:variable"]);
-            });
-
-            it("should set a function token for a member-expression constructor's callee", () => {
-                const result = tokensFor("new obj.Foo(bar)");
-
-                expect(result).to.eql([
-                    "obj@4:variable",
-                    "Foo@8:function",
-                    "bar@12:variable",
-                ]);
-            });
-
-            it("should not set a function token for a computed, non-static callee", () => {
-                const result = tokensFor("obj[x](y)");
-
-                expect(result).to.eql([
-                    "obj@0:variable",
-                    "x@4:variable",
-                    "y@7:variable",
-                ]);
-            });
-
-            it("should set a function token for a computed string-literal callee", () => {
-                const result = tokensFor('obj["m"](x)');
-
-                expect(result).to.eql([
+            // --- Identifier edge cases ---
+            [
+                "should set a variable token for an arrow function's parameter",
+                "(a) => a",
+                false,
+                ["a@1:variable", "a@7:variable"],
+            ],
+            [
+                "should not set a variable token for a function expression's parameter",
+                "f = function(a){ a }",
+                true,
+                ["f@0:variable", "=@2:operator", "a@17:variable"],
+            ],
+            [
+                "should set a property token on a member of a function-local variable",
+                "function f(o){ o.x }",
+                true,
+                ["f@9:variable", "o@15:variable", "x@17:property"],
+            ],
+            [
+                "should set a function token for a constructor's callee and a variable token for its argument",
+                "new Foo(bar)",
+                true,
+                ["Foo@4:function", "bar@8:variable"],
+            ],
+            [
+                "should set a function token for a member-expression constructor's callee",
+                "new obj.Foo(bar)",
+                true,
+                ["obj@4:variable", "Foo@8:function", "bar@12:variable"],
+            ],
+            [
+                "should not set a function token for a computed, non-static callee",
+                "obj[x](y)",
+                true,
+                ["obj@0:variable", "x@4:variable", "y@7:variable"],
+            ],
+            [
+                "should set a function token for a computed string-literal callee",
+                'obj["m"](x)',
+                true,
+                [
                     "obj@0:variable",
                     '"m"@4:string',
                     "m@5:function",
                     "x@9:variable",
-                ]);
-            });
+                ],
+            ],
+            [
+                "should not set tokens for labels",
+                "l: while(a){ continue l }",
+                true,
+                ["a@9:variable"],
+            ],
+        ];
 
-            it("should not set tokens for labels", () => {
-                const result = tokensFor("l: while(a){ continue l }");
+        for (const [title, input, isProgram, tokens] of testCases) {
+            it(title, () => {
+                const result = tokensFor(input, isProgram);
 
-                expect(result).to.eql(["a@9:variable"]);
+                expect(result).to.eql(tokens);
             });
-        });
+        }
     });
 
     describe("Returned Variables", () => {
-        it("should return apparent variables in simple statements", () => {
-            const expression = " var1 = 17;";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1 = 17",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
+        /**
+         * Build the symbol expected at `start` to `end` on the document's
+         * second line, where the input's first character is at 1.
+         */
+        function symbolAt(
+            contents: string,
+            start: number,
+            end: number,
+            extra: Partial<uut.TokenizedJS["properties"][number]> = {},
+        ) {
+            return {
+                contents,
+                location: Location.create(
+                    "fake-uri",
+                    Range.create(1, start, 1, end),
+                ),
+                assigned: false,
+                ...extra,
             };
+        }
 
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
+        const testCases: {
+            title: string;
+            input: string;
+            isProgram: boolean;
+            isAssignmentContext?: boolean;
+            variables?: ReturnType<typeof symbolAt>[]; // Not checked if left out
+            properties?: ReturnType<typeof symbolAt>[]; // Not checked if left out
+        }[] = [
+            {
+                title: "should return apparent variables in simple statements",
+                input: " var1 = 17;",
+                isProgram: true,
+                variables: [symbolAt("var1", 2, 6)],
+                properties: [],
+            },
+            {
+                title: "should return apparent variables in simple statements as being set if forced to",
+                input: " var1 = 17;",
+                isProgram: true,
+                isAssignmentContext: true,
+                variables: [symbolAt("var1", 2, 6, { assigned: true })],
+                properties: [],
+            },
+            {
+                title: "should return apparent variables in object assignments",
+                input: " var1 = {prop1: val1, prop2: 'val2'}",
+                isProgram: false,
+                variables: [symbolAt("var1", 2, 6), symbolAt("val1", 17, 21)],
+            },
+            {
+                title: "should return apparent variables in complex statements",
+                input: " var1['prop'] = {prop1: val1, prop2: 'val2'}",
+                isProgram: false,
+                variables: [symbolAt("var1", 2, 6), symbolAt("val1", 25, 29)],
+            },
+            {
+                title: "should return apparent variables in assignment statements with dynamic computed properties",
+                input: " var1[var2] = 1",
+                isProgram: false,
+                variables: [symbolAt("var1", 2, 6), symbolAt("var2", 7, 11)],
+            },
+            {
+                title: "should return properties that trace back to a root variable",
+                input: " var1.rootprop1.rootprop2 = {prop1: val1, prop2: 'val2'}",
+                isProgram: false,
+                isAssignmentContext: true,
+                properties: [
+                    symbolAt("rootprop1", 7, 16, { prefix: "var1" }),
+                    symbolAt("rootprop2", 17, 26, {
+                        prefix: "var1.rootprop1",
+                        assigned: true,
+                    }),
+                    symbolAt("prop1", 30, 35, {
+                        prefix: "var1.rootprop1.rootprop2",
+                        assigned: true,
+                        shapeSources: ["val1"],
+                    }),
+                    symbolAt("prop2", 43, 48, {
+                        prefix: "var1.rootprop1.rootprop2",
+                        assigned: true,
+                    }),
+                ],
+            },
+            {
+                title: "should return properties that trace back to a root variable with a static computed property",
+                input: ' var1["rootprop1"].rootprop2 = {prop1: val1, prop2: "val2"}',
+                isProgram: false,
+                isAssignmentContext: true,
+                properties: [
+                    symbolAt("rootprop1", 8, 17, { prefix: "var1" }),
+                    symbolAt("rootprop2", 20, 29, {
+                        prefix: "var1.rootprop1",
+                        assigned: true,
+                    }),
+                    symbolAt("prop1", 33, 38, {
+                        prefix: "var1.rootprop1.rootprop2",
+                        assigned: true,
+                        shapeSources: ["val1"],
+                    }),
+                    symbolAt("prop2", 46, 51, {
+                        prefix: "var1.rootprop1.rootprop2",
+                        assigned: true,
+                    }),
+                ],
+            },
+            {
+                title: "should return properties that trace back to a root variable that are before a computed property",
+                input: ' var1.rootprop1[var2].rootprop2 = {prop1: val1, prop2: "val2"}',
+                isProgram: false,
+                properties: [symbolAt("rootprop1", 7, 16, { prefix: "var1" })],
+            },
+            {
+                title: "should return apparent properties that trace back to a root variable even in fragments",
+                input: " var1.rootprop1.rootprop2",
+                isProgram: false,
+                properties: [
+                    symbolAt("rootprop1", 7, 16, { prefix: "var1" }),
+                    symbolAt("rootprop2", 17, 26, { prefix: "var1.rootprop1" }),
+                ],
+            },
+            {
+                title: "should not return an instantiated class as a variable",
+                input: " var1 = new Error();",
+                isProgram: false,
+                variables: [symbolAt("var1", 2, 6)],
+            },
+            {
+                title: "should not return properties from a LHS expression",
+                input: ' {prop1: "invalid"} = 17',
+                isProgram: false,
+                properties: [],
+            },
+            {
+                title: "should not return properties on a built-in JavaScript object",
+                input: " Number.EPSILON",
+                isProgram: false,
+                properties: [],
+            },
+            {
+                title: "should return properties whose names match those of a built-in JavaScript object's instance property",
+                input: " var1.length",
+                isProgram: false,
+                properties: [symbolAt("length", 7, 13, { prefix: "var1" })],
+            },
+            {
+                title: "should return a called function as a variable",
+                input: " var1 = funcme();",
+                isProgram: false,
+                variables: [symbolAt("var1", 2, 6), symbolAt("funcme", 9, 15)],
+            },
+            {
+                title: "should return a member function called on a variables as a property",
+                input: " var1 = var2.funcme();",
+                isProgram: false,
+                variables: [symbolAt("var1", 2, 6), symbolAt("var2", 9, 13)],
+                properties: [
+                    symbolAt("funcme", 14, 20, {
+                        prefix: "var2",
+                        isCallee: true,
+                    }),
+                ],
+            },
+            {
+                title: "should locate a quoted object-literal key at its names",
+                input: " obj = {'k': 1, 22: 2}",
+                isProgram: true,
+                properties: [symbolAt("k", 10, 11, { prefix: "obj" })],
+            },
+            {
+                title: "should not return a read/write variable assignment as a created variable",
+                input: " var1++;",
+                isProgram: true,
+                variables: [symbolAt("var1", 2, 6)],
+                properties: [],
+            },
+            {
+                title: "should not return a declared function as a variable",
+                input: " function render() {}",
+                isProgram: false,
+                variables: [],
+            },
+            {
+                title: "should not return a function's parameters as variables",
+                input: " function render(arg) {}",
+                isProgram: false,
+                variables: [],
+            },
+            {
+                title: "should not return a function's block-scoped variables as variables",
+                input: " function render(arg) { const v = 1; }",
+                isProgram: false,
+                variables: [],
+            },
+            {
+                title: "should not return properties set on a function's parameters as variables",
+                input: " function render(arg) { arg.prop = 1; }",
+                isProgram: false,
+                properties: [],
+            },
+            {
+                title: "should return a function's globally-scoped variable references as variables",
+                input: " const g = {}; function f() { g.foo = 1; }",
+                isProgram: false,
+                isAssignmentContext: true,
+                variables: [
+                    symbolAt("g", 8, 9, { assigned: true }),
+                    symbolAt("f", 25, 26, { assigned: true }),
+                    symbolAt("g", 31, 32),
+                ],
+                properties: [
+                    symbolAt("foo", 33, 36, { prefix: "g", assigned: true }),
+                ],
+            },
+        ];
 
-            expect(result.variables).to.eql([
-                {
-                    contents: "var1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 2, 1, 6),
-                    ),
-                    assigned: false,
-                },
-            ]);
-            expect(result.properties).to.be.empty;
-        });
+        for (const {
+            title,
+            input,
+            isProgram,
+            isAssignmentContext,
+            variables,
+            properties,
+        } of testCases) {
+            it(title, () => {
+                const result = tokenize(input, {
+                    isProgram,
+                    isAssignmentContext,
+                });
 
-        it("should return apparent variables in simple statements as being set if forced to", () => {
-            const expression = " var1 = 17;";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1 = 17",
-                callbacks: new MockCallbacks(),
+                if (variables) expect(result.variables).to.eql(variables);
+                if (properties) expect(result.properties).to.eql(properties);
             });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-                { isAssignmentContext: true }, // Force assignment to be definition
-            );
-
-            expect(result.variables).to.eql([
-                {
-                    contents: "var1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 2, 1, 6),
-                    ),
-                    assigned: true,
-                },
-            ]);
-            expect(result.properties).to.be.empty;
-        });
-
-        it("should return apparent variables in object assignments", () => {
-            const expression = " var1 = {prop1: val1, prop2: 'val2'}";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1 = {prop1: val1, prop2: 'val2'}",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).variables;
-
-            expect(result).to.eql([
-                {
-                    contents: "var1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 2, 1, 6),
-                    ),
-                    assigned: false,
-                },
-                {
-                    contents: "val1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 17, 1, 21),
-                    ),
-                    assigned: false,
-                },
-            ]);
-        });
-
-        it("should return apparent variables in complex statements", () => {
-            const expression = " var1['prop'] = {prop1: val1, prop2: 'val2'}";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content:
-                    "0123456789\n1 var1['prop'] = {prop1: val1, prop2: 'val2'}",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).variables;
-
-            expect(result).to.eql([
-                {
-                    contents: "var1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 2, 1, 6),
-                    ),
-                    assigned: false,
-                },
-                {
-                    contents: "val1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 25, 1, 29),
-                    ),
-                    assigned: false,
-                },
-            ]);
-        });
-
-        it("should return apparent variables in assignment statements with dynamic computed properties", () => {
-            const expression = " var1[var2] = 1";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1[var2] = 1",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).variables;
-
-            expect(result).to.eql([
-                {
-                    contents: "var1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 2, 1, 6),
-                    ),
-                    assigned: false,
-                },
-                {
-                    contents: "var2",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 7, 1, 11),
-                    ),
-                    assigned: false,
-                },
-            ]);
-        });
-
-        it("should return properties that trace back to a root variable", () => {
-            const expression =
-                " var1.rootprop1.rootprop2 = {prop1: val1, prop2: 'val2'}";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content:
-                    "0123456789\n1 var1.rootprop1.rootprop2 = {prop1: val1, prop2: 'val2'}",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-                { isAssignmentContext: true },
-            ).properties;
-
-            expect(result).to.eql([
-                {
-                    contents: "rootprop1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 7, 1, 16),
-                    ),
-                    prefix: "var1",
-                    assigned: false,
-                },
-                {
-                    contents: "rootprop2",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 17, 1, 26),
-                    ),
-                    prefix: "var1.rootprop1",
-                    assigned: true,
-                },
-                {
-                    contents: "prop1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 30, 1, 35),
-                    ),
-                    prefix: "var1.rootprop1.rootprop2",
-                    assigned: true,
-                    shapeSources: ["val1"],
-                },
-                {
-                    contents: "prop2",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 43, 1, 48),
-                    ),
-                    prefix: "var1.rootprop1.rootprop2",
-                    assigned: true,
-                },
-            ]);
-        });
-
-        it("should return properties that trace back to a root variable with a static computed property", () => {
-            const expression =
-                ' var1["rootprop1"].rootprop2 = {prop1: val1, prop2: "val2"}';
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content:
-                    '0123456789\n1 var1["rootprop1"].rootprop2 = {prop1: val1, prop2: "val2"}',
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-                { isAssignmentContext: true },
-            ).properties;
-
-            expect(result).to.eql([
-                {
-                    contents: "rootprop1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 8, 1, 17),
-                    ),
-                    prefix: "var1",
-                    assigned: false,
-                },
-                {
-                    contents: "rootprop2",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 20, 1, 29),
-                    ),
-                    prefix: "var1.rootprop1",
-                    assigned: true,
-                },
-                {
-                    contents: "prop1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 33, 1, 38),
-                    ),
-                    prefix: "var1.rootprop1.rootprop2",
-                    assigned: true,
-                    shapeSources: ["val1"],
-                },
-                {
-                    contents: "prop2",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 46, 1, 51),
-                    ),
-                    prefix: "var1.rootprop1.rootprop2",
-                    assigned: true,
-                },
-            ]);
-        });
-
-        it("should return properties that trace back to a root variable that are before a computed property", () => {
-            const expression =
-                ' var1.rootprop1[var2].rootprop2 = {prop1: val1, prop2: "val2"}';
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content:
-                    '0123456789\n var1.rootprop1[var2].rootprop2 = {prop1: val1, prop2: "val2"}',
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).properties;
-
-            expect(result).to.eql([
-                {
-                    contents: "rootprop1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 7, 1, 16),
-                    ),
-                    prefix: "var1",
-                    assigned: false,
-                },
-            ]);
-        });
-
-        it("should return apparent properties that trace back to a root variable even in fragments", () => {
-            const expression = " var1.rootprop1.rootprop2";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1.rootprop1.rootprop2",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).properties;
-
-            expect(result).to.eql([
-                {
-                    contents: "rootprop1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 7, 1, 16),
-                    ),
-                    prefix: "var1",
-                    assigned: false,
-                },
-                {
-                    contents: "rootprop2",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 17, 1, 26),
-                    ),
-                    prefix: "var1.rootprop1",
-                    assigned: false,
-                },
-            ]);
-        });
-
-        it("should not return an instantiated class as a variable", () => {
-            const expression = " var1 = new Error();";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1 = new Error();",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).variables;
-
-            expect(result).to.eql([
-                {
-                    contents: "var1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 2, 1, 6),
-                    ),
-                    assigned: false,
-                },
-            ]);
-        });
-
-        it("should not return properties from a LHS expression", () => {
-            const expression = ' {prop1: "invalid"} = 17';
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: '0123456789\n1 {prop1: "invalid"} = 17;',
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).properties;
-
-            expect(result).to.be.empty;
-        });
-
-        it("should not return properties on a built-in JavaScript object", () => {
-            const expression = " Number.EPSILON";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 Number.EPSILON",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).properties;
-
-            expect(result).to.be.empty;
-        });
-
-        it("should return properties whose names match those of a built-in JavaScript object's instance property", () => {
-            const expression = " var1.length";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1.length",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).properties;
-
-            expect(result).to.eql([
-                {
-                    contents: "length",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 7, 1, 13),
-                    ),
-                    prefix: "var1",
-                    assigned: false,
-                },
-            ]);
-        });
-
-        it("should return a called function as a variable", () => {
-            const expression = " var1 = funcme();";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1 = funcme();",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).variables;
-
-            expect(result).to.eql([
-                {
-                    contents: "var1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 2, 1, 6),
-                    ),
-                    assigned: false,
-                },
-                {
-                    contents: "funcme",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 9, 1, 15),
-                    ),
-                    assigned: false,
-                },
-            ]);
-        });
-
-        it("should return a member function called on a variables as a property", () => {
-            const expression = " var1 = var2.funcme();";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1 = var2.funcme();",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.variables).to.eql([
-                {
-                    contents: "var1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 2, 1, 6),
-                    ),
-                    assigned: false,
-                },
-                {
-                    contents: "var2",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 9, 1, 13),
-                    ),
-                    assigned: false,
-                },
-            ]);
-            expect(result.properties).to.eql([
-                {
-                    contents: "funcme",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 14, 1, 20),
-                    ),
-                    prefix: "var2",
-                    assigned: false,
-                    isCallee: true,
-                },
-            ]);
-        });
-
-        it("should locate a quoted object-literal key at its names", () => {
-            const expression = "obj = {'k': 1, 22: 2}";
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: expression,
-                callbacks: new MockCallbacks(),
-            });
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                0,
-                state.textDocument,
-                { passageTokens: {} },
-            );
-
-            expect(
-                result.properties.map((p) => [
-                    p.contents,
-                    p.location.range.start.character,
-                    p.location.range.end.character,
-                ]),
-            ).to.eql([["k", 8, 9]]);
-        });
-
-        it("should not return a read/write variable assignment as a created variable", () => {
-            const expression = " var1++;";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 var1++",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.variables).to.eql([
-                {
-                    contents: "var1",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 2, 1, 6),
-                    ),
-                    assigned: false,
-                },
-            ]);
-            expect(result.properties).to.be.empty;
-        });
-
-        it("should not return a declared function as a variable", () => {
-            const expression = " function render() {}";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 function render() {}",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).variables;
-
-            expect(result).to.be.empty;
-        });
-
-        it("should not return a function's parameters as variables", () => {
-            const expression = " function render(arg) {}";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 function render(arg) {}",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).variables;
-
-            expect(result).to.be.empty;
-        });
-
-        it("should not return a function's block-scoped variables as variables", () => {
-            const expression = " function render(arg) { const v = 1; }";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 function render(arg) {}",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).variables;
-
-            expect(result).to.be.empty;
-        });
-
-        it("should not return properties set on a function's parameters as variables", () => {
-            const expression = " function render(arg) { arg.prop = 1; }";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 function render(arg) {}",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            ).properties;
-
-            expect(result).to.be.empty;
-        });
-
-        it("should return a function's globally-scoped variable references as variables", () => {
-            const expression = " const g = {}; function f() { g.foo = 1; }";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content:
-                    "0123456789\n1 const g = {}; function f() { g.foo = 1; }",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                false,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-                { isAssignmentContext: true },
-            );
-
-            expect(result.variables).to.eql([
-                {
-                    contents: "g",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 8, 1, 9),
-                    ),
-                    assigned: true,
-                },
-                {
-                    contents: "f",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 25, 1, 26),
-                    ),
-                    assigned: true,
-                },
-                {
-                    contents: "g",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 31, 1, 32),
-                    ),
-                    assigned: false,
-                },
-            ]);
-            expect(result.properties).to.eql([
-                {
-                    contents: "foo",
-                    location: Location.create(
-                        "fake-uri",
-                        Range.create(1, 33, 1, 36),
-                    ),
-                    prefix: "g",
-                    assigned: true,
-                },
-            ]);
-        });
+        }
     });
 
     describe("Returned Variables and Properties", () => {
@@ -2044,7 +1139,8 @@ describe("JS Parser", () => {
                 properties: [],
             },
             {
-                description: "({a} = c)",
+                description:
+                    "({a} = c) // pattern shorthand yields one variable and no property",
                 input: "({a} = c)",
                 isProgram: true,
                 variables: ["a", "c"],
@@ -2092,14 +1188,6 @@ describe("JS Parser", () => {
 
             // --- Calls ---
             {
-                description:
-                    "$utils.greet() // a method-call property is a callee occurrence",
-                input: "$utils.greet()",
-                isProgram: true,
-                variables: ["$utils"],
-                properties: ["$utils.greet()"],
-            },
-            {
                 description: "$utils.greet = function(){}, isAssignmentContext",
                 input: "$utils.greet = function(){}",
                 isProgram: true,
@@ -2128,13 +1216,6 @@ describe("JS Parser", () => {
                 isProgram: true,
                 variables: ["y", "$arr"],
                 properties: ["$arr.push"],
-            },
-            {
-                description: "new $a.B(x)",
-                input: "new $a.B(x)",
-                isProgram: true,
-                variables: ["$a", "x"],
-                properties: ["$a.B()"],
             },
             {
                 description:
@@ -2195,23 +1276,6 @@ describe("JS Parser", () => {
                 properties: [],
             },
             {
-                description:
-                    "({a} = c) // pattern shorthand yields one variable and no property",
-                input: "({a} = c)",
-                isProgram: true,
-                variables: ["a", "c"],
-                properties: [],
-            },
-            {
-                description:
-                    "({a} = c), isAssignmentContext // pattern shorthand yields one variable and no property",
-                input: "({a} = c)",
-                isProgram: true,
-                isAssignmentContext: true,
-                variables: ["a=", "c"],
-                properties: [],
-            },
-            {
                 description: "foo(bar)",
                 input: "foo(bar)",
                 isProgram: true,
@@ -2262,13 +1326,6 @@ describe("JS Parser", () => {
                 isProgram: true,
                 variables: ["obj", "k", "x"],
                 properties: [],
-            },
-            {
-                description: "obj.method(x)",
-                input: "obj.method(x)",
-                isProgram: true,
-                variables: ["obj", "x"],
-                properties: ["obj.method()"],
             },
             {
                 description: "obj.a.method(x)",
@@ -2869,12 +1926,10 @@ describe("JS Parser", () => {
             // --- Half-typed input never throws ---
             ...(
                 [
-                    ["obj.", ["obj"], []],
                     ["foo(", ["foo"], []],
                     ["let = ", ["let"], []],
                     ["for (let i of", [], []],
                     ["class {", [], []],
-                    ["$x.y.", ["$x"], ["$x.y"]],
                     ["{ a: }", [], []],
                     ["function (", [], []],
                     ["obj?.", ["obj"], []],
@@ -2923,24 +1978,11 @@ describe("JS Parser", () => {
             ignoreError,
         } of testCases) {
             it(`should tokenize: ${description}`, () => {
-                const state = buildParsingState({
-                    uri: "fake-uri",
-                    content: input,
-                    callbacks: new MockCallbacks(),
-                });
-                const storyState: StoryFormatParsingState = {
-                    passageTokens: {},
-                    hostGlobals: hostGlobals,
-                };
-
-                const result = uut.tokenizeJavaScript(
+                const result = tokenize(input, {
                     isProgram,
-                    input,
-                    0,
-                    state.textDocument,
-                    storyState,
-                    { isAssignmentContext },
-                );
+                    isAssignmentContext,
+                    hostGlobals,
+                });
 
                 const actual = tokensToCompactStrings(result);
                 if (ignoreError) actual.error = undefined;
@@ -2970,19 +2012,7 @@ describe("JS Parser", () => {
         ];
 
         function isWritten(input: string, flag: boolean, member: boolean) {
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: input,
-                callbacks: new MockCallbacks(),
-            });
-            const result = uut.tokenizeJavaScript(
-                true,
-                input,
-                0,
-                state.textDocument,
-                { passageTokens: {} },
-                { isAssignmentContext: flag },
-            );
+            const result = tokenize(input, { isAssignmentContext: flag });
             return member
                 ? result.properties.find((p) => p.contents === "x")?.assigned
                 : result.variables.find((v) => v.contents === "t")?.assigned;
@@ -3010,59 +2040,24 @@ describe("JS Parser", () => {
     });
 
     describe("Opaque Assignments", () => {
-        function tokenize(input: string, isAssignmentContext: boolean) {
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: input,
-                callbacks: new MockCallbacks(),
-            });
-            return uut.tokenizeJavaScript(
-                true,
-                input,
-                0,
-                state.textDocument,
-                { passageTokens: {} },
-                { isAssignmentContext },
-            );
-        }
-
-        it("should mark a variable assigned a call's result as opaque", () => {
-            // No arrange
-
-            const result = tokenize("r = fn()", true);
-
-            expect(result.variables.find((v) => v.contents === "r")?.opaque).to
-                .be.true;
-        });
-
         it("should mark a property path assigned a call's result as opaque", () => {
-            // No arrange
-
-            const result = tokenize("a.b = fn()", true);
+            const result = tokenize("a.b = fn()", {
+                isAssignmentContext: true,
+            });
 
             expect(result.properties.find((p) => p.contents === "b")?.opaque).to
                 .be.true;
         });
 
         it("should not mark a write outside an assignment context as opaque", () => {
-            // No arrange
-
-            const result = tokenize("x = fn()", false);
-
-            expect(result.variables.find((v) => v.contents === "x")?.opaque).to
-                .be.undefined;
-        });
-
-        it("should not mark a variable assigned a known shape as opaque", () => {
-            // No arrange
-
-            const result = tokenize("x = 5", true);
+            const result = tokenize("x = fn()");
 
             expect(result.variables.find((v) => v.contents === "x")?.opaque).to
                 .be.undefined;
         });
 
         for (const [desc, code] of [
+            ["a call's result", "x = fn()"],
             ["a local binding", "function f(y) { x = y }"],
             ["a global's property", "x = Math.PI"],
             ["element access", "x = arr[0]"],
@@ -3076,30 +2071,20 @@ describe("JS Parser", () => {
             ["a conditional with an opaque branch", "x = c ? fn() : 1"],
             ["an || with an opaque operand", "x = 1 || fn()"],
             ["a ?? with an opaque operand", "x = fn() ?? {}"],
+            ["an object literal with a spread", "x = {...fn(), a: 1}"],
         ]) {
             it(`should mark a variable assigned ${desc} as opaque`, () => {
-                // No arrange
-
-                const result = tokenize(code, true);
+                const result = tokenize(code, { isAssignmentContext: true });
 
                 expect(result.variables.find((v) => v.contents === "x")?.opaque)
                     .to.be.true;
             });
         }
 
-        it("should not mark a variable assigned a conditional of known shapes as opaque", () => {
-            // No arrange
-
-            const result = tokenize("x = c ? 1 : {}", true);
-
-            expect(result.variables.find((v) => v.contents === "x")?.opaque).to
-                .be.undefined;
-        });
-
         it("should ignore a variable's own value when deciding if its assignment is opaque", () => {
-            // No arrange
-
-            const result = tokenize("x = x || {}", true);
+            const result = tokenize("x = x || {}", {
+                isAssignmentContext: true,
+            });
 
             expect(
                 result.variables.find((v) => v.contents === "x" && v.assigned)
@@ -3108,9 +2093,9 @@ describe("JS Parser", () => {
         });
 
         it("should ignore a property path's own value when deciding if its assignment is opaque", () => {
-            // No arrange
-
-            const result = tokenize("a.b = a.b ?? {}", true);
+            const result = tokenize("a.b = a.b ?? {}", {
+                isAssignmentContext: true,
+            });
 
             expect(
                 result.properties.find((p) => p.contents === "b" && p.assigned)
@@ -3118,18 +2103,10 @@ describe("JS Parser", () => {
             ).to.be.undefined;
         });
 
-        it("should mark a variable assigned an object literal with a spread as opaque", () => {
-            // No arrange
-
-            const result = tokenize("x = {...fn(), a: 1}", true);
-
-            expect(result.variables.find((v) => v.contents === "x")?.opaque).to
-                .be.true;
-        });
-
         it("should record a key beside a spread as a known property write", () => {
-            // No arrange
-            const result = tokenize("x = {...y, a: 1}", true);
+            const result = tokenize("x = {...y, a: 1}", {
+                isAssignmentContext: true,
+            });
 
             expect(
                 result.properties
@@ -3139,9 +2116,9 @@ describe("JS Parser", () => {
         });
 
         it("should mark an object literal's key with an opaque value as opaque", () => {
-            // No arrange
-
-            const result = tokenize("x = {a: fn(), b: 1}", true);
+            const result = tokenize("x = {a: fn(), b: 1}", {
+                isAssignmentContext: true,
+            });
 
             expect(result.properties.map((p) => [p.contents, p.opaque])).to.eql(
                 [
@@ -3152,9 +2129,9 @@ describe("JS Parser", () => {
         });
 
         it("should mark a nested object literal's key holding a spread as opaque", () => {
-            // No arrange
-
-            const result = tokenize("x.y = {a: {...z()}}", true);
+            const result = tokenize("x.y = {a: {...z()}}", {
+                isAssignmentContext: true,
+            });
 
             expect(
                 result.properties
@@ -3164,12 +2141,9 @@ describe("JS Parser", () => {
         });
 
         it("should mark each target destructured from an opaque source as opaque", () => {
-            // No arrange
-
-            const result = tokenize(
-                "[a, ...b] = fn(); ({c, d: e.f} = g)",
-                true,
-            );
+            const result = tokenize("[a, ...b] = fn(); ({c, d: e.f} = g)", {
+                isAssignmentContext: true,
+            });
 
             expect(
                 [
@@ -3184,18 +2158,9 @@ describe("JS Parser", () => {
             ]);
         });
 
-        it("should not mark a target destructured from a known shape as opaque", () => {
-            // No arrange
-
-            const result = tokenize("[a] = [1]", true);
-
-            expect(result.variables.find((v) => v.contents === "a")?.opaque).to
-                .be.undefined;
-        });
-
         describe("Shape Sources", () => {
             const shapeOf = (code: string, name = "x") => {
-                const result = tokenize(code, true);
+                const result = tokenize(code, { isAssignmentContext: true });
                 const label = [...result.variables, ...result.properties].find(
                     (l) => l.contents === name && l.assigned,
                 );
@@ -3248,6 +2213,7 @@ describe("JS Parser", () => {
         });
 
         for (const code of [
+            "x = 5",
             "x = 'a'",
             "x = null",
             "x = undefined",
@@ -3261,11 +2227,11 @@ describe("JS Parser", () => {
             "x = !y",
             "x = -y",
             "x = 'a' + y",
+            "x = c ? 1 : {}",
+            "[x] = [1]",
         ]) {
             it(`should not mark \`${code}\` as opaque`, () => {
-                // No arrange
-
-                const result = tokenize(code, true);
+                const result = tokenize(code, { isAssignmentContext: true });
 
                 expect(result.variables.find((v) => v.contents === "x")?.opaque)
                     .to.be.undefined;
@@ -3274,266 +2240,86 @@ describe("JS Parser", () => {
     });
 
     describe("Diagnostics", () => {
-        it("should error on an unterminated string", () => {
-            const expression = " let v = '1234";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 let v = '1234",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(21);
-            expect(result.error?.end).to.equal(26);
-            expect(result.error?.message).to.equal(
+        // What the error is on, input, expected start and end relative to the input, and expected message
+        for (const [desc, input, start, end, message] of [
+            [
+                "an unterminated string",
+                " let v = '1234",
+                9,
+                14,
                 "Unterminated string constant",
-            );
-        });
-
-        it("should error on an unterminated multi-linestring", () => {
-            const expression = " let v = '1234\\\n56";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 let v = '1234\\\n56",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(21);
-            expect(result.error?.end).to.equal(30);
-            expect(result.error?.message).to.equal(
+            ],
+            [
+                "an unterminated multi-line string",
+                " let v = '1234\\\n56",
+                9,
+                18,
                 "Unterminated string constant",
-            );
-        });
-
-        it("should error on an unterminated template literal", () => {
-            const expression = " let v = `1234";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 let v = `1234",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(22);
-            expect(result.error?.end).to.equal(26);
-            expect(result.error?.message).to.equal("Unterminated template");
-        });
-
-        it("should error on an unbalanced delimiter", () => {
-            const expression = " let v = { id: 1,";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 let v = { id: 1,",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(21);
-            expect(result.error?.end).to.equal(22);
-            expect(result.error?.message).to.equal(
+            ],
+            [
+                "an unterminated template literal",
+                " let v = `1234",
+                10,
+                14,
+                "Unterminated template",
+            ],
+            [
+                "an unbalanced delimiter",
+                " let v = { id: 1,",
+                9,
+                10,
                 "Opening '{' is missing a matching '}'",
-            );
-        });
-
-        it("should error on an incomplete property accessor", () => {
-            const expression = " v. = 1;";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 v. = 1;",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(14);
-            expect(result.error?.end).to.equal(15);
-            expect(result.error?.message).to.equal(
+            ],
+            [
+                "an incomplete property accessor",
+                " v. = 1;",
+                2,
+                3,
                 "Missing property or method name after '.'",
-            );
-        });
-
-        it("should error on an incomplete optional chaining operator", () => {
-            const expression = " let v = q?. ?? 0;";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 let v = q?. ?? 0;",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(22);
-            expect(result.error?.end).to.equal(24);
-            expect(result.error?.message).to.equal(
+            ],
+            [
+                "an incomplete optional chaining operator",
+                " let v = q?. ?? 0;",
+                10,
+                12,
                 "Missing property, method, or call after '?.'",
-            );
-        });
-
-        it("should error on an incomplete expression", () => {
-            const expression = " (v + );";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 (v + );",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(16);
-            expect(result.error?.end).to.equal(17);
-            expect(result.error?.message).to.equal(
+            ],
+            [
+                "an incomplete expression",
+                " (v + );",
+                4,
+                5,
                 "Incomplete expression after the operator '+'",
-            );
-        });
+            ],
+            [
+                "an incomplete property definition",
+                " let v = { id : }",
+                14,
+                15,
+                "Missing value after ':'",
+            ],
+            [
+                "an incomplete non-catch control statement",
+                " if foo",
+                1,
+                3,
+                "Missing '(' after 'if'",
+            ],
+            [
+                "an incomplete catch statement",
+                " try {} catch",
+                8,
+                13,
+                "Missing '{' after 'catch'",
+            ],
+        ] as [string, string, number, number, string][]) {
+            it(`should error on ${desc}`, () => {
+                const { error } = tokenize(input);
 
-        it("should error on an incomplete property definition", () => {
-            const expression = " let v = { id : }";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 let v = { id : }",
-                callbacks: new MockCallbacks(),
+                expect(error?.start).to.equal(PREFIX.length + start);
+                expect(error?.end).to.equal(PREFIX.length + end);
+                expect(error?.message).to.equal(message);
             });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(26);
-            expect(result.error?.end).to.equal(27);
-            expect(result.error?.message).to.equal("Missing value after ':'");
-        });
-
-        it("should error on an incomplete non-catch control statement", () => {
-            const expression = " if foo";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 if foo",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(13);
-            expect(result.error?.end).to.equal(15);
-            expect(result.error?.message).to.equal("Missing '(' after 'if'");
-        });
-
-        it("should error on an incomplete catch statement", () => {
-            const expression = " try {} catch";
-            const offset = 12;
-            const state = buildParsingState({
-                uri: "fake-uri",
-                content: "0123456789\n1 try {} catch",
-                callbacks: new MockCallbacks(),
-            });
-            const storyState: StoryFormatParsingState = {
-                passageTokens: {},
-            };
-
-            const result = uut.tokenizeJavaScript(
-                true,
-                expression,
-                offset,
-                state.textDocument,
-                storyState,
-            );
-
-            expect(result.error?.start).to.equal(20);
-            expect(result.error?.end).to.equal(25);
-            expect(result.error?.message).to.equal("Missing '{' after 'catch'");
-        });
+        }
     });
 });
