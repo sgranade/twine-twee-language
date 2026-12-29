@@ -291,7 +291,8 @@ export function validateAndCleanStory(story: Story): string | undefined {
     if (story.storyData === undefined) {
         throw new Error("Story has no story data");
     }
-    if (story.storyData.start === undefined) {
+    // Like Tweego, treat an empty start as if it weren't set
+    if (!story.storyData.start) {
         story.storyData.start = "Start";
     }
     if (

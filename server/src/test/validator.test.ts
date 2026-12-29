@@ -294,6 +294,31 @@ describe("Validator", () => {
             expect(result[0].message).to.contain("Cannot find this passage");
         });
 
+        for (const [start, missing] of [
+            ["Menu", false],
+            ["", false],
+            ["Nowhere", true],
+        ] as const) {
+            it(`should ${missing ? "flag" : "not flag"} a StoryData start of "${start}"`, async () => {
+                const document = TextDocument.create(
+                    "file:///story.tw",
+                    "twee3",
+                    1,
+                    `:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "start": "${start}"}\n\n:: Menu\nHi\n`,
+                );
+                const index = new Index();
+                updateProjectIndex(document, ParseLevel.Full, index);
+
+                const result = await uut.generateDiagnostics(document, index);
+
+                const found = result.map(({ code, range }) => [
+                    code === DiagnosticCodes.MissingPassage,
+                    document.getText(range),
+                ]);
+                expect(found).to.eql(missing ? [[true, start]] : []);
+            });
+        }
+
         it("should support disabling missing passage reference errors", async () => {
             const document = TextDocument.create(
                 "test-uri",

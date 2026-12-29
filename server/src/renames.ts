@@ -9,14 +9,13 @@ import {
     WorkspaceEdit,
 } from "vscode-languageserver";
 
-import { escapeHeaderTag } from "@tt3/shared";
 import { getStoryFormatParser } from "./passage-text-parsers";
 import {
     ConfigFileText,
     refuseRename,
     RenameRefusal,
 } from "./passage-text-parsers/types";
-import { renamePassage } from "./passage-text-parsers/rename-edits";
+import { renamePassage, renameTag } from "./passage-text-parsers/rename-edits";
 import { ProjectIndex, TwineSymbolKind } from "./project-index";
 import { getReferencesToSymbolAt } from "./references";
 import { positionInRange } from "./utilities";
@@ -219,15 +218,16 @@ export function generateRenames(
             transport,
         );
     }
-    // Tags are only in headers
-    const newText =
-        symbol.kind === TwineSymbolKind.Tag
-            ? escapeHeaderTag(newName)
-            : newName;
+    if (symbol.kind === TwineSymbolKind.Tag) {
+        return toWorkspaceEdit(
+            renameTag(symbol.contents, locationsToChange, index, newName),
+            transport,
+        );
+    }
     const changes: { [uri: DocumentUri]: TextEdit[] } = {};
     for (const location of locationsToChange) {
         (changes[location.uri] ??= []).push(
-            TextEdit.replace(location.range, newText),
+            TextEdit.replace(location.range, newName),
         );
     }
     return toWorkspaceEdit(changes, transport);

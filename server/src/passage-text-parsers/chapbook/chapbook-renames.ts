@@ -7,7 +7,7 @@ import {
 
 import { renamedStringText } from "../../js-strings";
 import { readTwineLink } from "../../parser";
-import { ProjectIndex, TwineSymbolKind, WrittenIn } from "../../project-index";
+import { ProjectIndex, TwineSymbolKind } from "../../project-index";
 import { isIdentifierName, isReservedWord } from "../../script-analysis";
 import {
     RenameRefusal,
@@ -16,6 +16,7 @@ import {
 } from "../types";
 import {
     findReferenceAt,
+    PassageTextWrittenIn,
     refuseBrokenLinks,
     renamedText,
     renameOccurrences,
@@ -80,7 +81,7 @@ function describeLocationPassageOrFile(
  */
 function renamedReferenceText(
     name: string,
-    writtenIn: WrittenIn["writtenIn"],
+    writtenIn: PassageTextWrittenIn,
 ): string {
     switch (writtenIn) {
         case "double-quoted-string":

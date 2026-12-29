@@ -102,11 +102,12 @@ export function shorthandValueFlag(isValue: boolean): Shorthand {
 export interface WrittenIn {
     /**
      * The kind of HTML attribute value, JavaScript string, SugarCube bareword
-     * argument, or link the reference is in, if it's in one. The reference's
-     * contents are the name that the source text stands for, with any HTML
-     * entities or JavaScript escapes decoded. Its location covers the text as
-     * it's written, without the quotes. Numbers count as barewords, so `007`
-     * is a bareword whose contents are `7`.
+     * argument, JSON string (in `StoryData`) or link the reference is in, if
+     * it's in one. The reference's contents are the name that the source text
+     * stands for, with any HTML entities, JavaScript escapes or JSON escapes
+     * decoded. Its location covers the text as it's written, without the
+     * quotes. Numbers count as barewords, so `007` is a bareword whose contents
+     * are `7`.
      *
      * For a link, it's the link's form, which limits the names it can take.
      * An image's link takes the same names as `[[text|target]]`, so it counts
@@ -119,6 +120,7 @@ export interface WrittenIn {
         | "double-quoted-string"
         | "single-quoted-string"
         | "sugarcube-bareword"
+        | "json-string"
         | "link-target-only"
         | "link-after-bar"
         | "link-after-arrow"

@@ -1,6 +1,6 @@
 import { renamedStringText } from "../../js-strings";
-import { WrittenIn } from "../../project-index";
 import { escapeStringText } from "../../utilities";
+import { PassageTextWrittenIn } from "../rename-edits";
 import { parseSquareBracketedMarkup } from "./sc2/sc2-lexer-parser";
 import { encodeForAttribute } from "./sugarcube-html-entities";
 
@@ -53,7 +53,7 @@ export function readSugarCubeLink(text: string): string | undefined {
  */
 export function renamedReferenceText(
     name: string,
-    writtenIn: WrittenIn["writtenIn"],
+    writtenIn: PassageTextWrittenIn,
 ): string {
     switch (writtenIn) {
         case "double-quoted-attribute":

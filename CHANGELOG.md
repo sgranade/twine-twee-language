@@ -6,6 +6,7 @@ Changes to the extension.
 
 ### Added
 
+- A `start` in `StoryData` that names a missing passage now gets "Cannot find this passage".
 - SugarCube: Typing a container macro's opening tag (like `<<if $x>>`) now adds its closing tag after the cursor if it doesn't already have one. This works for container widgets and container macros that your scripts add, too. Nothing's added if there's text right after the cursor. To turn this off, use the new `twineTweeLanguage.sugarCube.autoCloseContainerMacros` setting.
 - SugarCube: Typing `>>` after completing a container macro's name (like `<<for _i range 3>>`) no longer leaves an extra `>` or `>>` before its closing tag. The same setting as above turns this off.
 - SugarCube: Passage names in `StoryInterface` are now completed, checked, found, and renamed in both the `data-passage` and `data-init-passage` attributes.
@@ -25,10 +26,12 @@ Changes to the extension.
     - Renaming them now escapes brackets, braces and backslashes where it's written in a passage header.
     - It also drops spaces around the new name and refuses to rename a passage to a name that's empty or a tag to one with a space.
     - Renaming one whose name is escaped in its header (like `:: A \[b\]`) now offers its real name to edit (like `A [b]`).
+    - It now also renames it in `StoryData`'s `start` and `tag-colors` (if they're there).
 - A bracket or brace after an escaped backslash in a passage header, like the last one in `:: P [z a\\]`, is no longer taken as escaped.
 - The same goes for headers when building a story, which gave the wrong passage name or a "Tags aren't formatted correctly" error.
 - We now refuse to rename a passage if, in the story format, a link to it can't take the new name, and the message shows a link that would break.
 - Completing a tag in a passage header now escapes any brackets, braces and backslashes in it.
+- An empty `start` in `StoryData` now starts the story at the `Start` passage.
 - Chapbook: Renaming a passage no longer breaks inserts like `{embed passage: 'Menu'}` if the new name has quotes or backslashes in it.
 - Chapbook: Escapes in inserts that name a passage are now decoded to match how Chapbook does it.
 - Chapbook: Renaming a passage no longer makes two edits to the same text in `{link to: "Menu"}`.

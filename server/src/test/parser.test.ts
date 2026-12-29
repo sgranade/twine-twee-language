@@ -1101,6 +1101,84 @@ describe("Server Twine Parser", () => {
                 });
             });
 
+            // Each row is [description, StoryData's JSON, each reference's
+            // [name, source text, kind]]
+            for (const [description, json, expected] of [
+                [
+                    "the start passage and tag colors as references",
+                    '{"start": "Menu", "tag-colors": {"foo": "red", "bar": "blue"}}',
+                    [
+                        ["Menu", "Menu", TwineSymbolKind.Passage],
+                        ["foo", "foo", TwineSymbolKind.Tag],
+                        ["bar", "bar", TwineSymbolKind.Tag],
+                    ],
+                ],
+                [
+                    "decoded names at their source text",
+                    String.raw`{"start": "Say \"hi\"", "tag-colors": {"caf\u00e9\\": "red"}}`,
+                    [
+                        [
+                            'Say "hi"',
+                            String.raw`Say \"hi\"`,
+                            TwineSymbolKind.Passage,
+                        ],
+                        [
+                            "caf\u00e9\\",
+                            String.raw`caf\u00e9\\`,
+                            TwineSymbolKind.Tag,
+                        ],
+                    ],
+                ],
+                [
+                    "a tag whose color isn't a string",
+                    '{"tag-colors": {"foo": 3}}',
+                    [["foo", "foo", TwineSymbolKind.Tag]],
+                ],
+                ["no empty start", '{"start": ""}', []],
+                ["no empty tag", '{"tag-colors": {"": "red"}}', []],
+                ["no start that isn't a string", '{"start": 17}', []],
+                ["no unclosed start", '{"start": "Menu\n}', []],
+                [
+                    "no tag colors that aren't an object",
+                    '{"tag-colors": "foo"}',
+                    [],
+                ],
+            ] as [string, string, [string, string, TwineSymbolKind][]][]) {
+                it(`should capture ${description} in StoryData`, () => {
+                    const callbacks = new MockCallbacks();
+                    const doc = buildDocument({
+                        uri: "fake-uri",
+                        content: `:: StoryData\n${json}\n\n:: Other\nText`,
+                    });
+
+                    uut.parse(
+                        doc,
+                        callbacks,
+                        ParseLevel.Full,
+                        undefined,
+                        noStoryFormatParser,
+                    );
+
+                    expect(callbacks.references).to.eql(
+                        expected.map(([contents, source, kind]) => {
+                            const start = doc.getText().indexOf(source);
+                            return {
+                                contents,
+                                location: Location.create(
+                                    "fake-uri",
+                                    Range.create(
+                                        doc.positionAt(start),
+                                        doc.positionAt(start + source.length),
+                                    ),
+                                ),
+                                kind,
+                                writtenIn: "json-string",
+                            };
+                        }),
+                    );
+                });
+            }
+
             it("should call back on StoryData with the zoom level included", () => {
                 const callbacks = new MockCallbacks();
                 const storyData = buildStoryData({ zoom: 0.83 });

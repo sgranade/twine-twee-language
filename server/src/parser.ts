@@ -729,6 +729,45 @@ function parseStoryTitlePassage(
 }
 
 /**
+ * Parse a string in StoryData that names a passage or tag.
+ *
+ * @param node The string's JSON node.
+ * @param passageText Text contents of the StoryData passage.
+ * @param textIndex Index of the text contents in the document.
+ * @param kind Kind of symbol that the string names.
+ * @param state Parsing state.
+ */
+function parseStoryDataReference(
+    { offset, length }: { offset: number; length: number },
+    passageText: string,
+    textIndex: number,
+    kind: TwineSymbolKind.Passage | TwineSymbolKind.Tag,
+    state: ParsingState,
+): void {
+    const source = passageText.slice(offset, offset + length);
+    let contents: unknown;
+    try {
+        contents = JSON.parse(source);
+    } catch {
+        // The JSON parser puts up with unclosed and unquoted strings, but we
+        // can't tell what they name
+        return;
+    }
+    // Builders take an empty start as unset, and a tag can't be empty
+    if (typeof contents !== "string" || contents === "") return;
+    state.callbacks.onSymbolReference({
+        contents,
+        location: createLocationFor(
+            source.slice(1, -1),
+            textIndex + offset + 1,
+            state.textDocument,
+        ),
+        kind,
+        writtenIn: "json-string",
+    });
+}
+
+/**
  * Parse the contents of a StoryData passage.
  *
  * @param passageText Text contents of the StoryData passage.
@@ -768,6 +807,13 @@ function parseStoryDataPassage(
                     storyFormat.formatVersion = kid.valueNode.value;
                 } else if (kid.keyNode.value === "start") {
                     storyData.start = kid.valueNode.value;
+                    parseStoryDataReference(
+                        kid.valueNode,
+                        passageText,
+                        textIndex,
+                        TwineSymbolKind.Passage,
+                        state,
+                    );
                 }
             } else if (
                 kid.valueNode?.type === "number" &&
@@ -780,6 +826,13 @@ function parseStoryDataPassage(
             ) {
                 storyData.tagColors = {};
                 for (const prop of kid.valueNode.properties) {
+                    parseStoryDataReference(
+                        prop.keyNode,
+                        passageText,
+                        textIndex,
+                        TwineSymbolKind.Tag,
+                        state,
+                    );
                     if (prop.valueNode?.type === "string") {
                         storyData.tagColors[prop.keyNode.value] =
                             prop.valueNode.value;

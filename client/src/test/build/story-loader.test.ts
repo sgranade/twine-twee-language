@@ -827,6 +827,27 @@ describe("Twee Story File Loader", () => {
             expect(story.storyData?.start).to.eql("Start");
         });
 
+        it("should set the start passage to Start if it's empty", () => {
+            const story: Story = {
+                passages: [
+                    {
+                        name: "Start",
+                        isScript: false,
+                        isStylesheet: false,
+                        text: "",
+                    },
+                ],
+                storyData: {
+                    ifid: "62891577-8D8E-496F-B46C-9FF0194C0EAC",
+                    start: "",
+                },
+            };
+
+            uut.validateAndCleanStory(story);
+
+            expect(story.storyData?.start).to.eql("Start");
+        });
+
         it("should throw an error if the start passage doesn't exist", () => {
             const story: Story = {
                 passages: [

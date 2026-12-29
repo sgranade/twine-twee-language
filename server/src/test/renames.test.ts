@@ -16,6 +16,7 @@ import { StoryFormatParser } from "../passage-text-parsers/types";
 import { updateProjectIndex, updateScriptFileIndex } from "../indexer";
 import { ParseLevel } from "../parser-types";
 import { Index, ScriptFileRole, TwineSymbolKind } from "../project-index";
+import { getReferencesToSymbolAt } from "../references";
 import { buildPassage } from "./builders";
 
 import * as uut from "../renames";
@@ -89,6 +90,20 @@ describe("Renames", () => {
             ...["SugarCube", "Chapbook", "Unknown"].flatMap((format) => [
                 [format, "A [b]", String.raw`:: A \[b\]`, String.raw`A \[b\]`],
                 [format, "a[b", String.raw`:: P [a\[b]`, String.raw`a\[b`],
+                // Names in StoryData
+                [
+                    format,
+                    'Say "hi"',
+                    ":: StoryData\n" + String.raw`{"start": "Say \"hi\""}`,
+                    String.raw`Say \"hi\"`,
+                ],
+                [
+                    format,
+                    String.raw`a\b`,
+                    ":: StoryData\n" +
+                        String.raw`{"tag-colors": {"a\\b": "red"}}`,
+                    String.raw`a\\b`,
+                ],
             ]),
         ]) {
             it(`should offer ${name} as the name to edit for ${text} in ${format}`, () => {
@@ -552,20 +567,23 @@ describe("Renames", () => {
             }
         });
 
-        describe("Headers", () => {
+        describe("Headers and StoryData", () => {
             const storyData = (format: string) =>
-                `:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "${format}", "format-version": "2.3.0"}\n\n`;
+                `:: StoryData\n{"ifid": "11111111-DEFA-4F70-B7A2-27742230C0FC", "format": "${format}", "format-version": "2.3.0"`;
 
             /**
-             * Rename the symbol that starts at `|` in a story's text.
+             * Rename the symbol that starts at `|` in a story's text. Text
+             * that starts with a comma adds properties to StoryData.
              */
             function rename(format: string, marked: string, newName: string) {
-                const at = storyData(format).length + marked.indexOf("|");
+                const before =
+                    storyData(format) + (marked.startsWith(",") ? "" : "}\n\n");
+                const at = before.length + marked.indexOf("|");
                 const doc = TextDocument.create(
                     "file:///story.tw",
                     "twee3",
                     1,
-                    storyData(format) + marked.replace("|", ""),
+                    before + marked.replace("|", ""),
                 );
                 const index = new Index();
                 updateProjectIndex(doc, ParseLevel.Full, index);
@@ -579,7 +597,7 @@ describe("Renames", () => {
                     TextDocument.applyEdits(
                         doc,
                         (result as WorkspaceEdit).changes![doc.uri],
-                    ).slice(storyData(format).length);
+                    ).slice(before.length);
                 return { result, renamed };
             }
 
@@ -607,6 +625,44 @@ describe("Renames", () => {
                         "\n",
                 ],
                 [formats, ":: P [|foo x]\nHi", " y ", ":: P [y x]\nHi"],
+                // Names in StoryData are escaped as JSON
+                [
+                    formats,
+                    ', "start": "Menu"}\n\n:: |Menu\n',
+                    'Say "hi"',
+                    String.raw`, "start": "Say \"hi\""}` + '\n\n:: Say "hi"\n',
+                ],
+                [
+                    formats,
+                    ', "start": "|Menu"}\n\n:: Menu\n',
+                    String.raw`a\b [c]`,
+                    String.raw`, "start": "a\\b [c]"}` +
+                        "\n\n" +
+                        String.raw`:: a\\b \[c\]` +
+                        "\n",
+                ],
+                [
+                    formats,
+                    ', "tag-colors": {"foo": "red"}}\n\n:: P [|foo]\n',
+                    "a]b",
+                    ', "tag-colors": {"a]b": "red"}}\n\n' +
+                        String.raw`:: P [a\]b]` +
+                        "\n",
+                ],
+                [
+                    formats,
+                    ', "tag-colors": {"|foo": "red"}}\n\n:: P [foo]\n',
+                    'a"b',
+                    String.raw`, "tag-colors": {"a\"b": "red"}}` +
+                        '\n\n:: P [a"b]\n',
+                ],
+                // The author sorts out a color that the new tag already has
+                [
+                    formats,
+                    ', "tag-colors": {"foo": "red", "bar": "blue"}}\n\n:: P [|foo]\n',
+                    "bar",
+                    ', "tag-colors": {"bar": "red", "bar": "blue"}}\n\n:: P [bar]\n',
+                ],
                 // Other references aren't escaped like headers, but are trimmed
                 [
                     ["SugarCube"],
@@ -680,6 +736,46 @@ describe("Renames", () => {
                 }
             }
         });
+    });
+
+    describe("References in StoryData", () => {
+        for (const format of ["SugarCube", "Chapbook", "Unknown"]) {
+            // Each row is [text with a `|` where the cursor is, the name there]
+            for (const [marked, name] of [
+                ['"start": "|Menu"}\n\n:: Menu\n', "Menu"],
+                ['"start": "Menu"}\n\n:: |Menu\n', "Menu"],
+                ['"tag-colors": {"|foo": "red"}}\n\n:: P [foo]\n', "foo"],
+                ['"tag-colors": {"foo": "red"}}\n\n:: P [|foo]\n', "foo"],
+            ]) {
+                it(`should find every reference to ${name} from the cursor in ${JSON.stringify(marked)} in ${format}`, () => {
+                    const text = `:: StoryData\n{"format": "${format}", "format-version": "2.3.0", ${marked}`;
+                    const doc = TextDocument.create(
+                        "file:///story.tw",
+                        "twee3",
+                        1,
+                        text.replace("|", ""),
+                    );
+                    const index = new Index();
+                    updateProjectIndex(doc, ParseLevel.Full, index);
+
+                    const result = getReferencesToSymbolAt(
+                        doc.uri,
+                        doc.positionAt(text.indexOf("|")),
+                        index,
+                        true,
+                    );
+
+                    const found = (result ?? [])
+                        .map(({ range }) => doc.offsetAt(range.start))
+                        .sort((a, b) => a - b);
+                    expect(found).to.eql(
+                        [...doc.getText().matchAll(new RegExp(name, "g"))].map(
+                            (m) => m.index,
+                        ),
+                    );
+                });
+            }
+        }
     });
 
     describe("Story Variables in .js Files", () => {
